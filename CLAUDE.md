@@ -1,0 +1,73 @@
+# Proximity Attendance Platform (working name)
+
+## What we are building
+A phone-only attendance app for university lectures. At every check-in it proves two things:
+1. **Right place:** the student's phone was in the lecture room.
+2. **Right person:** the enrolled student was holding that phone.
+
+No beacons, card readers or other hardware. Everything runs on phones plus a backend.
+
+Users: student, lecturer, class rep (reviews selfies), admin.
+
+## Core flow
+1. Student registers once: matric number, school email, one bound phone, face photo checked against their student ID.
+2. Lecturer starts a session (course + strictness tier). The server gives their app a session secret, and their phone broadcasts a rotating Bluetooth (BLE) token.
+3. Student app hears the token. The student unlocks with fingerprint or face unlock. A hardware-backed device key signs the check-in. It is sent to the server, or queued offline and synced later.
+4. Server verifies token freshness, device binding and signature, then gives a confidence score.
+5. High-stakes tiers add a liveness selfie (captured at check-in, uploaded later). Doubtful check-ins go to a review queue (class rep swipes match / no match / unsure, lecturer audits a sample).
+
+## Strictness tiers (lecturer picks per session)
+- Lecture: BLE token + device biometric.
+- Tutorial: same, plus liveness selfie on a random sample.
+- Test or graded: two room signals (BLE + audio token) + liveness selfie, reviewed.
+
+## Decisions already made (do not reverse without asking)
+- We use a backend. Phones only, no hardware.
+- GPS is an optional sanity check, never the only proof. No peer vouching. No WiFi-based verification.
+- BLE relay for big halls is an optional per-session lecturer setting, off by default. Relayed check-ins are marked and score lower.
+- Audio token is the fallback when BLE bleeds into neighbouring rooms. Live in-app QR is the last-resort fallback.
+- Never hard-reject on a machine score. Low confidence goes to human review.
+- Phones without a fingerprint sensor use the liveness selfie as the second factor. Never a PIN or pattern.
+- The check-in signing key must be invalidated when the phone's biometric set changes, forcing re-verification with a selfie against the enrolled photo.
+
+## Token scheme
+token = truncate(HMAC-SHA256(session_secret, session_id || floor(unix_time / WINDOW))), WINDOW = 15 s, server accepts +/- 1 window. The session secret goes only from the server to the authenticated lecturer app over TLS, never to students.
+
+## Check-in payload (signed by the device key)
+session_id, token, window, device_id, client_timestamp, signals (ble, audio, qr, optional gps), nonce. Server rejects reused nonces.
+
+## Core data model
+users, devices (one active per student), courses, sessions, checkins (signal flags, score, status), reviews. Store a face template or match result, not raw photos. Raw selfies live in short-lived encrypted storage and are deleted after review.
+
+## Stack (confirmed 2026-12-03)
+- Android first, native Kotlin: BLE advertising and scanning, BiometricPrompt + Keystore, Play Integrity. iOS later.
+- Backend: Python 3.12 + FastAPI + PostgreSQL 16, REST/JSON. SQLAlchemy 2.0, Alembic, Pydantic v2, psycopg 3, PyJWT, `cryptography`. Tooling: uv, pytest, ruff, mypy strict. See docs/adr/0001.
+- Repo layout: /backend, /android, /docs. Private GitHub repo with Actions CI.
+
+## Decisions made 2026-12-03 (details in docs/adr/)
+- Sign-in: one-time code to the school email. Matric number is derived from the student email, never typed. Staff recognised by staff email domain. (0002)
+- Lecturers and class reps both create courses and start/end sessions; students never can. Class rep invites the lecturer, who confirms the rep; sessions are "unconfirmed" until then. Class rep's own check-in always goes to review; a rep never reviews their own. (0003)
+- Rejected outright (logged, not attendance): bad signature, reused nonce, malformed payload, not enrolled. Sent to review: stale token, wrong device, device pending re-verification. (0004)
+- New device binding is `pending_reverification`; its check-ins go to review until Phase 4 selfie re-verification exists. (0005)
+- Key attestation stored in Phase 1, verified in Phase 2. (0006)
+- IP address and user agent stored on check-ins, deleted after 90 days. (0007)
+- Offline check-ins accepted only within 24 h of session end, marked and scored lower. (0008)
+- Personal data and retention are listed in docs/data-inventory.md. Update it with any change.
+
+## Privacy and security rules
+- Record consent at registration. Read location only at check-in. No background tracking.
+- Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.
+- Never commit secrets (use backend/.env.example). Never log tokens, keys or selfies. TLS everywhere.
+
+## Phases
+1. Backend core: users, courses, sessions, token generation and verification, check-in endpoint, scoring stub. Done when unit tests cover token freshness, replay, and wrong-device cases.
+2. Android app: login, lecturer session start with BLE broadcast, student scan, biometric-bound signing, offline queue.
+3. Tiers, audio token, QR fallback, confidence scoring.
+4. Selfie capture, face enrolment, review queue.
+5. Reports, export, hardening, pilot.
+
+## Working agreements
+- For anything non-trivial, plan first and wait for my approval. Ask before choosing libraries or changing architecture.
+- One phase at a time, small commits, tests for backend logic, run tests before saying something is done.
+- Keep Bluetooth, audio and biometrics behind interfaces so logic can be tested without hardware. BLE cannot be tested on emulators, so write manual test steps for two real Android phones.
+- Tell me plainly what you could not verify.
