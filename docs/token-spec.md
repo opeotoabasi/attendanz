@@ -133,6 +133,8 @@ Each item gets `accepted`, `pending_review` or `rejected` (ADR 0004):
 - **Stored and sent to review** when any flag is raised: `stale_token`, `token_mismatch`,
   `window_outside_session`, `window_in_future`, `client_time_mismatch`, `no_room_signal`,
   `device_not_bound_to_user`, `device_revoked`, `device_pending_reverification`,
-  `class_rep_self_checkin`.
+  `class_rep_self_checkin`, and the device's trust flags from key attestation (ADR 0011):
+  `device_attestation_missing`, `device_attestation_invalid`, `device_key_not_biometric`,
+  `device_integrity_doubtful`.
 - Otherwise scored by the stub in `backend/src/attendanz/scoring.py` (100, minus 30 without
   BLE, minus 20 if offline) and accepted at 70 or above.

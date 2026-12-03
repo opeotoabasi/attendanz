@@ -202,6 +202,8 @@ def process_checkin(
         flags.append(Flag.DEVICE_REVOKED)
     elif device.status is DeviceStatus.PENDING_REVERIFICATION:
         flags.append(Flag.DEVICE_PENDING_REVERIFICATION)
+    # What key attestation showed at binding (ADR 0010, 0011).
+    flags.extend(f for f in device.trust_flags if f not in flags)
 
     if member.role is MemberRole.CLASS_REP:
         flags.append(Flag.CLASS_REP_SELF_CHECKIN)  # ADR 0003

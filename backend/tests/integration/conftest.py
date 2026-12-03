@@ -12,6 +12,7 @@ from attendanz.clock import FixedClock
 from attendanz.config import Settings
 from attendanz.mailer import MemoryMailer
 from attendanz.main import create_app
+from tests.attest import TEST_CA, KeyProps
 from tests.conftest import make_settings
 from tests.phone import FakePhone
 
@@ -40,12 +41,29 @@ class Api:
         assert r.status_code == 200, r.text
         return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
-    def bind(self, headers: dict[str, str], phone: FakePhone) -> dict[str, Any]:
-        r = self.client.post("/devices", json={"public_key": phone.public_key_b64}, headers=headers)
+    def bind(
+        self,
+        headers: dict[str, str],
+        phone: FakePhone,
+        props: KeyProps | None = None,
+        *,
+        attest: bool = True,
+    ) -> dict[str, Any]:
+        """Bind `phone` the way the app does: fetch a challenge, create the key with it
+        (here: a test attestation chain), send key + chain. `props` changes what the fake
+        hardware reports; attest=False sends no chain at all."""
+        body: dict[str, Any] = {"public_key": phone.public_key_b64}
+        if attest:
+            r = self.client.post("/devices/challenge", headers=headers)
+            assert r.status_code == 200, r.text
+            props = props or KeyProps()
+            props.challenge = base64.b64decode(r.json()["challenge"])
+            body["attestation"] = TEST_CA.chain(phone.key.public_key(), props)
+        r = self.client.post("/devices", json=body, headers=headers)
         assert r.status_code == 201, r.text
         phone.device_id = uuid.UUID(r.json()["device_id"])
-        body: dict[str, Any] = r.json()
-        return body
+        out: dict[str, Any] = r.json()
+        return out
 
     def checkin(self, headers: dict[str, str], *items: dict[str, Any]) -> list[dict[str, Any]]:
         r = self.client.post("/checkins", json={"checkins": list(items)}, headers=headers)
@@ -58,7 +76,9 @@ class Api:
 def api(clean_db: Engine, database_url: str, clock: FixedClock) -> Iterator[Api]:
     settings = make_settings(database_url)
     mailer = MemoryMailer()
-    app = create_app(settings, clock=clock, mailer=mailer, engine=clean_db)
+    app = create_app(
+        settings, clock=clock, mailer=mailer, engine=clean_db, attestation_roots=TEST_CA.roots
+    )
     with TestClient(app, client=("203.0.113.7", 50000)) as client:
         yield Api(client=client, mailer=mailer, clock=clock, settings=settings, engine=clean_db)
 

@@ -25,6 +25,11 @@ class Flag:
     DEVICE_REVOKED = "device_revoked"
     DEVICE_PENDING_REVERIFICATION = "device_pending_reverification"
     CLASS_REP_SELF_CHECKIN = "class_rep_self_checkin"
+    # Copied from the device (attestation.TrustFlag), set at binding:
+    DEVICE_ATTESTATION_MISSING = "device_attestation_missing"
+    DEVICE_ATTESTATION_INVALID = "device_attestation_invalid"
+    DEVICE_KEY_NOT_BIOMETRIC = "device_key_not_biometric"
+    DEVICE_INTEGRITY_DOUBTFUL = "device_integrity_doubtful"
 
 
 @dataclass(frozen=True)

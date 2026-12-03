@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 *.pem
+# Public certificates only (never private keys):
+!backend/src/attendanz/attestation_roots.pem
+!backend/tests/data/attestation/*.pem
 *.key
 *.p12
 *.jks

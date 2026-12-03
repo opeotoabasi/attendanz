@@ -7,6 +7,7 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import sessionmaker
 
 from attendanz.api import auth, checkins, courses, devices, health, sessions
+from attendanz.attestation import google_roots
 from attendanz.clock import Clock, SystemClock
 from attendanz.config import Settings, get_settings
 from attendanz.crypto.secretbox import SecretBox
@@ -22,6 +23,7 @@ def create_app(
     clock: Clock | None = None,
     mailer: Mailer | None = None,
     engine: Engine | None = None,
+    attestation_roots: frozenset[bytes] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -53,6 +55,10 @@ def create_app(
     app.state.clock = clock or SystemClock()
     app.state.mailer = mailer
     app.state.secretbox = box
+    # Public keys trusted at the top of a key attestation chain; tests pass their own.
+    app.state.attestation_roots = (
+        attestation_roots if attestation_roots is not None else google_roots()
+    )
     app.state.engine = engine
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 

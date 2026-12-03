@@ -102,8 +102,12 @@ class Device(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     public_key: Mapped[bytes] = mapped_column(LargeBinary)  # SPKI DER
     key_alg: Mapped[str] = mapped_column(String(32), default="EC_P256")
-    # Raw attestation certificate chain (base64 DER list). Stored now, verified in Phase 2.
+    # Android key attestation certificate chain (base64 DER list), as sent at binding.
     attestation: Mapped[list[str] | None] = mapped_column(JSONB)
+    # What the attestation showed (ADR 0011): flags copied onto every check-in from this
+    # device, and where the key lives ("software", "tee", "strongbox"; null if unknown).
+    trust_flags: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    security_level: Mapped[str | None] = mapped_column(String(16))
     status: Mapped[DeviceStatus] = mapped_column(_enum(DeviceStatus, "device_status"))
     created_at: Mapped[datetime] = _created()
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

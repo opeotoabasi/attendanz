@@ -36,11 +36,17 @@ def get_secretbox(request: Request) -> SecretBox:
     return box
 
 
+def get_attestation_roots(request: Request) -> frozenset[bytes]:
+    roots: frozenset[bytes] = request.app.state.attestation_roots
+    return roots
+
+
 DB = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 AppClock = Annotated[Clock, Depends(get_clock)]
 AppMailer = Annotated[Mailer, Depends(get_mailer)]
 AppSecretBox = Annotated[SecretBox, Depends(get_secretbox)]
+AttestationRoots = Annotated[frozenset[bytes], Depends(get_attestation_roots)]
 
 _bearer = HTTPBearer(auto_error=False)
 

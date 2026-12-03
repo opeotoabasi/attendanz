@@ -12,7 +12,9 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | POST | `/auth/verify-code` | anyone | Code → access + refresh tokens. First sign-in needs `consent: true` (else 428) |
 | POST | `/auth/refresh` | anyone with a refresh token | Rotate the refresh token. Reusing an old one signs the user out everywhere |
 | GET | `/auth/me` | signed in | Own profile (matric number derived from email) |
-| POST | `/devices` | student | Bind a phone's public key. First is `active`, later ones `pending_reverification` |
+| POST | `/devices/challenge` | student | A 10-minute key attestation challenge |
+| POST | `/devices` | student | Bind a phone's public key with its attestation chain. First is `active`, later ones `pending_reverification`. Returns the device's trust flags |
+| GET | `/devices/current` | student | The student's bound phone (404 if none) |
 | POST | `/courses` | signed in | Create a course. Student → unconfirmed class rep; staff → lecturer |
 | GET | `/courses` | signed in | My courses and my role in each |
 | GET | `/courses/{id}/members` | lecturer, class rep | Members and roles |
