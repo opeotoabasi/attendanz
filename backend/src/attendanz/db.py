@@ -1,16 +1,14 @@
-"""Database engine, session factory and declarative base.
+"""Declarative base and the per-request database session dependency.
 
-Models are added in Phase 1. The engine is created lazily so importing the app
-never opens a connection.
+The engine lives on app.state (created in create_app), so tests can point each app at
+the test database without touching globals.
 """
 
 from collections.abc import Iterator
-from functools import lru_cache
 
-from sqlalchemy import Engine, MetaData, create_engine
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
-
-from attendanz.config import get_settings
+from fastapi import Request
+from sqlalchemy import MetaData
+from sqlalchemy.orm import DeclarativeBase, Session
 
 # Stable constraint names so Alembic migrations are predictable.
 NAMING_CONVENTION = {
@@ -26,13 +24,7 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
-@lru_cache
-def get_engine() -> Engine:
-    return create_engine(str(get_settings().database_url), pool_pre_ping=True)
-
-
-def get_db() -> Iterator[Session]:
-    """FastAPI dependency: one session per request."""
-    factory = sessionmaker(bind=get_engine(), expire_on_commit=False)
-    with factory() as session:
+def get_db(request: Request) -> Iterator[Session]:
+    """FastAPI dependency: one session per request, rolled back if not committed."""
+    with request.app.state.session_factory() as session:
         yield session

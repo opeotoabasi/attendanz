@@ -1,13 +1,44 @@
+import base64
+import logging
+import os
+
 from fastapi import FastAPI
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import sessionmaker
 
-from attendanz.api import health
+from attendanz.api import auth, checkins, courses, devices, health, sessions
+from attendanz.clock import Clock, SystemClock
 from attendanz.config import Settings, get_settings
+from attendanz.crypto.secretbox import SecretBox
 from attendanz.logging import configure_logging
+from attendanz.mailer import ConsoleMailer, Mailer
+
+log = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    clock: Clock | None = None,
+    mailer: Mailer | None = None,
+    engine: Engine | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+
+    if mailer is None:
+        if settings.env == "production":
+            raise RuntimeError("no email provider configured; the console mailer is dev-only")
+        mailer = ConsoleMailer()
+
+    key_b64 = settings.session_secret_key.get_secret_value()
+    if key_b64:
+        box = SecretBox(base64.b64decode(key_b64))
+    else:
+        # Allowed outside production only (Settings enforces it). Sessions started before a
+        # restart can then no longer be verified.
+        log.warning("ATTENDANZ_SESSION_SECRET_KEY not set: using a random key for this run")
+        box = SecretBox(os.urandom(32))
 
     app = FastAPI(
         title="Attendanz API",
@@ -17,8 +48,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None if settings.env == "production" else "/openapi.json",
     )
-    app.include_router(health.router)
+    engine = engine or create_engine(str(settings.database_url), pool_pre_ping=True)
+    app.state.settings = settings
+    app.state.clock = clock or SystemClock()
+    app.state.mailer = mailer
+    app.state.secretbox = box
+    app.state.engine = engine
+    app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+    for module in (health, auth, devices, courses, sessions, checkins):
+        app.include_router(module.router)
     return app
 
 
+# `uvicorn attendanz.main:app` (create_engine does not connect until first use).
 app = create_app()

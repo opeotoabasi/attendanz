@@ -59,10 +59,18 @@ class RedactingFilter(logging.Filter):
         return True
 
 
+class _AttendanzHandler(logging.StreamHandler):  # type: ignore[type-arg]
+    """Marker type so configure_logging can replace only its own handler."""
+
+
 def configure_logging(level: str = "INFO") -> None:
-    handler = logging.StreamHandler()
+    """Install one redacting stderr handler on the root logger. Safe to call repeatedly;
+    leaves other handlers (uvicorn's, pytest's) alone."""
+    root = logging.getLogger()
+    for h in [h for h in root.handlers if isinstance(h, _AttendanzHandler)]:
+        root.removeHandler(h)
+    handler = _AttendanzHandler()
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
     handler.addFilter(RedactingFilter())
-    root = logging.getLogger()
-    root.handlers = [handler]
+    root.addHandler(handler)
     root.setLevel(level)

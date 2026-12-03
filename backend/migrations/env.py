@@ -3,12 +3,13 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from attendanz import models  # noqa: F401  (registers tables)
 from attendanz.config import get_settings
 from attendanz.db import Base
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 config.set_main_option("sqlalchemy.url", str(get_settings().database_url))
 target_metadata = Base.metadata
