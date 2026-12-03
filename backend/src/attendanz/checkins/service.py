@@ -1,0 +1,213 @@
+"""Check-in verification pipeline.
+
+Order of checks (ADR 0004 says which outcomes reject and which go to review):
+
+  1. Payload well-formed                     -> else REJECT  malformed
+  2. Session exists                          -> else REJECT  unknown_session
+  3. Student enrolled in the course          -> else REJECT  not_enrolled
+  4. Device exists                           -> else REJECT  unknown_device
+  5. Signature valid for that device's key   -> else REJECT  bad_signature
+  6. Nonce never seen before                 -> else REJECT  replayed_nonce
+  7. Not already checked in to this session  -> else REJECT  already_checked_in
+  8. Within 24 h of the session closing      -> else REJECT  offline_too_late (ADR 0008)
+  9. Token, window, device status, role      -> problems become FLAGS (stored, sent to review)
+ 10. Score and status (scoring stub)
+
+Never logs tokens, nonces, signatures or secrets.
+"""
+
+import logging
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from cryptography.exceptions import InvalidTag
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from attendanz.checkins.schemas import CheckinIn
+from attendanz.config import Settings
+from attendanz.crypto.secretbox import SecretBox
+from attendanz.crypto.signature import canonical_message, verify_signature
+from attendanz.crypto.token import (
+    WINDOW_TOLERANCE,
+    is_fresh,
+    token_matches,
+    window_at,
+    window_at_ms,
+    window_in_session,
+)
+from attendanz.models import (
+    Checkin,
+    ClassSession,
+    CourseMember,
+    Device,
+    DeviceStatus,
+    MemberRole,
+    User,
+)
+from attendanz.scoring import Flag, ScoreInput, decide
+
+log = logging.getLogger(__name__)
+
+
+class Reject:
+    MALFORMED = "malformed"
+    UNKNOWN_SESSION = "unknown_session"
+    NOT_ENROLLED = "not_enrolled"
+    UNKNOWN_DEVICE = "unknown_device"
+    BAD_SIGNATURE = "bad_signature"
+    REPLAYED_NONCE = "replayed_nonce"
+    ALREADY_CHECKED_IN = "already_checked_in"
+    OFFLINE_TOO_LATE = "offline_too_late"
+
+
+@dataclass
+class Outcome:
+    status: str  # "accepted" | "pending_review" | "rejected"
+    reason: str | None = None
+    checkin_id: uuid.UUID | None = None
+    score: int | None = None
+    offline: bool | None = None
+    flags: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class RequestMeta:
+    ip_address: str | None
+    user_agent: str | None
+
+
+def _reject(reason: str, user: User, session_id: uuid.UUID | None) -> Outcome:
+    log.info("checkin rejected reason=%s user_id=%s session=%s", reason, user.id, session_id)
+    return Outcome(status="rejected", reason=reason)
+
+
+def process_checkin(
+    db: Session,
+    *,
+    settings: Settings,
+    box: SecretBox,
+    user: User,
+    item: CheckinIn,
+    now: datetime,
+    meta: RequestMeta,
+) -> Outcome:
+    """Verify one check-in and store it unless it is rejected. Caller commits."""
+    session = db.get(ClassSession, item.session_id)
+    if session is None:
+        return _reject(Reject.UNKNOWN_SESSION, user, item.session_id)
+
+    member = db.get(CourseMember, (session.course_id, user.id))
+    if member is None or member.role is MemberRole.LECTURER:
+        return _reject(Reject.NOT_ENROLLED, user, session.id)
+
+    device = db.get(Device, item.device_id)
+    if device is None:
+        return _reject(Reject.UNKNOWN_DEVICE, user, session.id)
+
+    message = canonical_message(item.signed_fields())
+    if not verify_signature(device.public_key, message, item.signature_bytes()):
+        return _reject(Reject.BAD_SIGNATURE, user, session.id)
+
+    nonce = item.nonce_bytes()
+    if db.scalar(select(Checkin.id).where(Checkin.nonce == nonce)) is not None:
+        return _reject(Reject.REPLAYED_NONCE, user, session.id)
+
+    if (
+        db.scalar(
+            select(Checkin.id).where(Checkin.session_id == session.id, Checkin.user_id == user.id)
+        )
+        is not None
+    ):
+        return _reject(Reject.ALREADY_CHECKED_IN, user, session.id)
+
+    flags: list[str] = []
+    closes_at = session.closes_at()
+    if now > closes_at + timedelta(hours=settings.offline_grace_hours):
+        return _reject(Reject.OFFLINE_TOO_LATE, user, session.id)
+
+    # --- Place and time --------------------------------------------------------------------
+    fresh = is_fresh(item.window, now)
+    offline = item.queued and not fresh
+    if not fresh and not item.queued:
+        flags.append(Flag.STALE_TOKEN)
+    if offline:
+        if item.window > window_at(now) + WINDOW_TOLERANCE:
+            flags.append(Flag.WINDOW_IN_FUTURE)
+        # The phone's clock is the only evidence of when an offline check-in happened, so
+        # its timestamp must at least agree with the window it claims.
+        if abs(window_at_ms(item.client_timestamp) - item.window) > WINDOW_TOLERANCE:
+            flags.append(Flag.CLIENT_TIME_MISMATCH)
+
+    if not window_in_session(item.window, session.started_at, closes_at):
+        flags.append(Flag.WINDOW_OUTSIDE_SESSION)
+
+    try:
+        secret = box.open(session.secret_enc, session.id.bytes)
+    except InvalidTag:
+        # Server-side fault (wrong key): do not blame the student; review instead.
+        log.error("session secret failed to decrypt session=%s", session.id)
+        secret = None
+    if secret is None or not token_matches(secret, session.id, item.window, item.token_bytes()):
+        flags.append(Flag.TOKEN_MISMATCH)
+
+    if not {"ble", "audio", "qr"} & set(item.signals):
+        flags.append(Flag.NO_ROOM_SIGNAL)
+
+    # --- Person and device -----------------------------------------------------------------
+    if device.user_id != user.id:
+        flags.append(Flag.DEVICE_NOT_BOUND_TO_USER)
+    elif device.status is DeviceStatus.REVOKED:
+        flags.append(Flag.DEVICE_REVOKED)
+    elif device.status is DeviceStatus.PENDING_REVERIFICATION:
+        flags.append(Flag.DEVICE_PENDING_REVERIFICATION)
+
+    if member.role is MemberRole.CLASS_REP:
+        flags.append(Flag.CLASS_REP_SELF_CHECKIN)  # ADR 0003
+
+    score, status = decide(ScoreInput(signals=item.signals, offline=offline, flags=flags))
+
+    checkin = Checkin(
+        session_id=session.id,
+        user_id=user.id,
+        device_id=device.id,
+        window=item.window,
+        client_timestamp_ms=item.client_timestamp,
+        received_at=now,
+        signals=sorted(item.signals),
+        gps=item.gps,
+        nonce=nonce,
+        offline=offline,
+        flags=flags,
+        score=score,
+        status=status,
+        ip_address=meta.ip_address,
+        user_agent=(meta.user_agent or "")[:512] or None,
+    )
+    try:
+        with db.begin_nested():
+            db.add(checkin)
+    except IntegrityError as exc:
+        # Lost a race with a concurrent request carrying the same nonce or student.
+        constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", "") or ""
+        reason = Reject.REPLAYED_NONCE if "nonce" in constraint else Reject.ALREADY_CHECKED_IN
+        return _reject(reason, user, session.id)
+
+    log.info(
+        "checkin stored status=%s score=%d offline=%s flags=%s user_id=%s session=%s",
+        status.value,
+        score,
+        offline,
+        ",".join(flags) or "-",
+        user.id,
+        session.id,
+    )
+    return Outcome(
+        status=status.value,
+        checkin_id=checkin.id,
+        score=score,
+        offline=offline,
+        flags=flags,
+    )

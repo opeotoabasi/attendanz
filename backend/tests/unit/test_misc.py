@@ -1,0 +1,164 @@
+"""Identity parsing, scoring stub, secret box, settings and payload validation."""
+
+import base64
+import os
+import uuid
+from typing import Any
+
+import pytest
+from cryptography.exceptions import InvalidTag
+from pydantic import ValidationError
+
+from attendanz.checkins.schemas import CheckinIn
+from attendanz.config import Settings
+from attendanz.crypto.secretbox import SecretBox
+from attendanz.identity import UnrecognisedEmail, classify_email
+from attendanz.models import CheckinStatus
+from attendanz.scoring import Flag, ScoreInput, decide
+from tests.conftest import make_settings
+
+# --- identity ------------------------------------------------------------------------------
+
+
+def test_student_email_gives_matric() -> None:
+    ident = classify_email("  Ada.20210512345@Students.Example.edu.ng ", make_settings())
+    assert ident.kind == "student"
+    assert ident.email == "ada.20210512345@students.example.edu.ng"
+    assert ident.matric_no == "20210512345"
+
+
+def test_staff_email() -> None:
+    ident = classify_email("b.okafor@staff.example.edu.ng", make_settings())
+    assert ident.kind == "staff"
+    assert ident.matric_no is None
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "someone@gmail.com",
+        "ada@students.example.edu.ng",  # no matric number
+        "ada.2021051@students.example.edu.ng",  # too short
+        "not-an-email",
+        "a@b@staff.example.edu.ng",
+    ],
+)
+def test_unrecognised_emails(email: str) -> None:
+    with pytest.raises(UnrecognisedEmail):
+        classify_email(email, make_settings())
+
+
+def test_staff_domains_from_env_string(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ATTENDANZ_STAFF_EMAIL_DOMAINS", "Staff.Uni.edu.ng, lecturers.uni.edu.ng")
+    s = Settings(_env_file=None)
+    assert s.staff_email_domains == ["staff.uni.edu.ng", "lecturers.uni.edu.ng"]
+
+
+# --- scoring -------------------------------------------------------------------------------
+
+
+def test_clean_online_ble_is_accepted() -> None:
+    assert decide(ScoreInput(signals=["ble"], offline=False, flags=[])) == (
+        100,
+        CheckinStatus.ACCEPTED,
+    )
+
+
+def test_offline_scores_lower_but_is_accepted() -> None:
+    score, status = decide(ScoreInput(signals=["ble"], offline=True, flags=[]))
+    assert score == 80
+    assert status is CheckinStatus.ACCEPTED
+
+
+def test_any_flag_goes_to_review_never_rejected() -> None:
+    score, status = decide(ScoreInput(signals=["ble"], offline=False, flags=[Flag.STALE_TOKEN]))
+    assert status is CheckinStatus.PENDING_REVIEW
+    assert 0 <= score < 100
+
+
+def test_score_never_negative() -> None:
+    score, status = decide(ScoreInput(signals=[], offline=True, flags=["a", "b", "c", "d"]))
+    assert score == 0
+    assert status is CheckinStatus.PENDING_REVIEW
+
+
+# --- secret box ----------------------------------------------------------------------------
+
+
+def test_secretbox_roundtrip_and_binding() -> None:
+    box = SecretBox(os.urandom(32))
+    sid = uuid.uuid4()
+    sealed = box.seal(b"s" * 32, sid.bytes)
+    assert box.open(sealed, sid.bytes) == b"s" * 32
+    assert b"s" * 32 not in sealed
+    with pytest.raises(InvalidTag):
+        box.open(sealed, uuid.uuid4().bytes)  # copied onto another session
+    with pytest.raises(InvalidTag):
+        SecretBox(os.urandom(32)).open(sealed, sid.bytes)  # wrong key
+
+
+# --- settings ------------------------------------------------------------------------------
+
+
+def _prod(**kw: Any) -> Settings:
+    return Settings(_env_file=None, env="production", **kw)
+
+
+def test_production_requires_real_secrets() -> None:
+    key = base64.b64encode(os.urandom(32)).decode()
+    with pytest.raises(ValidationError, match="jwt_secret"):
+        _prod(session_secret_key=key)
+    with pytest.raises(ValidationError, match="at least 32"):
+        _prod(jwt_secret="short", session_secret_key=key)
+    with pytest.raises(ValidationError, match="session_secret_key must be set"):
+        _prod(jwt_secret="x" * 40)
+    assert _prod(jwt_secret="x" * 40, session_secret_key=key).env == "production"
+
+
+def test_session_key_must_be_32_bytes() -> None:
+    with pytest.raises(ValidationError, match="32 bytes"):
+        Settings(_env_file=None, session_secret_key="c2hvcnQ=")
+
+
+# --- payload validation --------------------------------------------------------------------
+
+
+def _payload(**over: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "session_id": str(uuid.uuid4()),
+        "window": 1,
+        "token": base64.b64encode(bytes(10)).decode(),
+        "device_id": str(uuid.uuid4()),
+        "client_timestamp": 15_000,
+        "signals": ["ble"],
+        "queued": False,
+        "nonce": base64.b64encode(bytes(16)).decode(),
+        "signature": base64.b64encode(bytes(70)).decode(),
+    }
+    base.update(over)
+    return base
+
+
+def test_payload_valid() -> None:
+    CheckinIn.model_validate(_payload())
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"token": base64.b64encode(bytes(9)).decode()},
+        {"token": "not base64!"},
+        {"nonce": base64.b64encode(bytes(8)).decode()},
+        {"signals": ["wifi"]},
+        {"signals": ["ble", "ble"]},
+        {"signals": ["ble", "gps"]},  # gps signal without gps value
+        {"gps": "6.5,3.3,10"},  # gps value without gps signal
+        {"signals": ["gps"], "gps": "lagos"},
+        {"window": -1},
+        {"extra": "field"},
+        {"signature": base64.b64encode(bytes(200)).decode()},
+    ],
+)
+def test_payload_invalid(over: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        CheckinIn.model_validate(_payload(**over))

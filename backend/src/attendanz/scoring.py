@@ -1,0 +1,51 @@
+"""Confidence scoring: a fixed-rule stub until Phase 3.
+
+Rule from CLAUDE.md: never hard-reject on a machine score. A low score or any flag sends
+the check-in to human review; it is never discarded.
+"""
+
+from collections.abc import Collection
+from dataclasses import dataclass
+
+from attendanz.models import CheckinStatus
+
+ACCEPT_THRESHOLD = 70
+
+
+class Flag:
+    """Reasons a stored check-in needs a human to look at it."""
+
+    STALE_TOKEN = "stale_token"  # noqa: S105 (flag name, not a secret)
+    TOKEN_MISMATCH = "token_mismatch"  # noqa: S105 (flag name, not a secret)
+    WINDOW_OUTSIDE_SESSION = "window_outside_session"
+    WINDOW_IN_FUTURE = "window_in_future"
+    CLIENT_TIME_MISMATCH = "client_time_mismatch"
+    NO_ROOM_SIGNAL = "no_room_signal"
+    DEVICE_NOT_BOUND_TO_USER = "device_not_bound_to_user"
+    DEVICE_REVOKED = "device_revoked"
+    DEVICE_PENDING_REVERIFICATION = "device_pending_reverification"
+    CLASS_REP_SELF_CHECKIN = "class_rep_self_checkin"
+
+
+@dataclass(frozen=True)
+class ScoreInput:
+    signals: Collection[str]
+    offline: bool
+    flags: Collection[str]
+
+
+def score(inp: ScoreInput) -> int:
+    value = 100
+    if "ble" not in inp.signals:
+        value -= 30
+    if inp.offline:
+        value -= 20
+    value -= 40 * len(inp.flags)
+    return max(0, min(100, value))
+
+
+def decide(inp: ScoreInput) -> tuple[int, CheckinStatus]:
+    s = score(inp)
+    if inp.flags or s < ACCEPT_THRESHOLD:
+        return s, CheckinStatus.PENDING_REVIEW
+    return s, CheckinStatus.ACCEPTED
