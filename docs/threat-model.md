@@ -7,7 +7,7 @@ ways that can fail and what limits each one. It grows with each phase.
 | # | Threat | What limits it | What remains |
 |---|---|---|---|
 | 1 | **Token relayed live.** A student in the room forwards the BLE token over the internet to a friend elsewhere, who checks in with their own phone. | 15 s window; audio token and GPS sanity check on higher tiers; scoring and review. | Device binding and biometrics prove *who holds the phone*, not *where it is*. Lecture tier (BLE only) is exposed. No phone-only design fully closes this. |
-| 2 | **Offline queue abused.** A queued check-in is replayed or forged later. | Token must match a window inside the session; signed by the bound key; nonce single-use; 24 h upload limit; marked offline and scored lower. | The phone controls its own clock, so offline check-ins are weaker evidence. |
+| 2 | **Offline queue abused.** A queued check-in is replayed or forged later. | Token must match a window inside the session; signed by the bound key; nonce single-use; 24 h upload limit; phone timestamp must agree with the window; marked offline and scored lower. | The phone controls its own clock, so offline check-ins are weaker evidence. |
 | 3 | **Class rep starts phantom sessions** so friends can check in. | Lecturer sees every session for their course; sessions are "unconfirmed" until the lecturer confirms the class rep; the class rep's own check-in always goes to review; a class rep never reviews their own check-in. | A confirmed class rep can still collude; lecturer audits are the backstop. |
 | 4 | **Session secret leaks** from a rooted or stolen lecturer/class-rep phone. | One secret per session; encrypted at rest on the server; never sent to students; ends with the session. | The current session's tokens are exposed for its duration. |
 | 5 | **Broadcasting phone's clock drifts**, so every token is wrong. | App applies the server-time offset from the start-session response. | Handled if implemented; test on real phones. |
@@ -15,7 +15,9 @@ ways that can fail and what limits each one. It grows with each phase.
 | 7 | **Device key not really in hardware**, or not invalidated when fingerprints change. | Android key attestation, verified server-side from Phase 2. Until then, new device bindings go to review. | The server sees only the result (a new key), not the phone's internal behaviour. |
 | 8 | **Someone else signs in with a student's email** (shared or stolen mailbox). | One-time codes; one active device per student; re-binding goes to review. | Email proves mailbox control, not identity. The Phase 4 face check is the real identity proof. |
 | 9 | **Replay of a captured check-in.** | Nonce is single-use (enforced by a unique database constraint); signature covers the nonce. | None known. |
-| 10 | **Sensitive values in logs.** | Logger redaction filter (backend); secrets typed as `SecretStr`; tests check both. | Code must still avoid logging these values deliberately. |
+| 10 | **Sensitive values in logs.** | Logger redaction filter (backend); secrets typed as `SecretStr`; tests check both, and an integration test checks a real check-in logs no token, nonce, signature or secret. | Code must still avoid logging these values deliberately. |
+| 11 | **Fake courses.** Any student can create a course and become its (unconfirmed) class rep. | Sessions stay "unconfirmed" until a lecturer accepts the invite and confirms the rep; lecturer views show this. | A fake course can still collect check-ins from students enrolled in it; nothing official relies on unconfirmed sessions. |
+| 12 | **Brute-forcing sign-in codes.** | 6-digit code, 10 min life, 5 wrong tries locks it, 5 codes per 15 min per email. | No per-IP limit yet (Phase 5). |
 
 ## Not verifiable before Phase 2
 

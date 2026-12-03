@@ -1,21 +1,33 @@
-# API (planned)
+# API
 
-REST/JSON over TLS. **Status: outline.** Request and response shapes are defined in
-Phase 1; FastAPI also serves the generated schema at `/openapi.json` outside production.
+REST/JSON over TLS. Outside production, FastAPI serves the full request and response
+schemas at `/docs` and `/openapi.json`; that is the reference. This page is the map.
 
-| Method | Path | Who | Phase | Purpose |
-|---|---|---|---|---|
-| GET | `/health` | anyone | 0 | Liveness check |
-| POST | `/auth/request-code` | anyone | 1 | Send a one-time code to a school email |
-| POST | `/auth/verify-code` | anyone | 1 | Exchange the code for an access token and refresh token |
-| POST | `/auth/refresh` | signed in | 1 | Rotate the refresh token |
-| POST | `/devices` | student | 1 | Bind a device public key (one active per student) |
-| POST | `/courses` | class rep, lecturer | 1 | Create a course |
-| POST | `/courses/{id}/invite-lecturer` | class rep | 1 | Invite the lecturer by staff email |
-| POST | `/courses/{id}/confirm-rep` | lecturer | 1 | Lecturer confirms the class rep |
-| POST | `/courses/{id}/enrolments` | class rep, lecturer, admin | 1 | Add students (list or CSV) |
-| POST | `/sessions` | lecturer, class rep | 1 | Start a session; returns id, short id, secret, server time |
-| POST | `/sessions/{id}/end` | lecturer, class rep | 1 | End a session |
-| GET | `/sessions/active` | student | 1 | Live sessions for the student's courses |
-| POST | `/checkins` | student | 1 | Submit one check-in or an offline batch |
-| GET | `/sessions/{id}/checkins` | lecturer, class rep | 1 | Session attendance |
+All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_token>`.
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| GET | `/health` | anyone | Liveness check |
+| POST | `/auth/request-code` | anyone | Email a 6-digit code to a school address |
+| POST | `/auth/verify-code` | anyone | Code → access + refresh tokens. First sign-in needs `consent: true` (else 428) |
+| POST | `/auth/refresh` | anyone with a refresh token | Rotate the refresh token. Reusing an old one signs the user out everywhere |
+| GET | `/auth/me` | signed in | Own profile (matric number derived from email) |
+| POST | `/devices` | student | Bind a phone's public key. First is `active`, later ones `pending_reverification` |
+| POST | `/courses` | signed in | Create a course. Student → unconfirmed class rep; staff → lecturer |
+| GET | `/courses` | signed in | My courses and my role in each |
+| GET | `/courses/{id}/members` | lecturer, class rep | Members and roles |
+| POST | `/courses/{id}/enrolments` | lecturer, class rep | Enrol students by school email |
+| POST | `/courses/{id}/lecturer-invites` | lecturer, class rep | Invite a lecturer by staff email |
+| GET | `/invites` | signed in | My pending lecturer invites |
+| POST | `/courses/{id}/accept-invite` | invited staff | Become the course's lecturer |
+| POST | `/courses/{id}/class-reps` | lecturer | Appoint or confirm a class rep |
+| DELETE | `/courses/{id}/class-reps/{user_id}` | lecturer | Remove a class rep (stays enrolled) |
+| POST | `/sessions` | lecturer, class rep | Start a session: returns id, short id, **secret**, server time |
+| GET | `/sessions/{id}/broadcast` | lecturer, class rep | Re-fetch the secret while the session is live |
+| POST | `/sessions/{id}/end` | lecturer, class rep | End a session |
+| GET | `/sessions/active` | student | Live sessions for my courses (no secret) |
+| GET | `/sessions/{id}/checkins` | lecturer, class rep | Attendance for a session |
+| POST | `/checkins` | student | 1–50 signed check-ins; see `token-spec.md` |
+
+Admins pass every lecturer/class-rep check. There is no admin API yet; the admin role is
+set directly in the database.

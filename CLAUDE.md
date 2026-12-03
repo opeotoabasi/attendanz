@@ -34,7 +34,7 @@ Users: student, lecturer, class rep (reviews selfies), admin.
 token = truncate(HMAC-SHA256(session_secret, session_id || floor(unix_time / WINDOW))), WINDOW = 15 s, server accepts +/- 1 window. The session secret goes only from the server to the authenticated lecturer app over TLS, never to students.
 
 ## Check-in payload (signed by the device key)
-session_id, token, window, device_id, client_timestamp, signals (ble, audio, qr, optional gps), nonce. Server rejects reused nonces.
+session_id, token, window, device_id, client_timestamp, signals (ble, audio, qr, optional gps), queued (offline flag), nonce. Server rejects reused nonces. Exact bytes: docs/token-spec.md, with test vectors in docs/test-vectors/.
 
 ## Core data model
 users, devices (one active per student), courses, sessions, checkins (signal flags, score, status), reviews. Store a face template or match result, not raw photos. Raw selfies live in short-lived encrypted storage and are deleted after review.

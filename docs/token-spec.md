@@ -1,8 +1,10 @@
 # Token, advert and check-in payload spec
 
-**Status: draft (Phase 0).** Phase 1 freezes the byte layouts and adds test vectors in
-`docs/test-vectors/`. The Android app (Kotlin) and the backend (Python) must both pass
-the same vectors, because a single byte of difference makes every check-in fail.
+**Status: v1, implemented in the backend (Phase 1).** Known inputs and outputs are in
+[`test-vectors/checkin-v1.json`](test-vectors/checkin-v1.json). The backend tests check
+them; the Android tests must check the same file, because a single byte of difference makes
+every check-in fail. Change this spec only together with the vectors
+(`uv run python scripts/make_test_vectors.py` in `backend/`).
 
 All integers are unsigned big-endian. All "base64" is standard base64 with padding.
 
@@ -25,17 +27,21 @@ token  = HMAC-SHA256(session_secret, msg)[0:10]                  # first 10 byte
 - **Why 10 bytes:** small enough to fit the Bluetooth advert, and 80 bits is far beyond
   what anyone can guess inside a 15-second window.
 - **Clock:** the broadcasting phone uses *server time*, not its own clock. The start-session
-  response includes `server_time`; the app stores `offset = server_time - local_time` and
-  applies it. A drift of more than about 15 s would otherwise break every check-in.
+  response includes `server_time_ms`; the app stores `offset = server_time_ms - local_time_ms`
+  and applies it. A drift of more than about 15 s would otherwise break every check-in.
 
 ### Server acceptance
 
-- **Online check-in:** accept if the claimed `window` is within ±1 of the server's current
-  window and the token matches that window.
-- **Offline (queued) check-in:** the server cannot judge freshness by arrival time. Accept
-  if the token matches the claimed `window`, the window lies within the session's
-  start..end (±1), `client_timestamp` agrees with the window (±1), and the upload arrives
-  within **24 hours** of session end. Marked `offline`, scored lower.
+- **Live check-in** (`queued` = false): fresh if the claimed `window` is within ±1 of the
+  server's current window. Not fresh → stored and sent to review (`stale_token`).
+- **Queued (offline) check-in** (`queued` = true and not fresh): the server cannot judge
+  freshness by arrival time. Rejected if uploaded more than **24 hours** after the session
+  closed (ADR 0008). Otherwise stored, marked `offline`, scored lower, and sent to review if
+  `client_timestamp` disagrees with the claimed window by more than one window.
+- Any check-in, queued or not, arriving more than 24 hours after the session closed is
+  rejected (`offline_too_late`).
+- In both cases the token must match the claimed window exactly, and the window must lie
+  inside the session (start to end, ±1); otherwise the check-in goes to review.
 - Token comparison is constant-time.
 
 ## 3. Bluetooth advert
@@ -45,7 +51,7 @@ A legacy BLE advert holds 31 bytes. Payload (15 bytes):
 | Bytes | Field | Notes |
 |---|---|---|
 | 1 | version | `0x01` |
-| 4 | short_session_id | random, assigned by the server at session start, unique among live sessions |
+| 4 | short_session_id | random, assigned by the server at session start, unique among live sessions; the API gives it as 8 hex characters (`short_id`) |
 | 10 | token | from section 2 |
 
 The student app gets the list of its live sessions (with their `short_session_id`) from
@@ -57,18 +63,30 @@ Data. Both need an identifier (company ID or 16-bit UUID); production should not
 
 ## 4. Check-in payload
 
-Fields: `session_id`, `token`, `window`, `device_id`, `client_timestamp`, `signals`
-(`ble`, `audio`, `qr`, optional `gps`), `nonce`.
+`POST /checkins` with `{"checkins": [ ... ]}` (1 to 50 items; each is judged separately, so
+an offline batch is one request). One item:
 
-- `nonce`: 16 random bytes, base64. The server rejects any nonce it has seen before.
-- Signature: ECDSA P-256 with SHA-256 (Android Keystore `SHA256withECDSA`), DER-encoded,
-  base64. The key is hardware-backed and requires biometric unlock for each use.
+| Field | Type | Notes |
+|---|---|---|
+| `session_id` | UUID string | lowercase, hyphenated |
+| `window` | integer | the window whose token the phone heard |
+| `token` | base64 | 10 bytes |
+| `device_id` | UUID string | from `POST /devices` |
+| `client_timestamp` | integer | phone's Unix time in **milliseconds** when the student checked in |
+| `signals` | list | any of `audio`, `ble`, `gps`, `qr`, no repeats |
+| `gps` | string or null | `"lat,lon,accuracy_m"`, e.g. `"6.5244000,3.3792000,25"`. Required exactly when `gps` is in `signals`. Sent as text so both sides sign the same characters. |
+| `queued` | boolean | true if the check-in waited in the offline queue |
+| `nonce` | base64 | 16 random bytes, single use (server rejects reuse) |
+| `signature` | base64 | see below |
+
+- Signature: ECDSA P-256 with SHA-256 (Android Keystore `SHA256withECDSA`), DER-encoded.
+  The key is hardware-backed and needs biometric unlock for each use.
 - Device public key: X.509 SubjectPublicKeyInfo, DER, base64. Registered once per device.
 
-### Bytes that are signed (draft)
+### Bytes that are signed
 
-The signature covers a canonical UTF-8 string: a fixed header line, then one field per
-line, in this exact order, with no trailing newline:
+A UTF-8 string: a fixed header line, then one field per line in exactly this order, `\n`
+line endings, no trailing newline. Base64 is standard with padding.
 
 ```
 attendanz-checkin-v1
@@ -76,11 +94,26 @@ session_id=<uuid, lowercase, hyphenated>
 window=<decimal>
 token=<base64>
 device_id=<uuid, lowercase, hyphenated>
-client_timestamp=<unix ms, decimal>
-signals=<comma-separated sorted list of: audio,ble,gps,qr>
-gps=<lat,lon,accuracy_m or empty>
+client_timestamp=<decimal, milliseconds>
+signals=<the signals, sorted alphabetically, comma-separated, no spaces>
+gps=<the gps string exactly as sent, or empty>
+queued=<1 or 0>
 nonce=<base64>
 ```
 
-The JSON body carries the same values. The server rebuilds this string from the JSON and
-verifies the signature against it. Any field that is not in the string is not trusted.
+The server rebuilds this string from the JSON and verifies the signature. Anything not in
+the string is not trusted.
+
+## 5. Outcomes
+
+Each item gets `accepted`, `pending_review` or `rejected` (ADR 0004):
+
+- **Rejected** (not attendance): `malformed`, `unknown_session`, `not_enrolled`,
+  `unknown_device`, `bad_signature`, `replayed_nonce`, `already_checked_in`,
+  `offline_too_late`.
+- **Stored and sent to review** when any flag is raised: `stale_token`, `token_mismatch`,
+  `window_outside_session`, `window_in_future`, `client_time_mismatch`, `no_room_signal`,
+  `device_not_bound_to_user`, `device_revoked`, `device_pending_reverification`,
+  `class_rep_self_checkin`.
+- Otherwise scored by the stub in `backend/src/attendanz/scoring.py` (100, minus 30 without
+  BLE, minus 20 if offline) and accepted at 70 or above.

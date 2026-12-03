@@ -33,10 +33,41 @@ uv run alembic upgrade head
 
 ```bash
 uv run uvicorn attendanz.main:app --reload   # run the API on http://localhost:8000
-uv run pytest                                # tests
+uv run pytest                                # all tests (needs the test database, below)
+uv run pytest tests/unit                     # unit tests only, no database needed
 uv run ruff check . && uv run ruff format .  # lint and format
-uv run mypy src tests                        # type checks
+uv run mypy src tests scripts                # type checks
 uv run alembic revision --autogenerate -m "describe change"   # new migration
+uv run python -m attendanz.retention         # clear check-in IP/user agent older than 90 days
 ```
 
 API docs (development only): http://localhost:8000/docs
+
+In development, sign-in codes are printed to the terminal running the API (no email is
+sent). The real email provider is not chosen yet; the app refuses to start in production
+without one.
+
+### Tests
+
+Integration tests need `ATTENDANZ_TEST_DATABASE_URL` (in `.env` or the environment)
+pointing at a Postgres database whose name ends in `_test`. They rebuild its schema with the
+migrations and **empty every table before each test**, which is why any other database is
+refused.
+
+## Layout
+
+```
+src/attendanz/
+  crypto/token.py       rotating token: derive, freshness (pure, no I/O)
+  crypto/signature.py   canonical signed bytes, ECDSA P-256 verification (pure)
+  crypto/secretbox.py   AES-GCM for session secrets at rest
+  checkins/service.py   the check-in pipeline: reject vs review (ADR 0004)
+  scoring.py            fixed-rule scoring stub (real scoring in Phase 3)
+  auth/                 one-time codes, access/refresh tokens
+  identity.py           school email -> student/staff, matric number
+  api/                  HTTP routes
+  models.py             database tables
+  retention.py          deletes personal data past its retention period
+scripts/make_test_vectors.py   regenerates docs/test-vectors (shared with Android)
+tests/phone.py                 a software "phone" that signs check-ins like the real app
+```

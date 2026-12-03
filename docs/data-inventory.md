@@ -6,9 +6,9 @@ Every item the system collects is listed here with its reason and how long it is
 
 | Data | Collected from | Why | Kept for | Phase |
 |---|---|---|---|---|
-| School email | Sign-in | Proves the student controls the school mailbox; account identity | Life of account | 1 |
+| School email | Sign-in, or an enrolment list (creates the account before the student's first sign-in; no consent is recorded until then) | Proves the student controls the school mailbox; account identity | Life of account | 1 |
 | Matric number | Derived from the school email (not typed) | Ties the account to the student record | Life of account | 1 |
-| Name | Registration / course import | Shown to lecturers and class reps | Life of account | 1 |
+| Name | Enrolment list entered by the lecturer or class rep (optional) | Shown to lecturers and class reps | Life of account | 1 |
 | Consent record (time, policy version) | Registration | Legal basis for processing | Life of account + legal retention | 1 |
 | Device public key and device ID | App, at device binding | Verifies that check-ins come from the student's bound phone | Until the device is unbound | 1 |
 | Check-in records (session, time, signals, score, status) | Each check-in | The attendance record itself | Per university records policy (to confirm) | 1 |
