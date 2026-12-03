@@ -43,14 +43,53 @@
     }
   ],
   "advert": {
-    "version": 1,
+    "version": 2,
     "short_id_hex": "1a2b3c4d",
     "window": 117650160,
-    "payload_hex": "011a2b3c4da1605798fe5abd69ad70"
+    "window_low": 13040,
+    "payload_hex": "021a2b3c4d32f0a1605798fe5abd69ad70",
+    "manufacturer_id": 65535
   },
+  "window_recovery": [
+    {
+      "window_low": 13040,
+      "estimate": 117650160,
+      "window": 117650160
+    },
+    {
+      "window_low": 13040,
+      "estimate": 117650200,
+      "window": 117650160
+    },
+    {
+      "window_low": 13040,
+      "estimate": 117645160,
+      "window": 117650160
+    },
+    {
+      "window_low": 65535,
+      "estimate": 117964803,
+      "window": 117964799
+    },
+    {
+      "window_low": 2,
+      "estimate": 117964797,
+      "window": 117964802
+    },
+    {
+      "window_low": 0,
+      "estimate": 32768,
+      "window": 0
+    },
+    {
+      "window_low": 5,
+      "estimate": 0,
+      "window": 5
+    }
+  ],
   "checkin": {
     "json": {
-      "session_id": "0b6f2a1e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      "short_id": "1a2b3c4d",
       "window": 117650160,
       "token": "oWBXmP5avWmtcA==",
       "device_id": "9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3",
@@ -62,9 +101,9 @@
       "gps": "6.5244000,3.3792000,25",
       "queued": false,
       "nonce": "AAECAwQFBgcICQoLDA0ODw==",
-      "signature": "MEYCIQCEVY/sdK4FbaUBElnnq6pGX71B/auwf/AWE0jbiHaWRgIhAMV8/XUqHXbvywqlMy+GdQ6BggFDpqkY4ew6OhvWz7bw"
+      "signature": "MEQCIBO2NgXa2sM1Cx53cRIJ1HJgLWg9CgKhgp3wyrjeqTjWAiBoSVOpnJkxBp8jYbq9cjUWZeGNxuj0KUyEvH1yZrrcwA=="
     },
-    "canonical_message": "attendanz-checkin-v1\nsession_id=0b6f2a1e-3c4d-4e5f-8a9b-0c1d2e3f4a5b\nwindow=117650160\ntoken=oWBXmP5avWmtcA==\ndevice_id=9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3\nclient_timestamp=1764752403250\nsignals=ble,gps\ngps=6.5244000,3.3792000,25\nqueued=0\nnonce=AAECAwQFBgcICQoLDA0ODw==",
+    "canonical_message": "attendanz-checkin-v2\nshort_id=1a2b3c4d\nwindow=117650160\ntoken=oWBXmP5avWmtcA==\ndevice_id=9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3\nclient_timestamp=1764752403250\nsignals=ble,gps\ngps=6.5244000,3.3792000,25\nqueued=0\nnonce=AAECAwQFBgcICQoLDA0ODw==",
     "test_private_key_scalar_hex": "ab97132f92855d1edf556639e91d3de1ddf138cf5e7d0bbcea78dcbde73acf29",
     "public_key_spki_b64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKME+wsJ2L/AD01HG7FFqF+D3xnEEOl83EnW0FCplCrmfyiWV/bCeAOnpQY0S6SFI62ePrNEFU0kU3n9uF7+onQ=="
   }

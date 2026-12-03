@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
-HEADER = "attendanz-checkin-v1"
+HEADER = "attendanz-checkin-v2"
 SIGNAL_NAMES = ("audio", "ble", "gps", "qr")
 
 
@@ -24,7 +24,7 @@ class InvalidPublicKey(ValueError):
 
 @dataclass(frozen=True)
 class SignedFields:
-    session_id: uuid.UUID
+    short_id: int  # the session's 32-bit short id, as carried in the Bluetooth advert
     window: int
     token: bytes
     device_id: uuid.UUID
@@ -43,9 +43,11 @@ def canonical_message(f: SignedFields) -> bytes:
     unknown = f.signals - set(SIGNAL_NAMES)
     if unknown:
         raise ValueError(f"unknown signals: {sorted(unknown)}")
+    if not 0 <= f.short_id < 2**32:
+        raise ValueError("short_id must fit in 32 bits")
     lines = [
         HEADER,
-        f"session_id={f.session_id}",
+        f"short_id={f.short_id:08x}",
         f"window={f.window}",
         f"token={b64(f.token)}",
         f"device_id={f.device_id}",

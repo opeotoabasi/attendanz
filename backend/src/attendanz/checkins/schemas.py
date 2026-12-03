@@ -37,7 +37,9 @@ class CheckinIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    session_id: uuid.UUID
+    short_id: str = Field(
+        pattern=r"^[0-9a-f]{8}$", description="The session's short id from the advert, 8 hex"
+    )
     window: int = Field(ge=0, lt=2**63)
     token: Annotated[str, _b64(TOKEN_BYTES)]
     device_id: uuid.UUID
@@ -56,6 +58,9 @@ class CheckinIn(BaseModel):
             raise ValueError("gps must be given exactly when 'gps' is in signals")
         return self
 
+    def short_id_int(self) -> int:
+        return int(self.short_id, 16)
+
     def token_bytes(self) -> bytes:
         return base64.b64decode(self.token)
 
@@ -67,7 +72,7 @@ class CheckinIn(BaseModel):
 
     def signed_fields(self) -> SignedFields:
         return SignedFields(
-            session_id=self.session_id,
+            short_id=self.short_id_int(),
             window=self.window,
             token=self.token_bytes(),
             device_id=self.device_id,
@@ -83,6 +88,7 @@ class CheckinResult(BaseModel):
     index: int
     status: Literal["accepted", "pending_review", "rejected"]
     reason: str | None = None
+    session_id: uuid.UUID | None = None  # the session the check-in was matched to
     checkin_id: uuid.UUID | None = None
     score: int | None = None
     offline: bool | None = None

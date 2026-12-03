@@ -92,6 +92,7 @@ def course(api: Api) -> Course:
 class LiveSession:
     id: uuid.UUID
     secret: bytes
+    short_id: int
     body: dict[str, Any]
 
 
@@ -104,7 +105,10 @@ def start_session(api: Api, course: Course, headers: dict[str, str] | None = Non
     assert r.status_code == 201, r.text
     body = r.json()
     return LiveSession(
-        id=uuid.UUID(body["session_id"]), secret=base64.b64decode(body["secret"]), body=body
+        id=uuid.UUID(body["session_id"]),
+        secret=base64.b64decode(body["secret"]),
+        short_id=int(body["short_id"], 16),
+        body=body,
     )
 
 

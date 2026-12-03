@@ -1,4 +1,4 @@
-"""The shared test vectors (docs/test-vectors/checkin-v1.json) must match this code.
+"""The shared test vectors (docs/test-vectors/checkin-v2.json) must match this code.
 
 If this fails after a deliberate spec change, regenerate the file with
 `uv run python scripts/make_test_vectors.py` and update the Android tests too.
@@ -13,10 +13,11 @@ from typing import Any
 import pytest
 
 from attendanz.checkins.schemas import CheckinIn
+from attendanz.crypto.advert import decode_advert, encode_advert, recover_window
 from attendanz.crypto.signature import canonical_message, verify_signature
 from attendanz.crypto.token import derive_token
 
-VECTORS = Path(__file__).resolve().parents[3] / "docs" / "test-vectors" / "checkin-v1.json"
+VECTORS = Path(__file__).resolve().parents[3] / "docs" / "test-vectors" / "checkin-v2.json"
 
 
 @pytest.fixture(scope="module")
@@ -37,9 +38,17 @@ def test_advert(v: dict[str, Any]) -> None:
     a = v["advert"]
     secret = bytes.fromhex(v["session_secret_hex"])
     token = derive_token(secret, uuid.UUID(v["session_id"]), a["window"])
-    expected = bytes([a["version"]]) + bytes.fromhex(a["short_id_hex"]) + token
-    assert expected.hex() == a["payload_hex"]
-    assert len(expected) == 15
+    payload = encode_advert(int(a["short_id_hex"], 16), a["window"], token)
+    assert payload.hex() == a["payload_hex"]
+    assert len(payload) == 17
+    decoded = decode_advert(payload)
+    assert decoded.window_low == a["window_low"]
+    assert decoded.token == token
+
+
+def test_window_recovery(v: dict[str, Any]) -> None:
+    for case in v["window_recovery"]:
+        assert recover_window(case["window_low"], case["estimate"]) == case["window"], case
 
 
 def test_checkin_canonical_message_and_signature(v: dict[str, Any]) -> None:

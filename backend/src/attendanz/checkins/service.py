@@ -3,7 +3,7 @@
 Order of checks (ADR 0004 says which outcomes reject and which go to review):
 
   1. Payload well-formed                     -> else REJECT  malformed
-  2. Session exists                          -> else REJECT  unknown_session
+  2. Session found from short_id + window    -> else REJECT  unknown_session
   3. Student enrolled in the course          -> else REJECT  not_enrolled
   4. Device exists                           -> else REJECT  unknown_device
   5. Signature valid for that device's key   -> else REJECT  bad_signature
@@ -12,6 +12,11 @@ Order of checks (ADR 0004 says which outcomes reject and which go to review):
   8. Within 24 h of the session closing      -> else REJECT  offline_too_late (ADR 0008)
   9. Token, window, device status, role      -> problems become FLAGS (stored, sent to review)
  10. Score and status (scoring stub)
+
+The phone names the session by its 32-bit short id (from the Bluetooth advert), not its
+UUID, because an offline phone never learns the UUID. The short id is unique among live
+sessions, so the short id plus the window the token was heard in identifies the session
+(docs/token-spec.md section 4, ADR 0009).
 
 Never logs tokens, nonces, signatures or secrets.
 """
@@ -71,6 +76,7 @@ class Outcome:
     score: int | None = None
     offline: bool | None = None
     flags: list[str] = field(default_factory=list)
+    session_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -81,7 +87,43 @@ class RequestMeta:
 
 def _reject(reason: str, user: User, session_id: uuid.UUID | None) -> Outcome:
     log.info("checkin rejected reason=%s user_id=%s session=%s", reason, user.id, session_id)
-    return Outcome(status="rejected", reason=reason)
+    return Outcome(status="rejected", reason=reason, session_id=session_id)
+
+
+def _window_distance(window: int, session: ClassSession) -> int:
+    """0 if `window` lies inside the session (with tolerance), else windows away from it."""
+    first = window_at(session.started_at) - WINDOW_TOLERANCE
+    last = window_at(session.closes_at()) + WINDOW_TOLERANCE
+    return max(first - window, 0, window - last)
+
+
+def find_session(
+    db: Session, user: User, short_id: int, window: int
+) -> tuple[ClassSession, CourseMember] | str:
+    """The session a check-in is for, and the student's membership, or a reject reason.
+
+    Among the student's own courses, prefer the session whose lifetime contains the window,
+    else the nearest one (the window check then flags it). Short ids are random 32-bit
+    values unique among live sessions, so more than one candidate is very rare.
+    """
+    candidates = db.execute(
+        select(ClassSession, CourseMember)
+        .join(
+            CourseMember,
+            (CourseMember.course_id == ClassSession.course_id) & (CourseMember.user_id == user.id),
+        )
+        .where(ClassSession.short_id == short_id, CourseMember.role != MemberRole.LECTURER)
+    ).all()
+    if candidates:
+        session, member = min(
+            candidates,
+            key=lambda row: (_window_distance(window, row[0]), -row[0].started_at.timestamp()),
+        )
+        return session, member
+    others = db.scalars(select(ClassSession).where(ClassSession.short_id == short_id)).all()
+    if any(_window_distance(window, s) == 0 for s in others):
+        return Reject.NOT_ENROLLED
+    return Reject.UNKNOWN_SESSION
 
 
 def process_checkin(
@@ -95,13 +137,10 @@ def process_checkin(
     meta: RequestMeta,
 ) -> Outcome:
     """Verify one check-in and store it unless it is rejected. Caller commits."""
-    session = db.get(ClassSession, item.session_id)
-    if session is None:
-        return _reject(Reject.UNKNOWN_SESSION, user, item.session_id)
-
-    member = db.get(CourseMember, (session.course_id, user.id))
-    if member is None or member.role is MemberRole.LECTURER:
-        return _reject(Reject.NOT_ENROLLED, user, session.id)
+    found = find_session(db, user, item.short_id_int(), item.window)
+    if isinstance(found, str):
+        return _reject(found, user, None)
+    session, member = found
 
     device = db.get(Device, item.device_id)
     if device is None:
@@ -210,4 +249,5 @@ def process_checkin(
         score=score,
         offline=offline,
         flags=flags,
+        session_id=session.id,
     )

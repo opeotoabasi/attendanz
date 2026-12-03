@@ -1,7 +1,9 @@
 # Token, advert and check-in payload spec
 
-**Status: v1, implemented in the backend (Phase 1).** Known inputs and outputs are in
-[`test-vectors/checkin-v1.json`](test-vectors/checkin-v1.json). The backend tests check
+**Status: v2 (Phase 2).** v2 replaced v1 before any phone used it: the advert now carries
+the window's low bits, and check-ins name the session by its short id (ADR 0009).
+Known inputs and outputs are in
+[`test-vectors/checkin-v2.json`](test-vectors/checkin-v2.json). The backend tests check
 them; the Android tests must check the same file, because a single byte of difference makes
 every check-in fail. Change this spec only together with the vectors
 (`uv run python scripts/make_test_vectors.py` in `backend/`).
@@ -46,20 +48,29 @@ token  = HMAC-SHA256(session_secret, msg)[0:10]                  # first 10 byte
 
 ## 3. Bluetooth advert
 
-A legacy BLE advert holds 31 bytes. Payload (15 bytes):
+A legacy BLE advert holds 31 bytes. The payload is carried as **Manufacturer Specific
+Data** (AD type `0xFF`) under company identifier `0xFFFF`, the Bluetooth SIG's test value,
+until a real identifier is registered (before any public release). Payload, 17 bytes:
 
 | Bytes | Field | Notes |
 |---|---|---|
-| 1 | version | `0x01` |
+| 1 | version | `0x02` |
 | 4 | short_session_id | random, assigned by the server at session start, unique among live sessions; the API gives it as 8 hex characters (`short_id`) |
-| 10 | token | from section 2 |
+| 2 | window_low | `window mod 65536` |
+| 10 | token | from section 2, for that window |
 
-The student app gets the list of its live sessions (with their `short_session_id`) from
-`GET /sessions/active`, so it knows which advert belongs to which class.
+With the AD header (length, type, 2-byte company id) this uses 21 bytes, leaving room for
+the flags field. The advert is non-connectable and carries no device name.
 
-**Open (decide in Phase 2):** carry the payload as Manufacturer Specific Data or Service
-Data. Both need an identifier (company ID or 16-bit UUID); production should not use the
-`0xFFFF` test company ID.
+**Recovering the window.** The listening phone takes the full window nearest to its own
+estimate whose low 16 bits equal `window_low` (on a tie, the smaller one; never negative).
+So a student's phone clock may be wrong by up to about 5.6 days and the check-in still
+names the exact window the lecturer's phone broadcast. Test cases: `window_recovery` in
+the vectors.
+
+The student app gets its live sessions (with their `short_id`, course code and title) from
+`GET /sessions/active` when online, so it knows which advert belongs to which class.
+Offline, it can still check in: the advert alone is enough (section 4).
 
 ## 4. Check-in payload
 
@@ -68,19 +79,27 @@ an offline batch is one request). One item:
 
 | Field | Type | Notes |
 |---|---|---|
-| `session_id` | UUID string | lowercase, hyphenated |
-| `window` | integer | the window whose token the phone heard |
+| `short_id` | string | the session's short id from the advert, 8 lowercase hex characters |
+| `window` | integer | the window whose token the phone heard (recovered as in section 3) |
 | `token` | base64 | 10 bytes |
 | `device_id` | UUID string | from `POST /devices` |
-| `client_timestamp` | integer | phone's Unix time in **milliseconds** when the student checked in |
+| `client_timestamp` | integer | Unix time in **milliseconds** when the student checked in, by the phone's best estimate of server time (its clock corrected by the offset from its last server response) |
 | `signals` | list | any of `audio`, `ble`, `gps`, `qr`, no repeats |
 | `gps` | string or null | `"lat,lon,accuracy_m"`, e.g. `"6.5244000,3.3792000,25"`. Required exactly when `gps` is in `signals`. Sent as text so both sides sign the same characters. |
 | `queued` | boolean | true if the check-in waited in the offline queue |
 | `nonce` | base64 | 16 random bytes, single use (server rejects reuse) |
 | `signature` | base64 | see below |
 
+**Finding the session.** The phone may never learn the session's UUID (it was offline when
+the session started), so the server finds it: among sessions of the student's own courses
+with that `short_id`, the one whose lifetime (±1 window) contains `window`, else the
+nearest. If none of the student's courses match, it is `not_enrolled` when some session
+with that short id contains the window, else `unknown_session`. Each result returns the
+matched `session_id`. The token still binds the full session UUID through the HMAC.
+
 - Signature: ECDSA P-256 with SHA-256 (Android Keystore `SHA256withECDSA`), DER-encoded.
-  The key is hardware-backed and needs biometric unlock for each use.
+  The key is hardware-backed and needs biometric unlock for each use (ADR 0010 covers
+  phones that cannot do this).
 - Device public key: X.509 SubjectPublicKeyInfo, DER, base64. Registered once per device.
 
 ### Bytes that are signed
@@ -89,8 +108,8 @@ A UTF-8 string: a fixed header line, then one field per line in exactly this ord
 line endings, no trailing newline. Base64 is standard with padding.
 
 ```
-attendanz-checkin-v1
-session_id=<uuid, lowercase, hyphenated>
+attendanz-checkin-v2
+short_id=<8 lowercase hex characters>
 window=<decimal>
 token=<base64>
 device_id=<uuid, lowercase, hyphenated>

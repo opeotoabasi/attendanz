@@ -1,4 +1,4 @@
-"""Writes docs/test-vectors/checkin-v1.json: known inputs and outputs for the token,
+"""Writes docs/test-vectors/checkin-v2.json: known inputs and outputs for the token,
 Bluetooth advert and signed check-in formats (docs/token-spec.md).
 
 The backend tests and the Android tests must both reproduce these exactly.
@@ -14,10 +14,11 @@ from pathlib import Path
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from attendanz.crypto.advert import ADVERT_VERSION, encode_advert, recover_window
 from attendanz.crypto.signature import SignedFields, canonical_message
 from attendanz.crypto.token import WINDOW_SECONDS, derive_token
 
-OUT = Path(__file__).resolve().parents[2] / "docs" / "test-vectors" / "checkin-v1.json"
+OUT = Path(__file__).resolve().parents[2] / "docs" / "test-vectors" / "checkin-v2.json"
 
 
 def b64(b: bytes) -> str:
@@ -37,7 +38,22 @@ def main() -> None:
     window = 1_764_752_400 // WINDOW_SECONDS
     token = derive_token(secret, session_id, window)
     short_id = 0x1A2B3C4D
-    advert = bytes([0x01]) + short_id.to_bytes(4, "big") + token
+    advert = encode_advert(short_id, window, token)
+
+    # Rebuilding the full window from its low 16 bits and the phone's own clock estimate.
+    recovery = []
+    for low, estimate in [
+        (window % 65536, window),  # clock right
+        (window % 65536, window + 40),  # clock 10 minutes fast
+        (window % 65536, window - 5_000),  # clock about 21 hours slow
+        (65535, 65536 * 1800 + 3),  # just after a wrap: the low bits belong before it
+        (2, 65536 * 1800 - 3),  # just before a wrap: the low bits belong after it
+        (0, 32768),  # exactly halfway: the smaller window wins
+        (5, 0),  # near zero: never negative
+    ]:
+        recovery.append(
+            {"window_low": low, "estimate": estimate, "window": recover_window(low, estimate)}
+        )
 
     scalar = int.from_bytes(hashlib.sha256(b"attendanz TEST ONLY device key").digest(), "big")
     key = ec.derive_private_key(scalar, ec.SECP256R1())
@@ -45,7 +61,7 @@ def main() -> None:
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
     )
     fields = SignedFields(
-        session_id=session_id,
+        short_id=short_id,
         window=window,
         token=token,
         device_id=uuid.UUID("9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3"),
@@ -68,14 +84,17 @@ def main() -> None:
         "session_id": str(session_id),
         "tokens": tokens,
         "advert": {
-            "version": 1,
+            "version": ADVERT_VERSION,
             "short_id_hex": f"{short_id:08x}",
             "window": window,
+            "window_low": window % 65536,
             "payload_hex": advert.hex(),
+            "manufacturer_id": 0xFFFF,
         },
+        "window_recovery": recovery,
         "checkin": {
             "json": {
-                "session_id": str(fields.session_id),
+                "short_id": f"{fields.short_id:08x}",
                 "window": fields.window,
                 "token": b64(fields.token),
                 "device_id": str(fields.device_id),

@@ -65,6 +65,7 @@ def submit_checkins(
                 index=index,
                 status=outcome.status,
                 reason=outcome.reason,
+                session_id=outcome.session_id,
                 checkin_id=outcome.checkin_id,
                 score=outcome.score,
                 offline=outcome.offline,

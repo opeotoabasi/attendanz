@@ -125,7 +125,7 @@ def test_session_key_must_be_32_bytes() -> None:
 
 def _payload(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "session_id": str(uuid.uuid4()),
+        "short_id": "0a2b3c4d",
         "window": 1,
         "token": base64.b64encode(bytes(10)).decode(),
         "device_id": str(uuid.uuid4()),
@@ -155,6 +155,9 @@ def test_payload_valid() -> None:
         {"gps": "6.5,3.3,10"},  # gps value without gps signal
         {"signals": ["gps"], "gps": "lagos"},
         {"window": -1},
+        {"short_id": "0A2B3C4D"},  # must be lowercase, as signed
+        {"short_id": "a2b3c4d"},
+        {"session_id": str(uuid.uuid4())},  # v1 field, no longer accepted
         {"extra": "field"},
         {"signature": base64.b64encode(bytes(200)).decode()},
     ],

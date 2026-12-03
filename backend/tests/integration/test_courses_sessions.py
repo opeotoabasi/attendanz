@@ -196,13 +196,7 @@ def test_secret_never_reaches_students(api: Api, course: Course, session: LiveSe
 
     r = api.client.post(
         "/checkins",
-        json={
-            "checkins": [
-                phone.checkin(
-                    session_id=session.id, secret=session.secret, window=window_at(api.clock.now())
-                )
-            ]
-        },
+        json={"checkins": [phone.checkin(session=session, window=window_at(api.clock.now()))]},
         headers=student,
     )
     assert secret_b64 not in r.text
@@ -223,9 +217,7 @@ def test_lecturer_sees_attendance(api: Api, course: Course, session: LiveSession
     api.bind(student, phone)
     api.checkin(
         student,
-        phone.checkin(
-            session_id=session.id, secret=session.secret, window=window_at(api.clock.now())
-        ),
+        phone.checkin(session=session, window=window_at(api.clock.now())),
     )
     rows = api.client.get(f"/sessions/{session.id}/checkins", headers=course.lecturer).json()
     assert [(r["matric_no"], r["status"]) for r in rows] == [("20210512345", "accepted")]

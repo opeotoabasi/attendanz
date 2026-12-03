@@ -27,7 +27,7 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | POST | `/sessions/{id}/end` | lecturer, class rep | End a session |
 | GET | `/sessions/active` | student | Live sessions for my courses (no secret) |
 | GET | `/sessions/{id}/checkins` | lecturer, class rep | Attendance for a session |
-| POST | `/checkins` | student | 1–50 signed check-ins; see `token-spec.md` |
+| POST | `/checkins` | student | 1–50 signed check-ins, each naming its session by short id; each result gives the matched `session_id`. See `token-spec.md` |
 
 Admins pass every lecturer/class-rep check. There is no admin API yet; the admin role is
 set directly in the database.

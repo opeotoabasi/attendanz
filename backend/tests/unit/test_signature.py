@@ -24,7 +24,7 @@ def spki(key: ec.EllipticCurvePrivateKey | rsa.RSAPrivateKey) -> bytes:
 
 
 FIELDS = SignedFields(
-    session_id=uuid.UUID("0b6f2a1e-3c4d-4e5f-8a9b-0c1d2e3f4a5b"),
+    short_id=0x0A2B3C4D,
     window=117650160,
     token=bytes(10),
     device_id=uuid.UUID("9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3"),
@@ -42,8 +42,8 @@ def sign(key: ec.EllipticCurvePrivateKey, f: SignedFields) -> bytes:
 
 def test_canonical_message_exact_format() -> None:
     assert canonical_message(FIELDS).decode() == (
-        "attendanz-checkin-v1\n"
-        "session_id=0b6f2a1e-3c4d-4e5f-8a9b-0c1d2e3f4a5b\n"
+        "attendanz-checkin-v2\n"
+        "short_id=0a2b3c4d\n"
         "window=117650160\n"
         "token=AAAAAAAAAAAAAA==\n"
         "device_id=9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3\n"
@@ -53,6 +53,11 @@ def test_canonical_message_exact_format() -> None:
         "queued=1\n"
         "nonce=AAAAAAAAAAAAAAAAAAAAAA=="
     )
+
+
+def test_short_id_out_of_range_refused() -> None:
+    with pytest.raises(ValueError):
+        canonical_message(dataclasses.replace(FIELDS, short_id=2**32))
 
 
 def test_unknown_signal_refused() -> None:
@@ -72,7 +77,7 @@ def test_valid_signature_verifies() -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        {"session_id": uuid.uuid4()},
+        {"short_id": FIELDS.short_id + 1},
         {"window": FIELDS.window + 1},
         {"token": b"\x01" * 10},
         {"device_id": uuid.uuid4()},
