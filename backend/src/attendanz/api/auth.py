@@ -1,0 +1,101 @@
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
+
+from attendanz.auth import service
+from attendanz.deps import DB, AppClock, AppMailer, AppSettings, CurrentUser
+from attendanz.identity import UnrecognisedEmail
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+class RequestCodeIn(BaseModel):
+    email: str = Field(max_length=320)
+
+
+class VerifyCodeIn(BaseModel):
+    email: str = Field(max_length=320)
+    code: str = Field(pattern=r"^\d{6}$")
+    consent: bool = False
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str = Field(max_length=200)
+
+
+class TokensOut(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"  # noqa: S105 (not a secret)
+    expires_in: int
+
+
+class MeOut(BaseModel):
+    id: str
+    email: str
+    matric_no: str | None
+    name: str | None
+    role: str
+
+
+def _tokens(pair: service.TokenPair) -> TokensOut:
+    return TokensOut(
+        access_token=pair.access_token,
+        refresh_token=pair.refresh_token,
+        expires_in=pair.expires_in,
+    )
+
+
+@router.post("/request-code", status_code=status.HTTP_202_ACCEPTED)
+def request_code(
+    body: RequestCodeIn, db: DB, settings: AppSettings, clock: AppClock, mailer: AppMailer
+) -> dict[str, str]:
+    try:
+        service.request_code(db, settings, mailer, clock.now(), body.email)
+    except UnrecognisedEmail:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "use your school email address") from None
+    except service.RateLimited as exc:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(exc)) from None
+    return {"status": "sent"}
+
+
+@router.post("/verify-code")
+def verify_code(body: VerifyCodeIn, db: DB, settings: AppSettings, clock: AppClock) -> TokensOut:
+    now = clock.now()
+    try:
+        user = service.verify_code(db, settings, now, body.email, body.code, body.consent)
+    except UnrecognisedEmail:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "use your school email address") from None
+    except service.ConsentRequired as exc:
+        raise HTTPException(
+            status.HTTP_428_PRECONDITION_REQUIRED,
+            {
+                "error": "consent_required",
+                "message": str(exc),
+                "policy_version": settings.consent_policy_version,
+            },
+        ) from None
+    except service.AuthError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from None
+    return _tokens(service.issue_tokens(db, settings, now, user))
+
+
+@router.post("/refresh")
+def refresh(body: RefreshIn, db: DB, settings: AppSettings, clock: AppClock) -> TokensOut:
+    try:
+        pair = service.rotate_refresh_token(db, settings, clock.now(), body.refresh_token)
+    except service.AuthError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from None
+    return _tokens(pair)
+
+
+@router.get("/me")
+def me(user: CurrentUser) -> MeOut:
+    return MeOut(
+        id=str(user.id),
+        email=user.email,
+        matric_no=user.matric_no,
+        name=user.name,
+        role=user.role.value,
+    )

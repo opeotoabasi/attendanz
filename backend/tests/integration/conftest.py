@@ -1,0 +1,113 @@
+import base64
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+
+from attendanz.clock import FixedClock
+from attendanz.config import Settings
+from attendanz.mailer import MemoryMailer
+from attendanz.main import create_app
+from tests.conftest import make_settings
+from tests.phone import FakePhone
+
+LECTURER = "b.okafor@staff.example.edu.ng"
+REP = "chidi.20210500001@students.example.edu.ng"
+STUDENT = "ada.20210512345@students.example.edu.ng"
+STUDENT2 = "tunde.20210567890@students.example.edu.ng"
+OUTSIDER = "zainab.20210599999@students.example.edu.ng"
+
+
+@dataclass
+class Api:
+    client: TestClient
+    mailer: MemoryMailer
+    clock: FixedClock
+    settings: Settings
+    engine: Engine
+
+    def sign_in(self, email: str, consent: bool = True) -> dict[str, str]:
+        r = self.client.post("/auth/request-code", json={"email": email})
+        assert r.status_code == 202, r.text
+        r = self.client.post(
+            "/auth/verify-code",
+            json={"email": email, "code": self.mailer.sent[email], "consent": consent},
+        )
+        assert r.status_code == 200, r.text
+        return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+    def bind(self, headers: dict[str, str], phone: FakePhone) -> dict[str, Any]:
+        r = self.client.post("/devices", json={"public_key": phone.public_key_b64}, headers=headers)
+        assert r.status_code == 201, r.text
+        phone.device_id = uuid.UUID(r.json()["device_id"])
+        body: dict[str, Any] = r.json()
+        return body
+
+    def checkin(self, headers: dict[str, str], *items: dict[str, Any]) -> list[dict[str, Any]]:
+        r = self.client.post("/checkins", json={"checkins": list(items)}, headers=headers)
+        assert r.status_code == 200, r.text
+        results: list[dict[str, Any]] = r.json()["results"]
+        return results
+
+
+@pytest.fixture
+def api(clean_db: Engine, database_url: str, clock: FixedClock) -> Iterator[Api]:
+    settings = make_settings(database_url)
+    mailer = MemoryMailer()
+    app = create_app(settings, clock=clock, mailer=mailer, engine=clean_db)
+    with TestClient(app, client=("203.0.113.7", 50000)) as client:
+        yield Api(client=client, mailer=mailer, clock=clock, settings=settings, engine=clean_db)
+
+
+@dataclass
+class Course:
+    id: str
+    lecturer: dict[str, str]
+    rep: dict[str, str]
+
+
+@pytest.fixture
+def course(api: Api) -> Course:
+    """A course run by a lecturer, with a confirmed class rep and two enrolled students."""
+    lecturer = api.sign_in(LECTURER)
+    r = api.client.post("/courses", json={"code": "csc401", "title": "Compilers"}, headers=lecturer)
+    assert r.status_code == 201, r.text
+    course_id = r.json()["id"]
+    r = api.client.post(
+        f"/courses/{course_id}/enrolments",
+        json={"students": [{"email": STUDENT, "name": "Ada"}, {"email": STUDENT2}]},
+        headers=lecturer,
+    )
+    assert r.json()["added"] == 2, r.text
+    r = api.client.post(f"/courses/{course_id}/class-reps", json={"email": REP}, headers=lecturer)
+    assert r.status_code == 200, r.text
+    return Course(id=course_id, lecturer=lecturer, rep=api.sign_in(REP))
+
+
+@dataclass
+class LiveSession:
+    id: uuid.UUID
+    secret: bytes
+    body: dict[str, Any]
+
+
+def start_session(api: Api, course: Course, headers: dict[str, str] | None = None) -> LiveSession:
+    r = api.client.post(
+        "/sessions",
+        json={"course_id": course.id, "tier": "lecture"},
+        headers=headers or course.lecturer,
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    return LiveSession(
+        id=uuid.UUID(body["session_id"]), secret=base64.b64decode(body["secret"]), body=body
+    )
+
+
+@pytest.fixture
+def session(api: Api, course: Course) -> LiveSession:
+    return start_session(api, course)
