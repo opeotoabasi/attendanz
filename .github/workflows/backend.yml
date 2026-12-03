@@ -1,0 +1,43 @@
+name: backend
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: attendanz
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: attendanz_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U attendanz"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      ATTENDANZ_ENV: test
+      ATTENDANZ_DATABASE_URL: postgresql+psycopg://attendanz:ci-only-password@localhost:5432/attendanz_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run mypy src tests
+      - run: uv run alembic upgrade head
+      - run: uv run pytest
