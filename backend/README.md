@@ -9,7 +9,13 @@ Python 3.12, FastAPI, SQLAlchemy 2.0, Alembic, PostgreSQL 16. Managed with
 cd backend
 uv sync                      # creates .venv and installs everything
 cp .env.example .env         # then fill in the CHANGE_ME values
+git config core.hooksPath .githooks   # turn on the pre-push check (once per clone)
 ```
+
+The pre-push hook runs the same checks as CI (format, lint, types, tests) on a clean copy
+of the commits you are pushing, and blocks the push if any fail. It takes under a minute.
+Without a test database set up it runs the unit tests only. Emergency bypass:
+`git push --no-verify` (CI still runs on GitHub).
 
 ### Database setup (local Postgres)
 
