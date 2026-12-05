@@ -138,16 +138,26 @@ def _register(
     return user
 
 
-def issue_tokens(db: Session, settings: Settings, now: datetime, user: User) -> TokenPair:
+def issue_tokens(
+    db: Session,
+    settings: Settings,
+    now: datetime,
+    user: User,
+    *,
+    replaces: RefreshToken | None = None,
+) -> TokenPair:
     token, token_hash = new_refresh_token()
-    db.add(
-        RefreshToken(
-            user_id=user.id,
-            token_hash=token_hash,
-            created_at=now,
-            expires_at=now + timedelta(days=settings.refresh_token_days),
-        )
+    new = RefreshToken(
+        user_id=user.id,
+        token_hash=token_hash,
+        created_at=now,
+        expires_at=now + timedelta(days=settings.refresh_token_days),
     )
+    db.add(new)
+    db.flush()
+    if replaces is not None:
+        replaces.revoked_at = now
+        replaces.replaced_by_id = new.id
     db.commit()
     return TokenPair(
         access_token=issue_access_token(user, settings, now),
@@ -166,6 +176,23 @@ def rotate_refresh_token(
     )
     if row is None or row.expires_at <= now:
         raise AuthError("refresh token is invalid or expired")
+    if row.revoked_at is not None and _lost_reply(db, settings, now, row):
+        # The phone never got the token that replaced this one (a lost reply on a weak
+        # network). Retire that unused token and issue another. The grace stays counted from
+        # the first swap, and the old token now points at the newest one, so retries work.
+        replacement = db.get(RefreshToken, row.replaced_by_id)
+        user = db.get(User, row.user_id)
+        if replacement is not None:  # always true: checked by _lost_reply
+            replacement.revoked_at = now
+        if user is None:
+            db.commit()
+            raise AuthError("refresh token is invalid or expired")
+        swapped_at = row.revoked_at
+        pair = issue_tokens(db, settings, now, user, replaces=row)
+        row.revoked_at = swapped_at
+        db.commit()
+        log.info("refresh token reused within grace user_id=%s", row.user_id)
+        return pair
     if row.revoked_at is not None:
         # A used token came back: assume it was stolen and sign the user out everywhere.
         db.execute(
@@ -177,9 +204,19 @@ def rotate_refresh_token(
         log.warning("refresh token reuse detected user_id=%s", row.user_id)
         raise AuthError("refresh token is invalid or expired")
 
-    row.revoked_at = now
     user = db.get(User, row.user_id)
     if user is None:
+        row.revoked_at = now
         db.commit()
         raise AuthError("refresh token is invalid or expired")
-    return issue_tokens(db, settings, now, user)
+    return issue_tokens(db, settings, now, user, replaces=row)
+
+
+def _lost_reply(db: Session, settings: Settings, now: datetime, row: RefreshToken) -> bool:
+    """True if `row` was swapped moments ago and its replacement was never used."""
+    if row.replaced_by_id is None or row.revoked_at is None:
+        return False  # revoked for another reason (e.g. suspected theft)
+    if now - row.revoked_at > timedelta(seconds=settings.refresh_reuse_grace_seconds):
+        return False
+    replacement = db.get(RefreshToken, row.replaced_by_id, with_for_update=True)
+    return replacement is not None and replacement.revoked_at is None

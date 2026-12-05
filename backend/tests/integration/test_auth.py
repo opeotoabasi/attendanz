@@ -131,9 +131,58 @@ def test_refresh_rotates_and_detects_reuse(api: Api) -> None:
     second = r.json()["refresh_token"]
     assert second != first
 
-    # The old token comes back (stolen?): refused, and every session is signed out.
+    # The new token is used, then the old one comes back (stolen?): refused, and every
+    # session is signed out.
+    third = api.client.post("/auth/refresh", json={"refresh_token": second}).json()
     assert api.client.post("/auth/refresh", json={"refresh_token": first}).status_code == 401
-    assert api.client.post("/auth/refresh", json={"refresh_token": second}).status_code == 401
+    r = api.client.post("/auth/refresh", json={"refresh_token": third["refresh_token"]})
+    assert r.status_code == 401
+
+
+def _first_refresh_token(api: Api) -> str:
+    api.client.post("/auth/request-code", json={"email": STUDENT})
+    r = api.client.post(
+        "/auth/verify-code",
+        json={"email": STUDENT, "code": api.mailer.sent[STUDENT], "consent": True},
+    )
+    token: str = r.json()["refresh_token"]
+    return token
+
+
+def _refresh(api: Api, token: str) -> tuple[int, str | None]:
+    r = api.client.post("/auth/refresh", json={"refresh_token": token})
+    return r.status_code, r.json().get("refresh_token")
+
+
+def test_lost_reply_old_token_works_within_a_minute(api: Api) -> None:
+    first = _first_refresh_token(api)
+    _, lost = _refresh(api, first)  # the phone never receives this reply
+    api.clock.advance(30)
+    code, second = _refresh(api, first)  # it retries with the token it still has
+    assert code == 200 and second not in (None, lost)
+    code, third = _refresh(api, first)  # and the reply is lost again: still fine
+    assert code == 200 and third not in (None, second)
+    # The tokens it never received are dead (and presenting one counts as theft).
+    assert _refresh(api, lost or "")[0] == 401
+    assert _refresh(api, third or "")[0] == 401  # theft response signed everything out
+
+
+def test_lost_reply_grace_counts_from_the_first_swap(api: Api) -> None:
+    first = _first_refresh_token(api)
+    _refresh(api, first)
+    api.clock.advance(40)
+    assert _refresh(api, first)[0] == 200
+    api.clock.advance(api.settings.refresh_reuse_grace_seconds - 40 + 1)
+    assert _refresh(api, first)[0] == 401  # past the grace: theft
+
+
+def test_no_grace_once_the_new_token_was_used(api: Api) -> None:
+    first = _first_refresh_token(api)
+    _, second = _refresh(api, first)
+    code, third = _refresh(api, second or "")
+    assert code == 200
+    assert _refresh(api, first)[0] == 401  # the phone clearly had the new token: theft
+    assert _refresh(api, third or "")[0] == 401  # everything signed out
 
 
 def test_refresh_token_expires(api: Api) -> None:

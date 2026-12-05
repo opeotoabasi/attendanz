@@ -28,3 +28,15 @@ becomes the suggested display name (`o.edet.` gives "Edet"). The student can cha
 Staff recognition is left out for now: no staff domain is configured, so only student
 emails can sign in. The pattern, matric format and staff domains stay in settings
 (`ATTENDANZ_STUDENT_EMAIL_PATTERN`, `ATTENDANZ_MATRIC_FORMAT`, `ATTENDANZ_STAFF_EMAIL_DOMAINS`).
+
+## Update 2026-12-05: one minute's grace for a swapped refresh token
+
+The refresh token is swapped at each use, and an old token coming back counts as theft:
+every session of that person is signed out. On a weak network the reply carrying the new
+token can be lost, and that rule would sign the student out for nothing.
+
+So, for 60 seconds after a swap, the old token still works, but only if the new one has
+never been used. It then issues a fresh pair and retires the unused one. Once the new
+token has been used, or after the minute, the old token counts as theft as before. A thief
+racing the owner within that minute is still caught: whichever of them later presents a
+retired token signs everyone out.

@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = SecretStr(DEV_JWT_SECRET)
     access_token_minutes: int = 15
     refresh_token_days: int = 30
+    # A swapped refresh token still works this long if its replacement was never used: on a
+    # weak network the phone may not have received the reply.
+    refresh_reuse_grace_seconds: int = 60
 
     # Encrypts session secrets at rest. 32 bytes, base64-encoded. Empty means "generate a
     # random key at startup", which is only allowed outside production (secrets then do not

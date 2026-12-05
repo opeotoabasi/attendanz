@@ -18,6 +18,7 @@ ways that can fail and what limits each one. It grows with each phase.
 | 10 | **Sensitive values in logs.** | Logger redaction filter (backend); secrets typed as `SecretStr`; tests check both, and an integration test checks a real check-in logs no token, nonce, signature or secret. | Code must still avoid logging these values deliberately. |
 | 11 | **Fake courses.** Any student can create a course and become its (unconfirmed) class rep. | Sessions stay "unconfirmed" until a lecturer accepts the invite and confirms the rep; lecturer views show this. | A fake course can still collect check-ins from students enrolled in it; nothing official relies on unconfirmed sessions. |
 | 12 | **Brute-forcing sign-in codes.** | 6-digit code, 10 min life, 5 wrong tries locks it, 5 codes per 15 min per email. | No per-IP limit yet (Phase 5). |
+| 13 | **Stolen refresh token.** | Swapped at every use. An old token coming back signs the person out everywhere (except within 60 s of a swap whose new token was never used: a lost reply, ADR 0002 update). | Within that minute a thief can get tokens, but is caught the next time either side presents a retired token. |
 
 ## Not verifiable before Phase 2
 
