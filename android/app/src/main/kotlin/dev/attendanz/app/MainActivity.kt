@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.attendanz.app.ble.AndroidScanner
+import dev.attendanz.app.checkin.SyncWorker
 import dev.attendanz.app.ui.AttendanzTheme
 import dev.attendanz.app.ui.CheckinViewModel
 import dev.attendanz.app.ui.HomeScreen
@@ -50,7 +51,12 @@ class MainActivity : FragmentActivity() {
                             val home = viewModel(key = s.me.id) { HomeViewModel(container, s.me) }
                             val runner = viewModel(key = "runner-" + s.me.id) { RunnerViewModel(container) }
                             val checkin = viewModel(key = "checkin-" + s.me.id) {
-                                CheckinViewModel(container, AndroidScanner(container.app), onKeyLost = home::refresh, onQueued = {})
+                                CheckinViewModel(
+                                    container,
+                                    AndroidScanner(container.app),
+                                    onKeyLost = home::refresh,
+                                    onQueued = { SyncWorker.request(container.app) },
+                                )
                             }
                             HomeScreen(home, runner, checkin, onSignOut = vm::signOut)
                         }

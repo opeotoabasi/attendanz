@@ -59,6 +59,15 @@ fun CheckinSection(vm: CheckinViewModel, ready: Boolean) {
         if (vm.scanning && vm.nearby.isEmpty()) {
             Text("Nothing heard yet. Stay in the room; the lecturer's phone must be broadcasting.", style = MaterialTheme.typography.bodySmall)
         }
+        val waiting by vm.waiting.collectAsState()
+        if (waiting > 0) {
+            Text(
+                "$waiting check-in(s) waiting to send. They go automatically when you are online; " +
+                    "they must reach the server within 24 hours of the class.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = vm::syncNow) { Text("Send now") }
+        }
         if (vm.busy) CircularProgressIndicator()
         vm.outcome?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
         ErrorText(vm.error)
@@ -89,5 +98,6 @@ private fun statusWords(r: CheckinRecord): String = when {
     r.waiting -> "waiting to send (must reach the server within 24 h of the class)"
     r.status == "accepted" -> "checked in"
     r.status == "pending_review" -> "recorded, to be reviewed"
+    r.reason == "replayed_nonce" -> "received earlier; the reply was lost"
     else -> "not recorded" + (r.reason?.let { " ($it)" } ?: "")
 }

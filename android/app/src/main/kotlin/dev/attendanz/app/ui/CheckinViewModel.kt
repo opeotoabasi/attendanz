@@ -52,10 +52,19 @@ class CheckinViewModel(
     var error by mutableStateOf<String?>(null)
         private set
 
+    val waiting: StateFlow<Int> =
+        c.db.checkins().waitingCount().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     val recent: StateFlow<List<CheckinRecord>> =
         c.db.checkins().recent().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val collector = AdvertCollector()
+
+    init {
+        onQueued() // anything left from an earlier run is sent when the network allows
+    }
+
+    fun syncNow() = onQueued()
     private var scanJob: Job? = null
 
     /** Scan for up to a minute. Call after Bluetooth permissions are granted. */

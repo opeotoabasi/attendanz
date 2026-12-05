@@ -42,7 +42,7 @@ fun describe(result: CheckinResult): String = when {
         "already_checked_in" -> "you have already checked in to this session."
         "unknown_session" -> "that session is not known (it may have ended)."
         "unknown_device", "bad_signature" -> "this phone's key was not accepted. Set up this phone again."
-        "replayed_nonce" -> "this check-in was already sent."
+        "replayed_nonce" -> "the server already received this check-in earlier (the reply was lost). Ask your class rep to confirm."
         "offline_too_late" -> "it was sent more than 24 hours after the session ended."
         "malformed" -> "the app sent something the server could not read. Please report this."
         else -> result.reason ?: "unknown reason."
