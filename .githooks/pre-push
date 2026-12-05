@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Runs the backend checks on exactly the commits being pushed, before they reach GitHub.
+# Runs the CI checks (backend and/or Android, whichever changed) on exactly the commits
+# being pushed, before they reach GitHub.
 #
 # It checks a clean copy of each pushed commit (not your working folder), so files you
-# forgot to commit are caught. Same steps as CI: format, lint, types, tests.
+# forgot to commit are caught. Same steps as CI: backend format, lint, types, tests;
+# Android unit tests (incl. the shared test vectors), lint and a debug build.
 #
 # Install once per clone:   git config core.hooksPath .githooks
 # Skip in an emergency:     git push --no-verify   (CI will still run)
@@ -25,7 +27,7 @@ if [ -z "$test_db" ] && [ -f "$repo/backend/.env" ]; then
     test_db=$(sed -n 's/^ATTENDANZ_TEST_DATABASE_URL=//p' "$repo/backend/.env" | tail -n 1)
 fi
 
-run_checks() (  # subshell: the cd stays inside
+backend_checks() (  # subshell: the cd stays inside
     cd "$1" || return 1
     "$uv_bin" sync --locked --quiet || return 1
     "$uv_bin" run ruff format --check --quiet . || return 1
@@ -40,6 +42,35 @@ run_checks() (  # subshell: the cd stays inside
     fi
 )
 
+# Android: a JDK 17+ is needed. Use JAVA_HOME, else Android Studio's bundled one.
+java_home=${JAVA_HOME:-}
+for candidate in /snap/android-studio/current/jbr /opt/android-studio/jbr \
+                 "$HOME/android-studio/jbr" "/Applications/Android Studio.app/Contents/jbr/Contents/Home"; do
+    [ -n "$java_home" ] && break
+    [ -x "$candidate/bin/java" ] && java_home=$candidate
+done
+
+android_checks() (  # subshell: the cd stays inside
+    cd "$1" || return 1
+    if [ -z "$java_home" ]; then
+        echo "pre-push: no JDK found (set JAVA_HOME); cannot check the Android app" >&2
+        return 1
+    fi
+    sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}
+    [ -f local.properties ] || echo "sdk.dir=$sdk" > local.properties
+    JAVA_HOME="$java_home" ./gradlew --quiet --console=plain \
+        :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug || return 1
+)
+
+# What changed between the remote and the pushed commit, under the given paths?
+# (Always "yes" for a new branch.)
+changed() {
+    local remote=$1 local_sha=$2; shift 2
+    [ "$remote" = "$zero" ] && return 0
+    git cat-file -e "$remote" 2>/dev/null || return 0
+    ! git diff --quiet "$remote" "$local_sha" -- "$@"
+}
+
 checked=""
 status=0
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -47,12 +78,14 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     case " $checked " in *" $local_sha "*) continue ;; esac
     checked="$checked $local_sha"
 
-    # Skip if the pushed commits do not touch the backend or the CI workflow.
-    if [ "$remote_sha" != "$zero" ] && git cat-file -e "$remote_sha" 2>/dev/null; then
-        if git diff --quiet "$remote_sha" "$local_sha" -- backend .github; then
-            echo "pre-push: no backend changes in $local_ref, skipping checks"
-            continue
-        fi
+    do_backend=0 do_android=0
+    changed "$remote_sha" "$local_sha" backend docs/test-vectors .github/workflows/backend.yml \
+        .githooks && do_backend=1
+    changed "$remote_sha" "$local_sha" android docs/test-vectors .github/workflows/android.yml \
+        .githooks && do_android=1
+    if [ $do_backend = 0 ] && [ $do_android = 0 ]; then
+        echo "pre-push: no backend or Android changes in $local_ref, skipping checks"
+        continue
     fi
 
     short=$(git rev-parse --short "$local_sha")
@@ -61,10 +94,19 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     git worktree add --quiet --detach "$work" "$local_sha"
 
     # Each step returns on failure explicitly: bash ignores `set -e` inside an `if` condition.
-    if run_checks "$work/backend"; then
+    failed=""
+    if [ $do_backend = 1 ]; then
+        echo "pre-push: backend checks..."
+        backend_checks "$work/backend" || failed="$failed backend"
+    fi
+    if [ $do_android = 1 ]; then
+        echo "pre-push: Android checks (the first run downloads Gradle dependencies)..."
+        android_checks "$work/android" || failed="$failed android"
+    fi
+    if [ -z "$failed" ]; then
         echo "pre-push: $short passed"
     else
-        echo "pre-push: $short FAILED; push blocked. Fix it, commit, and push again." >&2
+        echo "pre-push: $short FAILED ($failed ); push blocked. Fix it, commit, and push again." >&2
         status=1
     fi
 

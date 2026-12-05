@@ -1,0 +1,172 @@
+package dev.attendanz.core
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.UUID
+
+class CheckinServiceTest {
+    private val keys = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    private val device = UUID.fromString("9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3")
+    private var online = true
+    private val clock = ServerClock { 1_764_752_403_250L }
+    private val heard = HeardAdvert(ShortId(0x1A2B3C4DL), 117_650_160, ByteArray(10) { 1 }, -60, 0)
+
+    private val signer = CheckinSigner { msg ->
+        Signature.getInstance("SHA256withECDSA").run {
+            initSign(keys.private)
+            update(msg)
+            sign()
+        }
+    }
+
+    private class FakeQueue : CheckinQueue {
+        val items = mutableListOf<QueuedCheckin>()
+        val done = mutableMapOf<String, CheckinResult>()
+
+        override suspend fun add(item: QueuedCheckin) {
+            items += item
+        }
+
+        override suspend fun pending() = items.toList()
+
+        override suspend fun complete(id: String, result: CheckinResult) {
+            items.removeAll { it.id == id }
+            done[id] = result
+        }
+    }
+
+    private class FakeServer : CheckinTransport {
+        var reachable = true
+        var failWith: Int? = null
+        val received = mutableListOf<List<CheckinPayload>>()
+
+        override suspend fun send(items: List<CheckinPayload>): List<CheckinResult> {
+            if (!reachable) throw Unreachable()
+            failWith?.let { throw ServerRefused(it, "boom") }
+            received += items
+            return items.indices.map { CheckinResult(index = it, status = "accepted") }
+        }
+    }
+
+    private val queue = FakeQueue()
+    private val server = FakeServer()
+    private var ids = 0
+
+    private fun service(bound: Boolean = true) = CheckinService(
+        deviceId = { if (bound) device else null },
+        signer = signer,
+        transport = server,
+        queue = queue,
+        isOnline = { online },
+        clock = clock,
+        newId = { "q${ids++}" },
+    )
+
+    private fun verifies(p: CheckinPayload): Boolean = Signature.getInstance("SHA256withECDSA").run {
+        initVerify(keys.public)
+        update(p.fields().canonicalMessage())
+        verify(p.signatureBytes())
+    }
+
+    @Test
+    fun onlineCheckinIsSignedAndSent() = runTest {
+        val attempt = service().checkIn(heard)
+        assertTrue(attempt is CheckinAttempt.Done)
+        val sent = server.received.single().single()
+        assertFalse(sent.queued)
+        assertEquals("1a2b3c4d", sent.shortId)
+        assertEquals(117_650_160L, sent.window)
+        assertEquals(listOf("ble"), sent.signals)
+        assertEquals(1_764_752_403_250L, sent.clientTimestamp)
+        assertTrue(verifies(sent))
+    }
+
+    @Test
+    fun offlineCheckinIsMarkedQueuedAndStored() = runTest {
+        online = false
+        val attempt = service().checkIn(heard, "CSC 401")
+        assertEquals(CheckinAttempt.Queued("q0"), attempt)
+        val item = queue.items.single()
+        assertTrue(item.payload.queued)
+        assertEquals("CSC 401", item.label)
+        assertTrue(verifies(item.payload))
+        assertTrue(server.received.isEmpty())
+    }
+
+    @Test
+    fun failedSendIsQueuedWithoutResigning() = runTest {
+        server.reachable = false
+        val attempt = service().checkIn(heard)
+        assertEquals(CheckinAttempt.QueuedAfterFailure("q0"), attempt)
+        assertFalse(queue.items.single().payload.queued) // as signed
+    }
+
+    @Test
+    fun serverErrorIsQueuedButClientErrorSurfaces() = runTest {
+        server.failWith = 503
+        assertTrue(service().checkIn(heard) is CheckinAttempt.QueuedAfterFailure)
+        server.failWith = 401
+        var thrown: ServerRefused? = null
+        try {
+            service().checkIn(heard)
+        } catch (e: ServerRefused) {
+            thrown = e
+        }
+        assertEquals(401, thrown?.code)
+    }
+
+    @Test
+    fun unboundPhoneCannotCheckIn() = runTest {
+        assertEquals(CheckinAttempt.NotBound, service(bound = false).checkIn(heard))
+    }
+
+    @Test
+    fun noncesAreFresh() = runTest {
+        service().checkIn(heard)
+        service().checkIn(heard)
+        val (a, b) = server.received.flatten()
+        assertTrue(a.nonce != b.nonce)
+    }
+
+    @Test
+    fun syncSendsInBatchesAndCompletes() = runTest {
+        online = false
+        val s = service()
+        repeat(5) { s.checkIn(heard) }
+        online = true
+        val summary = s.sync(batchSize = 2)
+        assertEquals(SyncSummary(sent = 5, remaining = 0), summary)
+        assertEquals(listOf(2, 2, 1), server.received.map { it.size })
+        assertTrue(queue.items.isEmpty())
+        assertEquals(5, queue.done.size)
+    }
+
+    @Test
+    fun syncStopsWhenOffline() = runTest {
+        online = false
+        val s = service()
+        repeat(3) { s.checkIn(heard) }
+        server.reachable = false
+        assertEquals(SyncSummary(0, 3, "offline"), s.sync())
+        assertEquals(3, queue.items.size)
+    }
+
+    @Test
+    fun signingCancelledLeavesNothingBehind() = runTest {
+        val s = CheckinService({ device }, { throw SigningCancelled() }, server, queue, { true }, clock)
+        var cancelled = false
+        try {
+            s.checkIn(heard)
+        } catch (e: SigningCancelled) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
+        assertTrue(queue.items.isEmpty() && server.received.isEmpty())
+    }
+}
