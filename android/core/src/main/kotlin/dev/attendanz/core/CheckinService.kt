@@ -1,5 +1,6 @@
 package dev.attendanz.core
 
+import kotlinx.coroutines.withTimeoutOrNull
 import java.security.SecureRandom
 import java.util.UUID
 
@@ -69,6 +70,12 @@ class CheckinService(
     private val clock: ServerClock,
     private val random: SecureRandom = SecureRandom(),
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /**
+     * How long a student waits for the server before the check-in is saved and sent later.
+     * On a weak connection that is better than a minute of spinning; the background sync
+     * then retries with patient timeouts.
+     */
+    private val answerTimeoutMillis: Long = ANSWER_TIMEOUT_MILLIS,
 ) {
     /**
      * Check in to the session behind [heard]. `queued` is decided before signing, because
@@ -95,7 +102,10 @@ class CheckinService(
             return CheckinAttempt.Queued(item.id)
         }
         return try {
-            val result = transport.send(listOf(payload)).single()
+            // If the server got it but the answer was too slow, the later sync is told
+            // "replayed_nonce", which the app shows as "received earlier".
+            val result = withTimeoutOrNull(answerTimeoutMillis) { transport.send(listOf(payload)).single() }
+                ?: throw Unreachable()
             queue.recordSent(item, result)
             CheckinAttempt.Done(result)
         } catch (e: Unreachable) {
@@ -128,3 +138,6 @@ class CheckinService(
         return SyncSummary(sent, 0)
     }
 }
+
+/** See [CheckinService]'s answerTimeoutMillis. */
+const val ANSWER_TIMEOUT_MILLIS = 8_000L

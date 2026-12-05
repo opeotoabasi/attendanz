@@ -1,5 +1,8 @@
 package dev.attendanz.core
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,10 +53,12 @@ class CheckinServiceTest {
     private class FakeServer : CheckinTransport {
         var reachable = true
         var failWith: Int? = null
+        var answerAfterMillis = 0L
         val received = mutableListOf<List<CheckinPayload>>()
 
         override suspend fun send(items: List<CheckinPayload>): List<CheckinResult> {
             if (!reachable) throw Unreachable()
+            delay(answerAfterMillis)
             failWith?.let { throw ServerRefused(it, "boom") }
             received += items
             return items.indices.map { CheckinResult(index = it, status = "accepted") }
@@ -176,5 +181,26 @@ class CheckinServiceTest {
         }
         assertTrue(cancelled)
         assertTrue(queue.items.isEmpty() && server.received.isEmpty())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class) // currentTime: the virtual clock
+    @Test
+    fun slowServerMeansSavedAndSentLaterWithinTheTimeout() = runTest {
+        server.answerAfterMillis = 60_000 // a weak connection
+        val attempt = service().checkIn(heard)
+        assertEquals(CheckinAttempt.QueuedAfterFailure("q0"), attempt)
+        assertEquals(ANSWER_TIMEOUT_MILLIS, currentTime) // the student waited 8 s, not 60
+        // Signed while online, so not marked queued; the server judges its freshness.
+        assertFalse(queue.items.single().payload.queued)
+
+        server.answerAfterMillis = 0
+        assertEquals(SyncSummary(sent = 1, remaining = 0), service().sync())
+    }
+
+    @Test
+    fun slowButInTimeAnswerIsUsed() = runTest {
+        server.answerAfterMillis = ANSWER_TIMEOUT_MILLIS - 1_000
+        assertTrue(service().checkIn(heard) is CheckinAttempt.Done)
+        assertTrue(queue.items.isEmpty())
     }
 }

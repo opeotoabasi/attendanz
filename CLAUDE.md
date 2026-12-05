@@ -62,6 +62,8 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Key attestation verified on the server against Google's roots with a per-student challenge; problems become device trust flags that send check-ins to review, never a refused binding. Revocation list and Play Integrity wait for Phase 5. (0011)
 - `GET /sessions/running` lets lecturers and reps resume or end a session from any phone.
 - Offline check-ins with no flags may be accepted (score 80).
+- Sign-in codes go out through Brevo over SMTP (0012). Needs a project domain with SPF/DKIM before the pilot.
+- Offline roadmap (2026-12-05): now, a student waits at most 8 s for the server, then the check-in is saved and sent later. Phase 3: lecturers/reps can start a session with no internet from session details downloaded in advance. After the two-phone tests: decide on Bluetooth receipts (the student's phone hands its check-in to the session phone). 24 h offline limit and offline scoring unchanged.
 
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.

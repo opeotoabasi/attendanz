@@ -146,7 +146,7 @@ class CheckinViewModel(
                     }
                     is CheckinAttempt.QueuedAfterFailure -> {
                         onQueued()
-                        "Could not reach the server, so it is saved and sent later. It may be reviewed by a person."
+                        "The server did not answer in time, so it is saved on this phone and sent later. It may be reviewed by a person."
                     }
                     CheckinAttempt.NotBound -> "Set up this phone first."
                 }
