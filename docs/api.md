@@ -28,6 +28,7 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/sessions/{id}/broadcast` | lecturer, class rep | Re-fetch the secret while the session is live |
 | POST | `/sessions/{id}/end` | lecturer, class rep | End a session |
 | GET | `/sessions/active` | student | Live sessions for my courses (no secret) |
+| GET | `/sessions/running` | lecturer, class rep | Live sessions of courses I run (no secret), to resume or end them from any phone |
 | GET | `/sessions/{id}/checkins` | lecturer, class rep | Attendance for a session |
 | POST | `/checkins` | student | 1–50 signed check-ins, each naming its session by short id; each result gives the matched `session_id`. See `token-spec.md` |
 

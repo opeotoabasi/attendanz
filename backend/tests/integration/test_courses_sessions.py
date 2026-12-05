@@ -204,6 +204,21 @@ def test_secret_never_reaches_students(api: Api, course: Course, session: LiveSe
     assert api.client.get(f"/sessions/{session.id}/checkins", headers=student).status_code == 403
 
 
+def test_runners_see_running_sessions_without_secret(
+    api: Api, course: Course, session: LiveSession
+) -> None:
+    for headers in (course.lecturer, course.rep):
+        r = api.client.get("/sessions/running", headers=headers)
+        assert r.status_code == 200
+        assert [s["session_id"] for s in r.json()] == [str(session.id)]
+        assert "secret" not in r.text
+    # Students (even enrolled) and outsiders see nothing to run.
+    for email in (STUDENT, OUTSIDER):
+        assert api.client.get("/sessions/running", headers=api.sign_in(email)).json() == []
+    api.client.post(f"/sessions/{session.id}/end", headers=course.lecturer)
+    assert api.client.get("/sessions/running", headers=course.lecturer).json() == []
+
+
 def test_active_sessions_only_for_enrolled_students(api: Api, session: LiveSession) -> None:
     outsider = api.sign_in(OUTSIDER)
     assert api.client.get("/sessions/active", headers=outsider).json() == []

@@ -193,6 +193,27 @@ def active_sessions(user: Student, db: DB, clock: AppClock) -> list[SessionOut]:
     return [_session_out(s, c) for s, c in rows]
 
 
+@router.get("/running")
+def running_sessions(user: CurrentUser, db: DB, clock: AppClock) -> list[SessionOut]:
+    """Live sessions of courses the caller runs (lecturer or class rep), so a phone that
+    did not start a session, or lost track of it, can resume or end it. No secret here:
+    GET /sessions/{id}/broadcast gives that."""
+    now = clock.now()
+    rows = db.execute(
+        select(ClassSession, Course)
+        .join(Course, Course.id == ClassSession.course_id)
+        .join(CourseMember, CourseMember.course_id == Course.id)
+        .where(
+            CourseMember.user_id == user.id,
+            CourseMember.role.in_([MemberRole.LECTURER, MemberRole.CLASS_REP]),
+            ClassSession.ended_at.is_(None),
+            ClassSession.expires_at > now,
+        )
+        .order_by(ClassSession.started_at)
+    ).all()
+    return [_session_out(s, c) for s, c in rows]
+
+
 def _session_out(s: ClassSession, c: Course) -> SessionOut:
     return SessionOut(
         session_id=s.id,
