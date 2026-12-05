@@ -1,0 +1,31 @@
+package dev.attendanz.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import dev.attendanz.app.net.MeDto
+
+@Composable
+fun HomeScreen(me: MeDto, onSignOut: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Attendanz", style = MaterialTheme.typography.headlineMedium)
+        Section("Signed in") {
+            Text(me.email)
+            me.matricNo?.let { Text("Matric number: $it") }
+            Text("Role: ${me.role}")
+            TextButton(onClick = onSignOut) { Text("Sign out") }
+        }
+    }
+}

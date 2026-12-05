@@ -2,4 +2,12 @@ package dev.attendanz.app
 
 import android.app.Application
 
-class AttendanzApp : Application()
+class AttendanzApp : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+    }
+}

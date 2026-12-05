@@ -1,0 +1,50 @@
+package dev.attendanz.app.auth
+
+import dev.attendanz.app.data.Store
+import dev.attendanz.app.net.ApiException
+import dev.attendanz.app.net.AttendanzApi
+import dev.attendanz.app.net.EmailBody
+import dev.attendanz.app.net.MeDto
+import dev.attendanz.app.net.Tokens
+import dev.attendanz.app.net.VerifyCodeBody
+import dev.attendanz.app.net.api
+import dev.attendanz.app.net.apiJson
+import dev.attendanz.app.net.errorMessage
+
+sealed interface VerifyOutcome {
+    data class SignedIn(val me: MeDto) : VerifyOutcome
+
+    /** First sign-in: the student must agree to the data notice first (HTTP 428). */
+    data object ConsentRequired : VerifyOutcome
+}
+
+/** Sign-in with a one-time code sent to the school email (ADR 0002). */
+class AuthRepository(private val api: AttendanzApi, private val tokens: Tokens, private val store: Store) {
+    suspend fun requestCode(email: String) {
+        val r = api { api.requestCode(EmailBody(email.trim().lowercase())) }
+        if (!r.isSuccessful) throw ApiException(r.code(), r.errorMessage())
+    }
+
+    suspend fun verify(email: String, code: String, consent: Boolean): VerifyOutcome {
+        val r = api { api.verifyCode(VerifyCodeBody(email.trim().lowercase(), code.trim(), consent)) }
+        if (r.code() == 428) return VerifyOutcome.ConsentRequired
+        val body = r.body()
+        if (!r.isSuccessful || body == null) throw ApiException(r.code(), r.errorMessage())
+        tokens.set(body)
+        return VerifyOutcome.SignedIn(refreshProfile())
+    }
+
+    suspend fun refreshProfile(): MeDto {
+        val me = api { api.me() }
+        store.setProfileJson(apiJson.encodeToString(MeDto.serializer(), me))
+        return me
+    }
+
+    suspend fun cachedProfile(): MeDto? =
+        store.profileJson()?.let { runCatching { apiJson.decodeFromString(MeDto.serializer(), it) }.getOrNull() }
+
+    suspend fun signOut() {
+        tokens.clear()
+        store.clearAccount()
+    }
+}

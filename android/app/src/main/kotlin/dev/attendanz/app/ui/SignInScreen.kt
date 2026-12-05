@@ -1,0 +1,151 @@
+package dev.attendanz.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import dev.attendanz.app.auth.AuthRepository
+import dev.attendanz.app.auth.VerifyOutcome
+import dev.attendanz.app.net.ApiException
+import dev.attendanz.app.net.MeDto
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/** Sign-in form state. Lives in [MainViewModel]'s scope; a fresh one per sign-in. */
+class SignInState(
+    private val scope: CoroutineScope,
+    private val auth: AuthRepository,
+    private val onSignedIn: (MeDto) -> Unit,
+) {
+    var email by mutableStateOf("")
+    var code by mutableStateOf("")
+    var codeSent by mutableStateOf(false)
+        private set
+    var consentNeeded by mutableStateOf(false)
+        private set
+    var consentGiven by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    private fun run(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                block()
+            } catch (e: ApiException) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun sendCode() = run {
+        auth.requestCode(email)
+        codeSent = true
+        code = ""
+    }
+
+    fun verify() = run {
+        when (val r = auth.verify(email, code, consent = consentNeeded && consentGiven)) {
+            VerifyOutcome.ConsentRequired -> consentNeeded = true
+            is VerifyOutcome.SignedIn -> onSignedIn(r.me)
+        }
+    }
+
+    fun changeEmail() {
+        codeSent = false
+        consentNeeded = false
+        consentGiven = false
+        error = null
+    }
+}
+
+@Composable
+fun SignInScreen(vm: SignInState) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Attendanz", style = MaterialTheme.typography.headlineLarge)
+        Text("Sign in with your school email. We send you a 6-digit code.")
+        OutlinedTextField(
+            value = vm.email,
+            onValueChange = { vm.email = it },
+            label = { Text("School email") },
+            singleLine = true,
+            enabled = !vm.codeSent,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (!vm.codeSent) {
+            Button(onClick = vm::sendCode, enabled = !vm.busy && "@" in vm.email) { Text("Send code") }
+        } else {
+            OutlinedTextField(
+                value = vm.code,
+                onValueChange = { v -> vm.code = v.filter(Char::isDigit).take(6) },
+                label = { Text("6-digit code") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (vm.consentNeeded) ConsentCard(vm.consentGiven) { vm.consentGiven = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = vm::verify,
+                    enabled = !vm.busy && vm.code.length == 6 && (!vm.consentNeeded || vm.consentGiven),
+                ) { Text(if (vm.consentNeeded) "Agree and sign in" else "Sign in") }
+                TextButton(onClick = vm::changeEmail, enabled = !vm.busy) { Text("Change email") }
+            }
+            TextButton(onClick = vm::sendCode, enabled = !vm.busy) { Text("Send a new code") }
+        }
+        if (vm.busy) CircularProgressIndicator()
+        ErrorText(vm.error)
+    }
+}
+
+/** First sign-in only. Summarises docs/data-inventory.md; the server records the consent. */
+@Composable
+private fun ConsentCard(checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Section("Before you start") {
+        Text(
+            "Attendanz records your attendance. To do that it keeps:\n" +
+                "• your school email, and the matric number in it;\n" +
+                "• your phone's check-in key and what its hardware reports about that key " +
+                "(security level, whether the bootloader is locked, the Android patch level);\n" +
+                "• each check-in: session, time, how it was made, its score and status;\n" +
+                "• the IP address and app version of each check-in, deleted after 90 days.\n\n" +
+                "Your fingerprint never leaves your phone. Bluetooth is used only while you " +
+                "check in or run a session. Location is never tracked.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = checked, onCheckedChange = onChecked)
+            Text("I agree to Attendanz keeping this data")
+        }
+    }
+}

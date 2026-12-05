@@ -17,6 +17,9 @@ class ServerClock(
 
     fun nowMillis(): Long = wallClock() + offsetMillis
 
+    /** The phone's own clock (time requests against this, then call [observe]). */
+    fun wallMillis(): Long = wallClock()
+
     fun window(): Long = Token.windowAt(nowMillis())
 
     /**

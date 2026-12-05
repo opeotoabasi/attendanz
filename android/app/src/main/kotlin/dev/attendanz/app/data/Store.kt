@@ -1,0 +1,96 @@
+package dev.attendanz.app.data
+
+import android.content.Context
+import android.util.Base64
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import dev.attendanz.app.security.KeystoreCipher
+import kotlinx.coroutines.flow.first
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "attendanz")
+
+/** Small persistent settings. The refresh token is encrypted with a Keystore key. */
+class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCipher()) {
+    private val ds = context.applicationContext.dataStore
+
+    private object K {
+        val REFRESH = stringPreferencesKey("refresh_token_enc")
+        val PROFILE = stringPreferencesKey("profile_json")
+        val DEVICE_ID = stringPreferencesKey("device_id")
+        val DEVICE_KEY_MODE = stringPreferencesKey("device_key_mode")
+        val DEVICE_OWNER = stringPreferencesKey("device_owner")
+        val CLOCK_OFFSET = longPreferencesKey("clock_offset_ms")
+        val BROADCAST_SESSION = stringPreferencesKey("broadcast_session_id")
+        val BROADCAST_LABEL = stringPreferencesKey("broadcast_label")
+    }
+
+    suspend fun refreshToken(): String? {
+        val enc = ds.data.first()[K.REFRESH] ?: return null
+        return runCatching { String(cipher.decrypt(Base64.decode(enc, Base64.NO_WRAP)), Charsets.UTF_8) }.getOrNull()
+    }
+
+    suspend fun setRefreshToken(token: String?) = ds.edit { p ->
+        if (token == null) {
+            p.remove(K.REFRESH)
+        } else {
+            p[K.REFRESH] = Base64.encodeToString(cipher.encrypt(token.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        }
+    }
+
+    suspend fun profileJson(): String? = ds.data.first()[K.PROFILE]
+
+    suspend fun setProfileJson(json: String?) = ds.edit { p -> if (json == null) p.remove(K.PROFILE) else p[K.PROFILE] = json }
+
+    /** This phone's binding for [userId]: device id and key mode ("biometric" or "plain"). */
+    suspend fun device(userId: String): Pair<String, String>? {
+        val p = ds.data.first()
+        if (p[K.DEVICE_OWNER] != userId) return null
+        val id = p[K.DEVICE_ID] ?: return null
+        return id to (p[K.DEVICE_KEY_MODE] ?: "biometric")
+    }
+
+    suspend fun setDevice(userId: String, id: String?, keyMode: String?) = ds.edit { p ->
+        if (id == null) {
+            p.remove(K.DEVICE_ID)
+            p.remove(K.DEVICE_KEY_MODE)
+            p.remove(K.DEVICE_OWNER)
+        } else {
+            p[K.DEVICE_ID] = id
+            p[K.DEVICE_KEY_MODE] = keyMode ?: "biometric"
+            p[K.DEVICE_OWNER] = userId
+        }
+    }
+
+    suspend fun clockOffset(): Long = ds.data.first()[K.CLOCK_OFFSET] ?: 0L
+
+    suspend fun setClockOffset(offset: Long) = ds.edit { it[K.CLOCK_OFFSET] = offset }
+
+    /** The session this phone is broadcasting (so a restarted app can resume it). */
+    suspend fun broadcast(): Pair<String, String>? {
+        val p = ds.data.first()
+        return p[K.BROADCAST_SESSION]?.let { it to (p[K.BROADCAST_LABEL] ?: "") }
+    }
+
+    suspend fun setBroadcast(sessionId: String?, label: String?) = ds.edit { p ->
+        if (sessionId == null) {
+            p.remove(K.BROADCAST_SESSION)
+            p.remove(K.BROADCAST_LABEL)
+        } else {
+            p[K.BROADCAST_SESSION] = sessionId
+            p[K.BROADCAST_LABEL] = label ?: ""
+        }
+    }
+
+    /** Sign-out. The device binding stays (it is tied to its owner's account id), so the
+     *  same student signing in again does not have to re-bind and go to review. */
+    suspend fun clearAccount() = ds.edit { p ->
+        p.remove(K.REFRESH)
+        p.remove(K.PROFILE)
+        p.remove(K.BROADCAST_SESSION)
+        p.remove(K.BROADCAST_LABEL)
+    }
+}
