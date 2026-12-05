@@ -1,0 +1,190 @@
+package dev.attendanz.app.broadcast
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import dev.attendanz.app.AttendanzApp
+import dev.attendanz.app.MainActivity
+import dev.attendanz.app.R
+import dev.attendanz.app.ble.AndroidAdvertiser
+import dev.attendanz.app.net.ApiException
+import dev.attendanz.app.net.BroadcastDto
+import dev.attendanz.app.net.api
+import dev.attendanz.core.BroadcastSchedule
+import dev.attendanz.core.ShortId
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.time.OffsetDateTime
+import java.util.Base64
+import java.util.UUID
+
+/** What the broadcasting phone is doing; shown on the home screen. */
+sealed interface BroadcastStatus {
+    data object Idle : BroadcastStatus
+
+    data class Starting(val sessionId: String, val label: String, val note: String? = null) : BroadcastStatus
+
+    data class Live(
+        val sessionId: String,
+        val label: String,
+        val shortId: String,
+        val window: Long,
+        val nextChangeAtMillis: Long,
+        val confirmed: Boolean,
+    ) : BroadcastStatus
+
+    data class Stopped(val label: String, val reason: String) : BroadcastStatus
+}
+
+/**
+ * Foreground service that broadcasts the session's rotating token over Bluetooth, changing
+ * it at each 15-second window by server time, until the session ends or expires.
+ *
+ * The session secret is fetched here from the server (never passed in the Intent) and kept
+ * only in memory.
+ */
+class BroadcastService : LifecycleService() {
+    private var job: Job? = null
+    private val advertiser by lazy { AndroidAdvertiser(this) }
+    private val container get() = (application as AttendanzApp).container
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        when (intent?.action) {
+            ACTION_STOP -> {
+                finish(null)
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                val sessionId = intent.getStringExtra(EXTRA_SESSION) ?: return START_NOT_STICKY
+                val label = intent.getStringExtra(EXTRA_LABEL) ?: ""
+                goForeground(label)
+                job?.cancel()
+                job = lifecycleScope.launch { run(sessionId, label) }
+            }
+        }
+        return START_REDELIVER_INTENT
+    }
+
+    private suspend fun run(sessionId: String, label: String) {
+        val status = container.broadcast
+        status.value = BroadcastStatus.Starting(sessionId, label)
+        val details = fetchDetails(sessionId, label) ?: return
+        advertiser.problem()?.let { return finish(BroadcastStatus.Stopped(label, it.message)) }
+
+        val schedule = BroadcastSchedule(
+            UUID.fromString(details.sessionId),
+            ShortId.parse(details.shortId),
+            Base64.getDecoder().decode(details.secret),
+            container.clock,
+        )
+        val expiresAt = OffsetDateTime.parse(details.expiresAt).toInstant().toEpochMilli()
+        advertiser.start(schedule.current().payload) { error ->
+            finish(BroadcastStatus.Stopped(label, error))
+        }
+        while (lifecycleScope.isActive) {
+            if (container.clock.nowMillis() >= expiresAt) {
+                return finish(BroadcastStatus.Stopped(label, "The session reached its time limit."))
+            }
+            val frame = schedule.current()
+            advertiser.update(frame.payload)
+            status.value = BroadcastStatus.Live(
+                sessionId = details.sessionId,
+                label = label,
+                shortId = details.shortId,
+                window = frame.window,
+                nextChangeAtMillis = frame.validUntilMillis,
+                confirmed = details.confirmed,
+            )
+            delay(schedule.millisUntilNextFrame() + 30)
+        }
+    }
+
+    /** The secret and server time. Retries while offline; stops if the server says no. */
+    private suspend fun fetchDetails(sessionId: String, label: String): BroadcastDto? {
+        while (true) {
+            try {
+                val sent = container.clock.wallMillis()
+                val details = api { container.api.broadcast(sessionId) }
+                container.clock.observe(details.serverTimeMs, sent, container.clock.wallMillis())
+                return details
+            } catch (e: ApiException) {
+                if (e.code != null && e.code in 400..499) {
+                    finish(BroadcastStatus.Stopped(label, e.message ?: "The session is not live."))
+                    return null
+                }
+                container.broadcast.value = BroadcastStatus.Starting(sessionId, label, "Waiting for the network…")
+                delay(5_000)
+            }
+        }
+    }
+
+    private fun finish(final: BroadcastStatus?) {
+        advertiser.stop()
+        job?.cancel()
+        container.broadcast.value = final ?: BroadcastStatus.Idle
+        lifecycleScope.launch { container.store.setBroadcast(null, null) }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        advertiser.stop()
+        super.onDestroy()
+    }
+
+    private fun goForeground(label: String) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Attendance broadcast", NotificationManager.IMPORTANCE_LOW),
+        )
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("Taking attendance")
+            .setContentText("Broadcasting for $label. Keep this phone in the room.")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .build()
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+    }
+
+    companion object {
+        private const val ACTION_START = "dev.attendanz.broadcast.START"
+        private const val ACTION_STOP = "dev.attendanz.broadcast.STOP"
+        private const val EXTRA_SESSION = "session_id"
+        private const val EXTRA_LABEL = "label"
+        private const val CHANNEL = "broadcast"
+        private const val NOTIFICATION_ID = 1
+
+        fun start(context: Context, sessionId: String, label: String) {
+            val intent = Intent(context, BroadcastService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_SESSION, sessionId)
+                .putExtra(EXTRA_LABEL, label)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, BroadcastService::class.java).setAction(ACTION_STOP))
+        }
+    }
+}

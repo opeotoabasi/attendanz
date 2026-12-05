@@ -14,6 +14,7 @@ import dev.attendanz.app.ui.AttendanzTheme
 import dev.attendanz.app.ui.HomeScreen
 import dev.attendanz.app.ui.HomeViewModel
 import dev.attendanz.app.ui.MainViewModel
+import dev.attendanz.app.ui.RunnerViewModel
 import dev.attendanz.app.ui.Screen
 import dev.attendanz.app.ui.SignInScreen
 
@@ -45,7 +46,8 @@ class MainActivity : FragmentActivity() {
                         Screen.SignIn -> SignInScreen(vm.signIn)
                         is Screen.Home -> {
                             val home = viewModel(key = s.me.id) { HomeViewModel(container, s.me) }
-                            HomeScreen(home, onSignOut = vm::signOut)
+                            val runner = viewModel(key = "runner-" + s.me.id) { RunnerViewModel(container) }
+                            HomeScreen(home, runner, onSignOut = vm::signOut)
                         }
                     }
                 }

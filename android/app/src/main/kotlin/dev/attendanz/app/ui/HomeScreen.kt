@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun HomeScreen(vm: HomeViewModel, onSignOut: () -> Unit) {
+fun HomeScreen(vm: HomeViewModel, runner: RunnerViewModel, onSignOut: () -> Unit) {
     val me = vm.me
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -22,6 +22,7 @@ fun HomeScreen(vm: HomeViewModel, onSignOut: () -> Unit) {
     ) {
         Text("Attendanz", style = MaterialTheme.typography.headlineMedium)
         if (me.isStudent) DeviceSection(vm)
+        RunnerSection(runner)
         Section("Signed in") {
             Text(me.email)
             me.matricNo?.let { Text("Matric number: $it") }

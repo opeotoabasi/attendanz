@@ -43,6 +43,9 @@ interface AttendanzApi {
     @POST("sessions/{id}/end")
     suspend fun endSession(@Path("id") sessionId: String): SessionDto
 
+    @GET("sessions/running")
+    suspend fun runningSessions(): List<SessionDto>
+
     @GET("sessions/active")
     suspend fun activeSessions(): List<SessionDto>
 

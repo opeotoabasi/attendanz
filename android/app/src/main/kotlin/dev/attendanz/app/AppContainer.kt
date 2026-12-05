@@ -2,6 +2,7 @@ package dev.attendanz.app
 
 import android.app.Application
 import dev.attendanz.app.auth.AuthRepository
+import dev.attendanz.app.broadcast.BroadcastStatus
 import dev.attendanz.app.data.Store
 import dev.attendanz.app.device.DeviceRepository
 import dev.attendanz.app.security.BiometricSigner
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -51,6 +53,9 @@ class AppContainer(val app: Application) {
     /** The signed-in user's id, set when the home screen opens. */
     @Volatile
     var userId: String? = null
+
+    /** What this phone is broadcasting (BroadcastService writes, screens read). */
+    val broadcast = MutableStateFlow<BroadcastStatus>(BroadcastStatus.Idle)
 
     val keys = DeviceKeyManager(app)
     val foreground = ForegroundActivity()
