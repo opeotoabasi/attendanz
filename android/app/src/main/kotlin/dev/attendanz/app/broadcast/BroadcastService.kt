@@ -43,6 +43,8 @@ sealed interface BroadcastStatus {
         val window: Long,
         val nextChangeAtMillis: Long,
         val confirmed: Boolean,
+        /** Set while the radio cannot broadcast (e.g. Bluetooth switched off); resumes by itself. */
+        val problem: String? = null,
     ) : BroadcastStatus
 
     data class Stopped(val label: String, val reason: String) : BroadcastStatus
@@ -91,15 +93,24 @@ class BroadcastService : LifecycleService() {
             container.clock,
         )
         val expiresAt = OffsetDateTime.parse(details.expiresAt).toInstant().toEpochMilli()
-        advertiser.start(schedule.current().payload) { error ->
-            finish(BroadcastStatus.Stopped(label, error))
-        }
+        var advertising = false
+        var lastWindow: Long? = null
         while (lifecycleScope.isActive) {
             if (container.clock.nowMillis() >= expiresAt) {
                 return finish(BroadcastStatus.Stopped(label, "The session reached its time limit."))
             }
             val frame = schedule.current()
-            advertiser.update(frame.payload)
+            // Bluetooth can be switched off mid-session: pause, say so, resume when it is back.
+            val problem = advertiser.problem()
+            if (problem == null && !advertising) {
+                advertiser.start(frame.payload) { error -> finish(BroadcastStatus.Stopped(label, error)) }
+                advertising = true
+            } else if (problem == null && frame.window != lastWindow) {
+                advertiser.update(frame.payload)
+            } else if (problem != null && advertising) {
+                advertiser.stop()
+                advertising = false
+            }
             status.value = BroadcastStatus.Live(
                 sessionId = details.sessionId,
                 label = label,
@@ -107,8 +118,11 @@ class BroadcastService : LifecycleService() {
                 window = frame.window,
                 nextChangeAtMillis = frame.validUntilMillis,
                 confirmed = details.confirmed,
+                problem = problem?.let { "Not broadcasting: ${it.message}" },
             )
-            delay(schedule.millisUntilNextFrame() + 30)
+            lastWindow = frame.window
+            // Wake at the next window, and at least every 2 s to notice Bluetooth changes.
+            delay(minOf(schedule.millisUntilNextFrame() + 30, 2_000))
         }
     }
 

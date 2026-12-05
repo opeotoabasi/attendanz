@@ -122,7 +122,8 @@ private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel) {
         }
     }
     Section("Taking attendance: ${s.label}") {
-        Text("Broadcasting. Keep this phone in the room, with Bluetooth on.")
+        if (s.problem == null) Text("Broadcasting. Keep this phone in the room, with Bluetooth on.")
+        ErrorText(s.problem)
         if (!s.confirmed) Text("Unconfirmed session: the lecturer has not confirmed you as class rep yet.")
         val secondsLeft = ((s.nextChangeAtMillis - vm.serverNowFrom(now)) / 1000).coerceAtLeast(0)
         Text("Session code ${s.shortId} · next code in $secondsLeft s")

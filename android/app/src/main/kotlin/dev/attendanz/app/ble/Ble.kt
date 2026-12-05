@@ -114,7 +114,15 @@ class AndroidAdvertiser(private val context: Context) : Advertiser {
     @SuppressLint("MissingPermission")
     override fun update(payload: ByteArray) {
         val s = set
-        if (s == null) pending = payload else s.setAdvertisingData(data(payload))
+        if (s == null) {
+            pending = payload
+            return
+        }
+        try {
+            s.setAdvertisingData(data(payload))
+        } catch (e: IllegalStateException) {
+            // Bluetooth went off between the check and this call; the service notices next frame.
+        }
     }
 
     @SuppressLint("MissingPermission")
