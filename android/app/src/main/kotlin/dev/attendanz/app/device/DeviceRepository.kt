@@ -35,7 +35,7 @@ class DeviceRepository(private val api: AttendanzApi, private val keys: DeviceKe
     /** Local binding, checked against the server when it can be reached. */
     suspend fun state(userId: String): DeviceState {
         val (id, mode) = store.device(userId) ?: return DeviceState.NotBound
-        if (!keys.hasKey()) return DeviceState.KeyLost
+        if (!keys.keyUsable()) return DeviceState.KeyLost
         val server = try {
             val r = api { api.currentDevice() }
             when {

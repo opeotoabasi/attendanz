@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
@@ -128,15 +127,30 @@ class DeviceKeyManager(private val context: Context) {
      * A signature object for the key, ready to be unlocked by BiometricPrompt.
      * Throws [KeyInvalidated] if the key is gone or was wiped by a fingerprint change.
      */
+    /**
+     * A Signature ready for the fingerprint prompt. A key that Android has invalidated (the
+     * phone's fingerprints changed) can never sign again: it is deleted here, so the app
+     * shows "Set up again" and the student rebinds (ADR 0005).
+     */
     fun signatureForSigning(): Signature {
         val key = keyStore().getKey(ALIAS, null) as PrivateKey? ?: throw KeyInvalidated()
         return try {
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
-        } catch (e: KeyPermanentlyInvalidatedException) {
-            throw KeyInvalidated()
-        } catch (e: InvalidKeyException) {
+        } catch (e: InvalidKeyException) { // includes KeyPermanentlyInvalidatedException
+            deleteKey()
             throw KeyInvalidated()
         }
+    }
+
+    /**
+     * False if the key is gone or invalidated (and then deleted). Preparing a signature needs
+     * no fingerprint, so this can run when the app opens.
+     */
+    fun keyUsable(): Boolean = try {
+        signatureForSigning()
+        true
+    } catch (e: KeyInvalidated) {
+        false
     }
 
     companion object {
