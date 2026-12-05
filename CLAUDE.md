@@ -54,6 +54,14 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Offline check-ins accepted only within 24 h of session end, marked and scored lower. (0008)
 - Personal data and retention are listed in docs/data-inventory.md. Update it with any change.
 
+## Decisions made in Phase 2 (2026-12-03 to 05, details in docs/adr/)
+- Android: Kotlin, Jetpack Compose + Material 3, Retrofit + OkHttp + kotlinx.serialization, Room, WorkManager, DataStore, androidx.biometric. No DI framework (`AppContainer`). minSdk 26, compileSdk 37.2. Modules: `:core` (plain Kotlin, testable logic) and `:app`. App ID `dev.attendanz.app` is a placeholder.
+- Advert v2 carries the window's low 16 bits; check-ins name the session by short_id, and the server finds it among the student's courses. (0009)
+- Phones without a strong biometric get a key with no unlock (weak face prompt if available, never PIN or pattern) and every check-in goes to review. (0010)
+- Key attestation verified on the server against Google's roots with a per-student challenge; problems become device trust flags that send check-ins to review, never a refused binding. Revocation list and Play Integrity wait for Phase 5. (0011)
+- `GET /sessions/running` lets lecturers and reps resume or end a session from any phone.
+- Offline check-ins with no flags may be accepted (score 80).
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.
@@ -61,7 +69,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 
 ## Phases
 1. Backend core: users, courses, sessions, token generation and verification, check-in endpoint, scoring stub. Done when unit tests cover token freshness, replay, and wrong-device cases.
-2. Android app: login, lecturer session start with BLE broadcast, student scan, biometric-bound signing, offline queue.
+2. Android app: login, lecturer session start with BLE broadcast, student scan, biometric-bound signing, offline queue. Code done 2026-12-05; hardware behaviour awaits docs/manual-tests/phase-2-two-phones.md on real phones.
 3. Tiers, audio token, QR fallback, confidence scoring.
 4. Selfie capture, face enrolment, review queue.
 5. Reports, export, hardening, pilot.
