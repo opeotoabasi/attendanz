@@ -32,6 +32,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from attendanz.checkins.schemas import CheckinIn
+from attendanz.classes import enrolled_courses, role_in
 from attendanz.config import Settings
 from attendanz.crypto.secretbox import SecretBox
 from attendanz.crypto.signature import canonical_message, verify_signature
@@ -46,11 +47,11 @@ from attendanz.crypto.token import (
 from attendanz.models import (
     Checkin,
     ClassSession,
-    CourseMember,
+    Course,
     Device,
     DeviceStatus,
-    MemberRole,
     User,
+    UserRole,
 )
 from attendanz.scoring import Flag, ScoreInput, decide
 
@@ -97,29 +98,24 @@ def _window_distance(window: int, session: ClassSession) -> int:
     return max(first - window, 0, window - last)
 
 
-def find_session(
-    db: Session, user: User, short_id: int, window: int
-) -> tuple[ClassSession, CourseMember] | str:
-    """The session a check-in is for, and the student's membership, or a reject reason.
+def find_session(db: Session, user: User, short_id: int, window: int) -> ClassSession | str:
+    """The session a check-in is for, or a reject reason.
 
     Among the student's own courses, prefer the session whose lifetime contains the window,
     else the nearest one (the window check then flags it). Short ids are random 32-bit
     values unique among live sessions, so more than one candidate is very rare.
     """
-    candidates = db.execute(
-        select(ClassSession, CourseMember)
-        .join(
-            CourseMember,
-            (CourseMember.course_id == ClassSession.course_id) & (CourseMember.user_id == user.id),
+    candidates = db.scalars(
+        select(ClassSession).where(
+            ClassSession.short_id == short_id,
+            ClassSession.course_id.in_(enrolled_courses(user)),
         )
-        .where(ClassSession.short_id == short_id, CourseMember.role != MemberRole.LECTURER)
     ).all()
-    if candidates:
-        session, member = min(
+    if user.role is UserRole.STUDENT and candidates:
+        return min(
             candidates,
-            key=lambda row: (_window_distance(window, row[0]), -row[0].started_at.timestamp()),
+            key=lambda s: (_window_distance(window, s), -s.started_at.timestamp()),
         )
-        return session, member
     others = db.scalars(select(ClassSession).where(ClassSession.short_id == short_id)).all()
     if any(_window_distance(window, s) == 0 for s in others):
         return Reject.NOT_ENROLLED
@@ -140,7 +136,7 @@ def process_checkin(
     found = find_session(db, user, item.short_id_int(), item.window)
     if isinstance(found, str):
         return _reject(found, user, None)
-    session, member = found
+    session = found
 
     device = db.get(Device, item.device_id)
     if device is None:
@@ -205,8 +201,9 @@ def process_checkin(
     # What key attestation showed at binding (ADR 0010, 0011).
     flags.extend(f for f in device.trust_flags if f not in flags)
 
-    if member.role is MemberRole.CLASS_REP:
-        flags.append(Flag.CLASS_REP_SELF_CHECKIN)  # ADR 0003
+    course = db.get(Course, session.course_id)
+    if course is not None and role_in(db, course.class_id, user) is not None:
+        flags.append(Flag.CLASS_REP_SELF_CHECKIN)  # rep or assistant: ADR 0003, 0013
 
     score, status = decide(ScoreInput(signals=item.signals, offline=offline, flags=flags))
 

@@ -9,6 +9,8 @@ Every item the system collects is listed here with its reason and how long it is
 | School email | Sign-in, or an enrolment list (creates the account before the student's first sign-in; no consent is recorded until then) | Proves the student controls the school mailbox; account identity | Life of account | 1 |
 | Matric number | Derived from the school email (not typed) | Ties the account to the student record | Life of account | 1 |
 | Name | Suggested from the school email (the last word of the part before the matric number, e.g. "Edet"); the student can change it; or an enrolment list | Shown to the student, lecturers and class reps | Life of account | 1 |
+| Department and entry year | Derived from the school email (not typed) | Puts the student in their class (ADR 0013) | Life of account | 2 |
+| Class role (rep or assistant) | A rep code, or appointment by the rep | Who may run the class's courses and sessions | Until replaced or removed | 2 |
 | Consent record (time, policy version) | Registration | Legal basis for processing | Life of account + legal retention | 1 |
 | Device public key and device ID | App, at device binding | Verifies that check-ins come from the student's bound phone | Until the device is unbound | 1 |
 | Key attestation chain, and what it showed (security level, trust flags) | Phone's secure hardware, at device binding. The chain includes the phone's OS version, security patch level and bootloader state; it does **not** include IMEI, serial number or other device identifiers (the app does not request ID attestation) | Proves the signing key is in hardware and needs the student's fingerprint (ADR 0011) | Until the device is unbound | 2 |

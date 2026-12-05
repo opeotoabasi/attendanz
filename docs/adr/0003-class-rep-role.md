@@ -1,6 +1,7 @@
 # 0003: Lecturers and class reps both run attendance
 
-Date: 2026-12-03. Status: accepted.
+Date: 2026-12-03. Status: mostly replaced by ADR 0013 (2026-12-05). Still in force: students
+never start sessions, and reps' own check-ins go to review.
 
 **Decision:** students can never start a session. Lecturers and class reps have the same
 power to create a course and start or end sessions. Usually the class rep creates the

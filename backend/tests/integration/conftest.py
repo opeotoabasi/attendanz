@@ -7,7 +7,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
+from attendanz import rep_codes
 from attendanz.clock import FixedClock
 from attendanz.config import Settings
 from attendanz.mailer import MemoryMailer
@@ -16,10 +18,14 @@ from tests.attest import TEST_CA, KeyProps
 from tests.conftest import make_settings
 from tests.phone import FakePhone
 
+# Staff sign-in is off by default; the test settings allow this made-up staff domain.
 LECTURER = "b.okafor@staff.example.edu.ng"
+# Class CSC/2021: the rep, an assistant rep and two students.
 REP = "c.obi.csc2021001@student.oauife.edu.ng"
+ASSISTANT = "d.eze.csc2021002@student.oauife.edu.ng"
 STUDENT = "a.bello.csc2021045@student.oauife.edu.ng"
 STUDENT2 = "t.ade.csc2021067@student.oauife.edu.ng"
+# Another class (EEG/2021).
 OUTSIDER = "z.musa.eeg2021099@student.oauife.edu.ng"
 
 
@@ -65,6 +71,20 @@ class Api:
         out: dict[str, Any] = r.json()
         return out
 
+    def rep_code(self, cls: str = "CSC/2021") -> str:
+        """What the admin's scripts/rep_codes.py hands out."""
+        dept, year = rep_codes.parse_class(cls)
+        with Session(self.engine) as db:
+            code = rep_codes.issue(db, self.settings, self.clock.now(), dept, year)
+            db.commit()
+        return code
+
+    def claim(self, headers: dict[str, str], cls: str = "CSC/2021") -> dict[str, Any]:
+        r = self.client.post("/classes/claim", json={"code": self.rep_code(cls)}, headers=headers)
+        assert r.status_code == 200, r.text
+        out: dict[str, Any] = r.json()
+        return out
+
     def checkin(self, headers: dict[str, str], *items: dict[str, Any]) -> list[dict[str, Any]]:
         r = self.client.post("/checkins", json={"checkins": list(items)}, headers=headers)
         assert r.status_code == 200, r.text
@@ -86,26 +106,32 @@ def api(clean_db: Engine, database_url: str, clock: FixedClock) -> Iterator[Api]
 @dataclass
 class Course:
     id: str
-    lecturer: dict[str, str]
+    class_id: str
     rep: dict[str, str]
+    assistant: dict[str, str]
 
 
 @pytest.fixture
 def course(api: Api) -> Course:
-    """A course run by a lecturer, with a confirmed class rep and two enrolled students."""
-    lecturer = api.sign_in(LECTURER)
-    r = api.client.post("/courses", json={"code": "csc401", "title": "Compilers"}, headers=lecturer)
-    assert r.status_code == 201, r.text
-    course_id = r.json()["id"]
+    """Class CSC/2021 set up by its rep, with an assistant rep and a course, CSC401. STUDENT
+    and STUDENT2 take it as class members once they have signed in."""
+    rep = api.sign_in(REP)
+    klass = api.claim(rep)
     r = api.client.post(
-        f"/courses/{course_id}/enrolments",
-        json={"students": [{"email": STUDENT, "name": "Ada"}, {"email": STUDENT2}]},
-        headers=lecturer,
+        f"/classes/{klass['id']}/assistants", json={"email": ASSISTANT}, headers=rep
     )
-    assert r.json()["added"] == 2, r.text
-    r = api.client.post(f"/courses/{course_id}/class-reps", json={"email": REP}, headers=lecturer)
     assert r.status_code == 200, r.text
-    return Course(id=course_id, lecturer=lecturer, rep=api.sign_in(REP))
+    r = api.client.post(
+        f"/classes/{klass['id']}/courses",
+        json={"code": "csc401", "title": "Compilers"},
+        headers=rep,
+    )
+    assert r.status_code == 201, r.text
+    for email in (STUDENT, STUDENT2):
+        api.sign_in(email)
+    return Course(
+        id=r.json()["id"], class_id=klass["id"], rep=rep, assistant=api.sign_in(ASSISTANT)
+    )
 
 
 @dataclass
@@ -120,7 +146,7 @@ def start_session(api: Api, course: Course, headers: dict[str, str] | None = Non
     r = api.client.post(
         "/sessions",
         json={"course_id": course.id, "tier": "lecture"},
-        headers=headers or course.lecturer,
+        headers=headers or course.assistant,
     )
     assert r.status_code == 201, r.text
     body = r.json()

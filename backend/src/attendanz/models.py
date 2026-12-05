@@ -50,10 +50,17 @@ class DeviceStatus(enum.StrEnum):
     REVOKED = "revoked"
 
 
-class MemberRole(enum.StrEnum):
-    STUDENT = "student"
-    CLASS_REP = "class_rep"
-    LECTURER = "lecturer"
+class ClassRole(enum.StrEnum):
+    """Who runs a class (ADR 0013). Ordinary members have no row: membership comes from the
+    department and entry year in their school email."""
+
+    REP = "rep"
+    ASSISTANT = "assistant"
+
+
+class CourseStudentKind(enum.StrEnum):
+    EXTRA = "extra"  # a student from another class (e.g. a carry-over)
+    EXCLUDED = "excluded"  # a class member who does not take this course (e.g. an elective)
 
 
 class Tier(enum.StrEnum):
@@ -80,6 +87,9 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True)
     matric_no: Mapped[str | None] = mapped_column(String(64), unique=True)
     name: Mapped[str | None] = mapped_column(String(200))
+    # From the school email (ADR 0002): which class the student belongs to (ADR 0013).
+    dept: Mapped[str | None] = mapped_column(String(8))
+    entry_year: Mapped[int | None] = mapped_column(Integer)
     role: Mapped[UserRole] = mapped_column(_enum(UserRole, "user_role"))
     consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     consent_version: Mapped[str | None] = mapped_column(String(64))
@@ -113,18 +123,88 @@ class Device(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class Course(Base):
-    __tablename__ = "courses"
+class SchoolClass(Base):
+    """A set of students: one department and entry year, e.g. EEG 2025 (ADR 0013)."""
+
+    __tablename__ = "classes"
+    __table_args__ = (UniqueConstraint("dept", "entry_year"),)
 
     id: Mapped[uuid.UUID] = _pk()
+    dept: Mapped[str] = mapped_column(String(8))
+    entry_year: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = _created()
+
+
+class ClassRoleRow(Base):
+    __tablename__ = "class_roles"
+    __table_args__ = (
+        # One rep per class; any number of assistants.
+        Index(
+            "uq_class_roles_one_rep",
+            "class_id",
+            unique=True,
+            postgresql_where=text("role = 'rep'"),
+        ),
+    )
+
+    class_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("classes.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    role: Mapped[ClassRole] = mapped_column(_enum(ClassRole, "class_role"))
+    added_at: Mapped[datetime] = _created()
+
+
+class RepCode(Base):
+    """A one-time code that makes a student the rep of their class (ADR 0013). Only an HMAC
+    of the code is stored."""
+
+    __tablename__ = "rep_codes"
+
+    id: Mapped[uuid.UUID] = _pk()
+    dept: Mapped[str] = mapped_column(String(8))
+    entry_year: Mapped[int] = mapped_column(Integer)
+    code_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RepCodeAttempt(Base):
+    """Failed code entries, to limit guessing."""
+
+    __tablename__ = "rep_code_attempts"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Course(Base):
+    __tablename__ = "courses"
+    __table_args__ = (UniqueConstraint("class_id", "code"),)
+
+    id: Mapped[uuid.UUID] = _pk()
+    class_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("classes.id", ondelete="CASCADE"), index=True
+    )
     code: Mapped[str] = mapped_column(String(32))
     title: Mapped[str] = mapped_column(String(200))
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = _created()
 
 
-class CourseMember(Base):
-    __tablename__ = "course_members"
+class CourseStudent(Base):
+    """Changes to a course's default list (every member of its class)."""
+
+    __tablename__ = "course_students"
 
     course_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
@@ -132,22 +212,8 @@ class CourseMember(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
     )
-    role: Mapped[MemberRole] = mapped_column(_enum(MemberRole, "member_role"))
-    # False only for a class rep the lecturer has not yet confirmed (ADR 0003).
-    confirmed: Mapped[bool] = mapped_column(Boolean, default=True)
+    kind: Mapped[CourseStudentKind] = mapped_column(_enum(CourseStudentKind, "course_student_kind"))
     added_at: Mapped[datetime] = _created()
-
-
-class CourseInvite(Base):
-    __tablename__ = "course_invites"
-    __table_args__ = (UniqueConstraint("course_id", "email"),)
-
-    id: Mapped[uuid.UUID] = _pk()
-    course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
-    email: Mapped[str] = mapped_column(String(320), index=True)
-    invited_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
-    created_at: Mapped[datetime] = _created()
-    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ClassSession(Base):
@@ -162,8 +228,6 @@ class ClassSession(Base):
     started_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     tier: Mapped[Tier] = mapped_column(_enum(Tier, "session_tier"))
     relay_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    # Unconfirmed if started by a class rep the lecturer has not confirmed (ADR 0003).
-    confirmed: Mapped[bool] = mapped_column(Boolean)
     # 32-bit id carried in the Bluetooth advert (token-spec section 3).
     short_id: Mapped[int] = mapped_column(BigInteger, index=True)
     secret_enc: Mapped[bytes] = mapped_column(LargeBinary)

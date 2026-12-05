@@ -38,3 +38,6 @@ captures/
 .vscode/
 .idea/
 .DS_Store
+
+# Class rep codes printed by backend/scripts/rep_codes.py: private, never commit
+rep-codes*.csv

@@ -47,7 +47,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 ## Decisions made 2026-12-03 (details in docs/adr/)
 - Sign-in: one-time code to the school email. Matric number is derived from the student email, never typed. Staff recognised by staff email domain. (0002)
   - Updated 2026-12-05: OAU format `<name part>.eeg2025045@student.oauife.edu.ng` → matric `EEG/2025/045` (department code always 3 letters). The name part is not checked; its last word is the suggested display name, which the student can change. Staff sign-in is off for now (no staff domain configured).
-- Lecturers and class reps both create courses and start/end sessions; students never can. Class rep invites the lecturer, who confirms the rep; sessions are "unconfirmed" until then. Class rep's own check-in always goes to review; a rep never reviews their own. (0003)
+- Students never start sessions. A rep's own check-in always goes to review; a rep never reviews their own. (0003; the lecturer parts are replaced by 0013)
 - Rejected outright (logged, not attendance): bad signature, reused nonce, malformed payload, not enrolled. Sent to review: stale token, wrong device, device pending re-verification. (0004)
 - New device binding is `pending_reverification`; its check-ins go to review until Phase 4 selfie re-verification exists. (0005)
 - Key attestation stored in Phase 1, verified in Phase 2. (0006)
@@ -63,6 +63,8 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - `GET /sessions/running` lets lecturers and reps resume or end a session from any phone.
 - Offline check-ins with no flags may be accepted (score 80).
 - Sign-in codes go out through Brevo over SMTP (0012). Needs a project domain with SPF/DKIM before the pilot.
+- Classes (2026-12-05, ADR 0013): class → courses → lectures. A class is department + entry year from the email (EEG 2025); members join automatically. The admin issues one-time rep codes with `backend/scripts/rep_codes.py`; the rep appoints assistant reps (same powers except appointing). Courses: all class members by default, minus electives, plus carry-overs by email. No lecturers for now.
+- Refresh tokens: an old token works for 60 s after a swap if the new one was never used (lost reply on a weak network).
 - Offline roadmap (2026-12-05): now, a student waits at most 8 s for the server, then the check-in is saved and sent later. Phase 3: lecturers/reps can start a session with no internet from session details downloaded in advance. After the two-phone tests: decide on Bluetooth receipts (the student's phone hands its check-in to the session phone). 24 h offline limit and offline scoring unchanged.
 
 ## Privacy and security rules

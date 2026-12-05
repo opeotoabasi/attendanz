@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import sessionmaker
 
-from attendanz.api import auth, checkins, courses, devices, health, sessions
+from attendanz.api import auth, checkins, classes, courses, devices, health, sessions
 from attendanz.attestation import google_roots
 from attendanz.clock import Clock, SystemClock
 from attendanz.config import Settings, get_settings
@@ -72,7 +72,7 @@ def create_app(
     app.state.engine = engine
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
-    for module in (health, auth, devices, courses, sessions, checkins):
+    for module in (health, auth, devices, classes, courses, sessions, checkins):
         app.include_router(module.router)
     return app
 

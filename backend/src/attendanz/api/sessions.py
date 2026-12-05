@@ -1,4 +1,4 @@
-"""Attendance sessions. Only a course's lecturer or class rep can start or end one."""
+"""Attendance sessions. Only the class rep or an assistant rep can start or end one (ADR 0013)."""
 
 import base64
 import logging
@@ -11,17 +11,16 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from attendanz.api.courses import require_runner
+from attendanz.classes import enrolled_courses, require_course_runner
 from attendanz.crypto.secretbox import SecretBox
 from attendanz.crypto.token import SECRET_BYTES, WINDOW_SECONDS
 from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, CurrentUser, Student
 from attendanz.models import (
     Checkin,
     CheckinStatus,
+    ClassRoleRow,
     ClassSession,
     Course,
-    CourseMember,
-    MemberRole,
     Tier,
     User,
 )
@@ -48,7 +47,6 @@ class BroadcastOut(BaseModel):
     expires_at: datetime
     tier: Tier
     relay_enabled: bool
-    confirmed: bool
 
 
 class SessionOut(BaseModel):
@@ -61,7 +59,6 @@ class SessionOut(BaseModel):
     started_at: datetime
     expires_at: datetime
     ended_at: datetime | None
-    confirmed: bool
 
 
 class AttendanceRow(BaseModel):
@@ -94,7 +91,6 @@ def _broadcast(s: ClassSession, box: SecretBox, now: datetime) -> BroadcastOut:
         expires_at=s.expires_at,
         tier=s.tier,
         relay_enabled=s.relay_enabled,
-        confirmed=s.confirmed,
     )
 
 
@@ -124,7 +120,7 @@ def start_session(
     box: AppSecretBox,
     settings: AppSettings,
 ) -> BroadcastOut:
-    member = require_runner(db, body.course_id, user)
+    require_course_runner(db, body.course_id, user)
     now = clock.now()
 
     # Serialise starts for this course so two phones cannot both open a session.
@@ -144,9 +140,6 @@ def start_session(
     while short_id in taken:
         short_id = secrets.randbits(32)
 
-    # Unconfirmed if a class rep starts it before the lecturer confirmed them (ADR 0003).
-    confirmed = member is None or member.role is MemberRole.LECTURER or member.confirmed
-
     session_id = uuid.uuid4()
     secret = os.urandom(SECRET_BYTES)
     s = ClassSession(
@@ -155,7 +148,6 @@ def start_session(
         started_by=user.id,
         tier=body.tier,
         relay_enabled=body.relay_enabled,
-        confirmed=confirmed,
         short_id=short_id,
         secret_enc=box.seal(secret, session_id.bytes),
         started_at=now,
@@ -164,27 +156,24 @@ def start_session(
     db.add(s)
     db.commit()
     log.info(
-        "session started session=%s course=%s by=%s tier=%s confirmed=%s",
+        "session started session=%s course=%s by=%s tier=%s",
         s.id,
         s.course_id,
         user.id,
         s.tier.value,
-        confirmed,
     )
     return _broadcast(s, box, now)
 
 
 @router.get("/active")
 def active_sessions(user: Student, db: DB, clock: AppClock) -> list[SessionOut]:
-    """Live sessions for courses the student is enrolled in (as student or class rep)."""
+    """Live sessions for courses the student takes."""
     now = clock.now()
     rows = db.execute(
         select(ClassSession, Course)
         .join(Course, Course.id == ClassSession.course_id)
-        .join(CourseMember, CourseMember.course_id == Course.id)
         .where(
-            CourseMember.user_id == user.id,
-            CourseMember.role.in_([MemberRole.STUDENT, MemberRole.CLASS_REP]),
+            Course.id.in_(enrolled_courses(user)),
             ClassSession.ended_at.is_(None),
             ClassSession.expires_at > now,
         )
@@ -195,17 +184,16 @@ def active_sessions(user: Student, db: DB, clock: AppClock) -> list[SessionOut]:
 
 @router.get("/running")
 def running_sessions(user: CurrentUser, db: DB, clock: AppClock) -> list[SessionOut]:
-    """Live sessions of courses the caller runs (lecturer or class rep), so a phone that
+    """Live sessions of courses the caller runs (class rep or assistant), so a phone that
     did not start a session, or lost track of it, can resume or end it. No secret here:
     GET /sessions/{id}/broadcast gives that."""
     now = clock.now()
     rows = db.execute(
         select(ClassSession, Course)
         .join(Course, Course.id == ClassSession.course_id)
-        .join(CourseMember, CourseMember.course_id == Course.id)
+        .join(ClassRoleRow, ClassRoleRow.class_id == Course.class_id)
         .where(
-            CourseMember.user_id == user.id,
-            CourseMember.role.in_([MemberRole.LECTURER, MemberRole.CLASS_REP]),
+            ClassRoleRow.user_id == user.id,
             ClassSession.ended_at.is_(None),
             ClassSession.expires_at > now,
         )
@@ -225,7 +213,6 @@ def _session_out(s: ClassSession, c: Course) -> SessionOut:
         started_at=s.started_at,
         expires_at=s.expires_at,
         ended_at=s.ended_at,
-        confirmed=s.confirmed,
     )
 
 
@@ -235,7 +222,7 @@ def broadcast_details(
 ) -> BroadcastOut:
     """Re-fetch the secret, e.g. after the broadcasting app restarts. Runners only."""
     s = _get_session(db, session_id)
-    require_runner(db, s.course_id, user)
+    require_course_runner(db, s.course_id, user)
     now = clock.now()
     if not s.is_live(now):
         raise HTTPException(status.HTTP_409_CONFLICT, "session is not live")
@@ -245,7 +232,7 @@ def broadcast_details(
 @router.post("/{session_id}/end")
 def end_session(session_id: uuid.UUID, user: CurrentUser, db: DB, clock: AppClock) -> SessionOut:
     s = _get_session(db, session_id)
-    require_runner(db, s.course_id, user)
+    require_course_runner(db, s.course_id, user)
     now = clock.now()
     if s.ended_at is None:
         s.ended_at = min(now, s.expires_at)
@@ -259,7 +246,7 @@ def end_session(session_id: uuid.UUID, user: CurrentUser, db: DB, clock: AppCloc
 @router.get("/{session_id}/checkins")
 def session_checkins(session_id: uuid.UUID, user: CurrentUser, db: DB) -> list[AttendanceRow]:
     s = _get_session(db, session_id)
-    require_runner(db, s.course_id, user)
+    require_course_runner(db, s.course_id, user)
     rows = db.execute(
         select(Checkin, User)
         .join(User, User.id == Checkin.user_id)

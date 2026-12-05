@@ -29,6 +29,9 @@ class Identity:
     kind: Kind
     matric_no: str | None
     name_hint: str | None = None
+    # The student's class (ADR 0013), when the pattern has "dept" and "year" groups.
+    dept: str | None = None
+    entry_year: int | None = None
 
 
 def normalise_email(email: str) -> str:
@@ -74,6 +77,8 @@ def classify_email(email: str, settings: Settings) -> Identity:
             kind="student",
             matric_no=_matric(match, settings.matric_format),
             name_hint=_name_hint(match),
+            dept=(match.groupdict().get("dept") or "").upper() or None,
+            entry_year=int(y) if (y := match.groupdict().get("year")) else None,
         )
 
     domain = email.rsplit("@", 1)[1]

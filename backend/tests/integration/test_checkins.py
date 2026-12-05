@@ -18,6 +18,7 @@ from attendanz.crypto.token import window_at
 from attendanz.models import Checkin
 from attendanz.retention import purge_checkin_metadata
 from tests.integration.conftest import (
+    ASSISTANT,
     LECTURER,
     OUTSIDER,
     STUDENT,
@@ -111,7 +112,7 @@ def test_checkin_after_session_ended_goes_to_review(
     api: Api, course: Course, session: LiveSession, ada: tuple[dict[str, str], FakePhone]
 ) -> None:
     headers, phone = ada
-    api.client.post(f"/sessions/{session.id}/end", headers=course.lecturer)
+    api.client.post(f"/sessions/{session.id}/end", headers=course.assistant)
     api.clock.advance(600)
     [res] = api.checkin(headers, phone.checkin(session=session, window=now_window(api)))
     assert res["status"] == "pending_review"
@@ -162,7 +163,7 @@ def test_nonce_reuse_rejected_across_sessions(
     nonce = os.urandom(16)
     first = phone.checkin(session=session, window=now_window(api), nonce=nonce)
     assert api.checkin(headers, first)[0]["status"] == "accepted"
-    api.client.post(f"/sessions/{session.id}/end", headers=course.lecturer)
+    api.client.post(f"/sessions/{session.id}/end", headers=course.assistant)
     s2 = start_session(api, course)
     second = phone.checkin(session=s2, window=now_window(api), nonce=nonce)
     assert api.checkin(headers, second)[0]["reason"] == "replayed_nonce"
@@ -305,11 +306,11 @@ def test_short_id_reused_later_resolves_by_window(
     headers, phone = ada
     first = start_session(api, course)
     first_window = now_window(api)
-    r = api.client.post(f"/sessions/{first.id}/end", headers=course.lecturer)
+    r = api.client.post(f"/sessions/{first.id}/end", headers=course.assistant)
     assert r.status_code == 200, r.text
     api.clock.advance(2 * 3600)
     headers = api.sign_in(STUDENT)
-    second = start_session(api, course, api.sign_in(LECTURER))
+    second = start_session(api, course, api.sign_in(ASSISTANT))
     with api.engine.begin() as conn:
         conn.execute(
             text("UPDATE sessions SET short_id = :s WHERE id = :id"),
@@ -349,8 +350,18 @@ def test_class_rep_own_checkin_goes_to_review(
     assert flags_of(api, res) == ["class_rep_self_checkin"]
 
 
-def test_lecturer_cannot_submit_checkins(api: Api, course: Course, session: LiveSession) -> None:
-    r = api.client.post("/checkins", json={"checkins": [{}]}, headers=course.lecturer)
+def test_assistant_own_checkin_goes_to_review(
+    api: Api, course: Course, session: LiveSession
+) -> None:
+    phone = FakePhone()
+    api.bind(course.assistant, phone)
+    [res] = api.checkin(course.assistant, phone.checkin(session=session, window=now_window(api)))
+    assert res["status"] == "pending_review"
+    assert flags_of(api, res) == ["class_rep_self_checkin"]
+
+
+def test_staff_cannot_submit_checkins(api: Api, course: Course, session: LiveSession) -> None:
+    r = api.client.post("/checkins", json={"checkins": [{}]}, headers=api.sign_in(LECTURER))
     assert r.status_code == 403
 
 
@@ -363,7 +374,7 @@ def test_offline_checkin_synced_later_accepted_with_lower_score(
     headers, phone = ada
     api.clock.advance(120)
     item = phone.checkin(session=session, window=now_window(api), queued=True)
-    api.client.post(f"/sessions/{session.id}/end", headers=course.lecturer)
+    api.client.post(f"/sessions/{session.id}/end", headers=course.assistant)
     api.clock.advance(timedelta(hours=5).total_seconds())  # back online that evening
     headers = api.sign_in(STUDENT)  # the app refreshes its sign-in
     [res] = api.checkin(headers, item)
@@ -377,7 +388,7 @@ def test_offline_checkin_after_24h_rejected(
 ) -> None:
     headers, phone = ada
     item = phone.checkin(session=session, window=now_window(api), queued=True)
-    api.client.post(f"/sessions/{session.id}/end", headers=course.lecturer)
+    api.client.post(f"/sessions/{session.id}/end", headers=course.assistant)
     api.clock.advance(timedelta(hours=24, minutes=1).total_seconds())
     headers = api.sign_in(STUDENT)
     assert api.checkin(headers, item)[0]["reason"] == "offline_too_late"
@@ -388,7 +399,7 @@ def test_any_checkin_after_24h_rejected_even_if_not_marked_queued(
 ) -> None:
     headers, phone = ada
     item = phone.checkin(session=session, window=now_window(api))
-    api.client.post(f"/sessions/{session.id}/end", headers=course.lecturer)
+    api.client.post(f"/sessions/{session.id}/end", headers=course.assistant)
     api.clock.advance(timedelta(days=7).total_seconds())
     headers = api.sign_in(STUDENT)
     assert api.checkin(headers, item)[0]["reason"] == "offline_too_late"
@@ -417,9 +428,9 @@ def test_offline_batch_items_are_independent(
     headers, phone = ada
     s1 = start_session(api, course)
     item1 = phone.checkin(session=s1, window=now_window(api), queued=True)
-    api.client.post(f"/sessions/{s1.id}/end", headers=course.lecturer)
+    api.client.post(f"/sessions/{s1.id}/end", headers=course.assistant)
     api.clock.advance(3600)
-    course.lecturer = api.sign_in(LECTURER)
+    course.assistant = api.sign_in(ASSISTANT)
     s2 = start_session(api, course)
     item2 = phone.checkin(session=s2, window=now_window(api), queued=True)
     api.clock.advance(3600)

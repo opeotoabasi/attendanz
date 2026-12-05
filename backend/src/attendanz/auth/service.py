@@ -127,11 +127,15 @@ def _register(
             email=identity.email,
             matric_no=identity.matric_no,
             name=identity.name_hint,
+            dept=identity.dept,
+            entry_year=identity.entry_year,
             role=UserRole.STUDENT if identity.kind == "student" else UserRole.STAFF,
         )
         db.add(user)
     if not user.name:
         user.name = identity.name_hint
+    if user.dept is None and identity.dept is not None:
+        user.dept, user.entry_year = identity.dept, identity.entry_year
     user.consent_at = now
     user.consent_version = settings.consent_policy_version
     db.flush()
