@@ -4,6 +4,7 @@ import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 
@@ -21,6 +22,9 @@ interface AttendanzApi {
 
     @GET("auth/me")
     suspend fun me(): MeDto
+
+    @PATCH("auth/me")
+    suspend fun updateMe(@Body body: NameBody): MeDto
 
     @POST("devices/challenge")
     suspend fun deviceChallenge(): ChallengeDto

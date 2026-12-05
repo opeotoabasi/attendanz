@@ -5,6 +5,7 @@ import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.AttendanzApi
 import dev.attendanz.app.net.EmailBody
 import dev.attendanz.app.net.MeDto
+import dev.attendanz.app.net.NameBody
 import dev.attendanz.app.net.Tokens
 import dev.attendanz.app.net.VerifyCodeBody
 import dev.attendanz.app.net.api
@@ -36,6 +37,13 @@ class AuthRepository(private val api: AttendanzApi, private val tokens: Tokens, 
 
     suspend fun refreshProfile(): MeDto {
         val me = api { api.me() }
+        store.setProfileJson(apiJson.encodeToString(MeDto.serializer(), me))
+        return me
+    }
+
+    /** The name is first suggested from the school email; the person can change it. */
+    suspend fun rename(name: String): MeDto {
+        val me = api { api.updateMe(NameBody(name.trim())) }
         store.setProfileJson(apiJson.encodeToString(MeDto.serializer(), me))
         return me
     }

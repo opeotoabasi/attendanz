@@ -6,10 +6,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.attendanz.app.device.DeviceState
@@ -28,9 +36,40 @@ fun HomeScreen(vm: HomeViewModel, runner: RunnerViewModel, checkin: CheckinViewM
         }
         RunnerSection(runner)
         Section("Signed in") {
+            NameRow(vm)
             Text(me.email)
             me.matricNo?.let { Text("Matric number: $it") }
             TextButton(onClick = onSignOut) { Text("Sign out") }
         }
     }
+}
+
+/** The name lecturers and class reps see. Suggested from the email; the person may change it. */
+@Composable
+private fun NameRow(vm: HomeViewModel) {
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    if (!editing) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(vm.name ?: "No name yet", style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { draft = vm.name.orEmpty(); editing = true }) { Text("Change name") }
+        }
+        return
+    }
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { draft = it.take(100) },
+        label = { Text("Your name, as lecturers and class reps will see it") },
+        singleLine = true,
+        enabled = !saving,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = {
+            saving = true
+            vm.rename(draft) { ok -> saving = false; if (ok) editing = false }
+        }, enabled = !saving) { Text("Save") }
+        TextButton(onClick = { editing = false }, enabled = !saving) { Text("Cancel") }
+    }
+    ErrorText(vm.nameError)
 }

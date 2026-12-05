@@ -23,6 +23,10 @@ class HomeViewModel(private val c: AppContainer, val me: MeDto) : ViewModel() {
         private set
     var message by mutableStateOf<String?>(null)
         private set
+    var name by mutableStateOf(me.name)
+        private set
+    var nameError by mutableStateOf<String?>(null)
+        private set
 
     init {
         c.userId = me.id
@@ -33,6 +37,25 @@ class HomeViewModel(private val c: AppContainer, val me: MeDto) : ViewModel() {
         biometric = c.keys.biometricStatus()
         if (!me.isStudent) return
         viewModelScope.launch { device = c.devices.state(me.id) }
+    }
+
+    /** Returns through [onDone] with true once the server has the new name. */
+    fun rename(newName: String, onDone: (Boolean) -> Unit) {
+        if (newName.isBlank()) {
+            nameError = "Enter a name."
+            return onDone(false)
+        }
+        nameError = null
+        viewModelScope.launch {
+            val ok = try {
+                name = c.auth.rename(newName).name
+                true
+            } catch (e: ApiException) {
+                nameError = e.message
+                false
+            }
+            onDone(ok)
+        }
     }
 
     /** Bind this phone. Uses the biometric key when the phone can, else ADR 0010's fallback. */

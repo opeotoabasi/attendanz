@@ -11,6 +11,9 @@ import kotlinx.serialization.Serializable
 data class EmailBody(val email: String)
 
 @Serializable
+data class NameBody(val name: String)
+
+@Serializable
 data class VerifyCodeBody(val email: String, val code: String, val consent: Boolean)
 
 @Serializable

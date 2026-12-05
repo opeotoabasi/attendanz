@@ -124,26 +124,28 @@ class EndToEndTest {
     }
 
     @Test
-    fun lecturerBroadcastsStudentsCheckInOnlineAndOffline() = runBlocking {
+    fun repBroadcastsStudentsCheckInOnlineAndOffline() = runBlocking {
         assumeTrue("set -Pattendanz.e2e.url and -Pattendanz.e2e.log to run", url != null && log != null)
         val threeDays = 3L * 24 * 3600 * 1000
-        val lecturer = User("e2e-lect-$tag@staff.example.edu.ng")
-        val online = User("e2e.2026${tag}0001@students.example.edu.ng") { System.currentTimeMillis() - threeDays }
-        val offline = User("e2e.2026${tag}0002@students.example.edu.ng") { System.currentTimeMillis() + threeDays }
-        listOf(lecturer, online, offline).forEach { it.signIn() }
+        // A class rep runs the session (staff sign-in is off for now). Made-up OAU-style
+        // addresses; the department codes keep the three matric numbers apart.
+        val rep = User("e2e.rep.aaa2026$tag@student.oauife.edu.ng")
+        val online = User("a.online.bbb2026$tag@student.oauife.edu.ng") { System.currentTimeMillis() - threeDays }
+        val offline = User("b.offline.ccc2026$tag@student.oauife.edu.ng") { System.currentTimeMillis() + threeDays }
+        listOf(rep, online, offline).forEach { it.signIn() }
 
-        val courseId = Regex("\"id\":\"([^\"]+)\"").find(lecturer.post("courses", """{"code":"e2e$tag","title":"End to end"}"""))!!
+        val courseId = Regex("\"id\":\"([^\"]+)\"").find(rep.post("courses", """{"code":"e2e$tag","title":"End to end"}"""))!!
             .groupValues[1]
-        lecturer.post(
+        rep.post(
             "courses/$courseId/enrolments",
             """{"students":[{"email":"${online.email}"},{"email":"${offline.email}"}]}""",
         )
 
-        // Lecturer's phone: start, then broadcast by server time, as BroadcastService does.
-        val sent = lecturer.clock.wallMillis()
-        val b = lecturer.api.startSession(StartSessionBody(courseId))
-        lecturer.clock.observe(b.serverTimeMs, sent, lecturer.clock.wallMillis())
-        val schedule = BroadcastSchedule(UUID.fromString(b.sessionId), ShortId.parse(b.shortId), Base64.getDecoder().decode(b.secret), lecturer.clock)
+        // Class rep's phone: start, then broadcast by server time, as BroadcastService does.
+        val sent = rep.clock.wallMillis()
+        val b = rep.api.startSession(StartSessionBody(courseId))
+        rep.clock.observe(b.serverTimeMs, sent, rep.clock.wallMillis())
+        val schedule = BroadcastSchedule(UUID.fromString(b.sessionId), ShortId.parse(b.shortId), Base64.getDecoder().decode(b.secret), rep.clock)
         val payload = schedule.current().payload
 
         // Student online. Its wrong clock was corrected by the Date headers of its calls.
@@ -166,15 +168,15 @@ class EndToEndTest {
         assertEquals(b.sessionId, synced.sessionId)
         assertEquals("pending_review", synced.status)
 
-        // The lecturer sees both, each flagged for the software key and nothing else: no
+        // The class rep sees both, each flagged for the software key and nothing else: no
         // stale token, no token mismatch, and no phone-clock mismatch for the late offline
         // one, although its phone clock is 3 days off (client_timestamp is corrected).
-        val rows = lecturer.api.sessionCheckins(b.sessionId).sortedBy { it.email }
+        val rows = rep.api.sessionCheckins(b.sessionId).sortedBy { it.email }
         assertEquals(listOf(online.email, offline.email).sorted(), rows.map { it.email })
         rows.forEach { assertEquals(it.email, listOf("device_attestation_missing"), it.flags) }
         assertEquals(listOf(false, true), rows.map { it.offline })
 
-        lecturer.api.endSession(b.sessionId)
-        assertEquals(emptyList<Any>(), lecturer.api.runningSessions().filter { it.sessionId == b.sessionId })
+        rep.api.endSession(b.sessionId)
+        assertEquals(emptyList<Any>(), rep.api.runningSessions().filter { it.sessionId == b.sessionId })
     }
 }
