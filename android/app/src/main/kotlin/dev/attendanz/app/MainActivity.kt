@@ -10,7 +10,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.attendanz.app.ble.AndroidScanner
 import dev.attendanz.app.ui.AttendanzTheme
+import dev.attendanz.app.ui.CheckinViewModel
 import dev.attendanz.app.ui.HomeScreen
 import dev.attendanz.app.ui.HomeViewModel
 import dev.attendanz.app.ui.MainViewModel
@@ -47,7 +49,10 @@ class MainActivity : FragmentActivity() {
                         is Screen.Home -> {
                             val home = viewModel(key = s.me.id) { HomeViewModel(container, s.me) }
                             val runner = viewModel(key = "runner-" + s.me.id) { RunnerViewModel(container) }
-                            HomeScreen(home, runner, onSignOut = vm::signOut)
+                            val checkin = viewModel(key = "checkin-" + s.me.id) {
+                                CheckinViewModel(container, AndroidScanner(container.app), onKeyLost = home::refresh, onQueued = {})
+                            }
+                            HomeScreen(home, runner, checkin, onSignOut = vm::signOut)
                         }
                     }
                 }

@@ -18,4 +18,23 @@ Every item the system collects is listed here with its reason and how long it is
 | Face template or match result | Enrolment, against student ID | Identity check | Life of account | 4 |
 | Raw selfie | Check-in (higher tiers) | Human review | Short-lived encrypted storage, **deleted after review** | 4 |
 
+## On the student's phone (Android app)
+
+| Data | Why | Kept for |
+|---|---|---|
+| Refresh token (encrypted with an Android Keystore key), access token (memory only) | Stay signed in | Until sign-out or expiry |
+| Profile (email, matric number, role) | Show who is signed in | Until sign-out |
+| Device id and the check-in key (the key never leaves secure hardware) | Sign check-ins | Until the phone is set up again |
+| Queued check-ins (signed, waiting for the network) | Offline check-in | Until the server has judged them |
+| Own check-in history (class, time, result) | Let the student see their record | **30 days** |
+| Server clock offset | Correct a wrong phone clock | Ongoing |
+
+Backups and device-to-device transfer of app data are turned off.
+
+**Permissions.** Bluetooth ("Nearby devices") to scan or broadcast, only while checking in
+or running a session; on Android 12+ it is declared as never used for location. On Android
+11 and older, Android requires the **location permission** (and Location switched on) for
+any Bluetooth scan; the app never reads location. Notifications, to show that a session is
+broadcasting. Biometric, to unlock the check-in key; the fingerprint never leaves the phone.
+
 Never logged: tokens, session secrets, keys, signatures, nonces, one-time codes, selfies.

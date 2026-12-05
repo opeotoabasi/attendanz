@@ -3,6 +3,10 @@ package dev.attendanz.app
 import android.app.Application
 import dev.attendanz.app.auth.AuthRepository
 import dev.attendanz.app.broadcast.BroadcastStatus
+import dev.attendanz.app.checkin.ApiTransport
+import dev.attendanz.app.checkin.AppDatabase
+import dev.attendanz.app.checkin.RoomCheckinQueue
+import dev.attendanz.app.checkin.isOnline
 import dev.attendanz.app.data.Store
 import dev.attendanz.app.device.DeviceRepository
 import dev.attendanz.app.security.BiometricSigner
@@ -11,6 +15,7 @@ import dev.attendanz.app.security.ForegroundActivity
 import dev.attendanz.app.security.KeyMode
 import dev.attendanz.app.net.Tokens
 import dev.attendanz.app.net.buildApi
+import dev.attendanz.core.CheckinService
 import dev.attendanz.core.ServerClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +66,17 @@ class AppContainer(val app: Application) {
     val foreground = ForegroundActivity()
     val devices = DeviceRepository(api, keys, store)
     val signer = BiometricSigner(keys, foreground) { userId?.let { devices.keyMode(it) } ?: KeyMode.BIOMETRIC }
+
+    val db = AppDatabase.open(app)
+    val queue = RoomCheckinQueue(db.checkins())
+    val checkins = CheckinService(
+        deviceId = { userId?.let { devices.deviceId(it) } },
+        signer = signer,
+        transport = ApiTransport(api),
+        queue = queue,
+        isOnline = { isOnline(app) },
+        clock = clock,
+    )
 
     /** Restore persisted state. Call once before showing anything. */
     suspend fun load() {

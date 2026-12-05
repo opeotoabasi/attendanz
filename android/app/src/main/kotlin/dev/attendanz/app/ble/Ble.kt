@@ -14,6 +14,7 @@ import android.location.LocationManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import kotlinx.coroutines.channels.awaitClose
 import dev.attendanz.core.Advert
 
 /** Why Bluetooth cannot be used right now, in words for the user. */
@@ -135,4 +136,58 @@ fun locationOffBlocksScan(context: Context): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return false
     val lm = context.getSystemService(LocationManager::class.java) ?: return false
     return !LocationManagerCompat.isLocationEnabled(lm)
+}
+
+/** Listens for Attendanz adverts: (payload, rssi). Behind an interface for tests. */
+interface Scanner {
+    fun problem(): BleProblem?
+
+    fun adverts(): kotlinx.coroutines.flow.Flow<Pair<ByteArray, Int>>
+}
+
+class AndroidScanner(private val context: Context) : Scanner {
+    override fun problem(): BleProblem? {
+        val adapter = adapter(context) ?: return BleProblem.NO_BLUETOOTH
+        if (BlePermissions.requiredMissing(context, BlePermissions.forScan()).isNotEmpty()) return BleProblem.NO_PERMISSION
+        if (!adapter.isEnabled) return BleProblem.BLUETOOTH_OFF
+        if (locationOffBlocksScan(context)) return BleProblem.LOCATION_OFF
+        return null
+    }
+
+    @SuppressLint("MissingPermission") // checked by problem() before scanning
+    override fun adverts() = kotlinx.coroutines.flow.callbackFlow {
+        val scanner = adapter(context)?.bluetoothLeScanner
+        if (scanner == null) {
+            close(IllegalStateException(BleProblem.BLUETOOTH_OFF.message))
+            return@callbackFlow
+        }
+        // Only our adverts: manufacturer id 0xFFFF whose payload starts with version 0x02.
+        val filter = android.bluetooth.le.ScanFilter.Builder()
+            .setManufacturerData(Advert.MANUFACTURER_ID, byteArrayOf(Advert.VERSION.toByte()), byteArrayOf(-1))
+            .build()
+        val settings = android.bluetooth.le.ScanSettings.Builder()
+            .setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build()
+        val callback = object : android.bluetooth.le.ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: android.bluetooth.le.ScanResult) {
+                result.scanRecord?.getManufacturerSpecificData(Advert.MANUFACTURER_ID)?.let { trySend(it to result.rssi) }
+            }
+
+            override fun onBatchScanResults(results: MutableList<android.bluetooth.le.ScanResult>) {
+                results.forEach { onScanResult(0, it) }
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                close(IllegalStateException("Bluetooth scan failed (code $errorCode). Try again in a moment."))
+            }
+        }
+        scanner.startScan(listOf(filter), settings, callback)
+        awaitClose {
+            try {
+                scanner.stopScan(callback)
+            } catch (e: IllegalStateException) {
+                // Bluetooth switched off meanwhile.
+            }
+        }
+    }
 }

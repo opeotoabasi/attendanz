@@ -37,6 +37,9 @@ interface CheckinQueue {
 
     /** The server has judged [id]: drop it from the queue and keep the result for display. */
     suspend fun complete(id: String, result: CheckinResult)
+
+    /** A check-in sent straight away (never queued), kept for display. */
+    suspend fun recordSent(item: QueuedCheckin, result: CheckinResult) {}
 }
 
 sealed interface CheckinAttempt {
@@ -93,6 +96,7 @@ class CheckinService(
         }
         return try {
             val result = transport.send(listOf(payload)).single()
+            queue.recordSent(item, result)
             CheckinAttempt.Done(result)
         } catch (e: Unreachable) {
             queue.add(item)

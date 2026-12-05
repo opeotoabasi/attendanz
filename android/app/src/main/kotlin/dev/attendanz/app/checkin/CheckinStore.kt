@@ -1,0 +1,109 @@
+package dev.attendanz.app.checkin
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import dev.attendanz.app.net.apiJson
+import dev.attendanz.core.CheckinPayload
+import dev.attendanz.core.CheckinQueue
+import dev.attendanz.core.CheckinResult
+import dev.attendanz.core.QueuedCheckin
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * One check-in on this phone: waiting in the offline queue (payload set) or done (status
+ * set, payload cleared). Done records are kept 30 days for the student's own history.
+ */
+@Entity(tableName = "checkins")
+data class CheckinRecord(
+    @PrimaryKey val id: String,
+    val label: String?,
+    val shortId: String,
+    val createdAtMillis: Long,
+    /** The signed check-in, until the server has judged it. */
+    val payloadJson: String?,
+    val status: String? = null,
+    val reason: String? = null,
+    val sessionId: String? = null,
+    val completedAtMillis: Long? = null,
+) {
+    val waiting: Boolean get() = payloadJson != null
+}
+
+@Dao
+interface CheckinDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(record: CheckinRecord)
+
+    @Query("SELECT * FROM checkins WHERE payloadJson IS NOT NULL ORDER BY createdAtMillis")
+    suspend fun waiting(): List<CheckinRecord>
+
+    @Query("SELECT COUNT(*) FROM checkins WHERE payloadJson IS NOT NULL")
+    fun waitingCount(): Flow<Int>
+
+    @Query(
+        "UPDATE checkins SET payloadJson = NULL, status = :status, reason = :reason, " +
+            "sessionId = :sessionId, completedAtMillis = :at WHERE id = :id",
+    )
+    suspend fun complete(id: String, status: String, reason: String?, sessionId: String?, at: Long)
+
+    @Query("SELECT * FROM checkins ORDER BY createdAtMillis DESC LIMIT 30")
+    fun recent(): Flow<List<CheckinRecord>>
+
+    @Query("DELETE FROM checkins WHERE payloadJson IS NULL AND completedAtMillis < :before")
+    suspend fun pruneDone(before: Long)
+}
+
+@Database(entities = [CheckinRecord::class], version = 1, exportSchema = true)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun checkins(): CheckinDao
+
+    companion object {
+        fun open(context: Context): AppDatabase =
+            Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "attendanz.db").build()
+    }
+}
+
+/** The offline queue and check-in history, in Room. */
+class RoomCheckinQueue(private val dao: CheckinDao, private val now: () -> Long = System::currentTimeMillis) : CheckinQueue {
+    override suspend fun add(item: QueuedCheckin) = dao.upsert(
+        CheckinRecord(
+            id = item.id,
+            label = item.label,
+            shortId = item.payload.shortId,
+            createdAtMillis = item.createdAtMillis,
+            payloadJson = apiJson.encodeToString(CheckinPayload.serializer(), item.payload),
+        ),
+    )
+
+    override suspend fun pending(): List<QueuedCheckin> = dao.waiting().mapNotNull { r ->
+        val json = r.payloadJson ?: return@mapNotNull null
+        QueuedCheckin(r.id, apiJson.decodeFromString(CheckinPayload.serializer(), json), r.label, r.createdAtMillis)
+    }
+
+    override suspend fun complete(id: String, result: CheckinResult) {
+        dao.complete(id, result.status, result.reason, result.sessionId, now())
+        dao.pruneDone(now() - 30L * 24 * 3600 * 1000)
+    }
+
+    override suspend fun recordSent(item: QueuedCheckin, result: CheckinResult) = dao.upsert(
+        CheckinRecord(
+            id = item.id,
+            label = item.label,
+            shortId = item.payload.shortId,
+            createdAtMillis = item.createdAtMillis,
+            payloadJson = null,
+            status = result.status,
+            reason = result.reason,
+            sessionId = result.sessionId,
+            completedAtMillis = now(),
+        ),
+    )
+}

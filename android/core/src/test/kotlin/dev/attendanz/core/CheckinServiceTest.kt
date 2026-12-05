@@ -28,6 +28,7 @@ class CheckinServiceTest {
     private class FakeQueue : CheckinQueue {
         val items = mutableListOf<QueuedCheckin>()
         val done = mutableMapOf<String, CheckinResult>()
+        val sent = mutableListOf<QueuedCheckin>()
 
         override suspend fun add(item: QueuedCheckin) {
             items += item
@@ -38,6 +39,11 @@ class CheckinServiceTest {
         override suspend fun complete(id: String, result: CheckinResult) {
             items.removeAll { it.id == id }
             done[id] = result
+        }
+
+        override suspend fun recordSent(item: QueuedCheckin, result: CheckinResult) {
+            sent += item
+            done[item.id] = result
         }
     }
 
@@ -85,6 +91,8 @@ class CheckinServiceTest {
         assertEquals(listOf("ble"), sent.signals)
         assertEquals(1_764_752_403_250L, sent.clientTimestamp)
         assertTrue(verifies(sent))
+        assertEquals("kept for the student's history", sent, queue.sent.single().payload)
+        assertTrue(queue.items.isEmpty())
     }
 
     @Test
