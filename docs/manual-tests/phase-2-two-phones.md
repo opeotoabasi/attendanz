@@ -261,8 +261,8 @@ Expect:
 If it does not arrive within 5 minutes, open the app and tap **Send now**. Note that the
 automatic send failed.
 
-Variant: unplug phone B's USB cable (Wi-Fi on), then check in. Expect "Could not reach the
-server, so it is saved and sent later." Plug the cable back in, then run `adb reverse`.
+Variant: unplug phone B's USB cable (Wi-Fi on), then check in. Expect, within 8 seconds,
+"The server did not answer in time, so it is saved on this phone and sent later." Plug the cable back in, then run `adb reverse`.
 Expect the check-in to go after **Send now**, or by itself within about 15 minutes
 (WorkManager retries with growing waits).
 
