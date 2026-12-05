@@ -29,6 +29,7 @@ fun ClassCard(vm: ClassViewModel, onManage: () -> Unit) {
         }
         ClassState.NotSetUp -> Section("Your class") {
             Text("Your class rep has not set up your class yet. When they do, your courses and timetable appear here by themselves.")
+            TextButton(onClick = vm::refresh, enabled = !vm.busy) { Text("Refresh") }
             ClaimForm(vm)
         }
         is ClassState.Ready -> Section(s.klass.name) {
@@ -92,6 +93,6 @@ fun WeekSection(vm: ClassViewModel) {
             }
             HorizontalDivider()
         }
-        TextButton(onClick = vm::refreshSchedule) { Text("Refresh") }
+        TextButton(onClick = vm::refresh) { Text("Refresh") }
     }
 }

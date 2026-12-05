@@ -3,6 +3,7 @@ package dev.attendanz.app.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
 import dev.attendanz.app.AppContainer
 import dev.attendanz.app.net.ApiException
@@ -42,11 +43,20 @@ class ClassViewModel(private val c: AppContainer) : ActionViewModel() {
 
     val klass: ClassDto? get() = (state as? ClassState.Ready)?.klass
 
+    private var refreshedAt = 0L
+
     init {
         refresh()
     }
 
+    /** When the app comes back to the front: the rep may have set up the class or changed
+     *  roles or the timetable meanwhile. */
+    fun refreshIfStale() {
+        if (SystemClock.elapsedRealtime() - refreshedAt > STALE_AFTER_MILLIS) refresh()
+    }
+
     fun refresh() {
+        refreshedAt = SystemClock.elapsedRealtime()
         viewModelScope.launch {
             state = try {
                 val r = api { c.api.myClass() }
@@ -109,3 +119,5 @@ class ClassViewModel(private val c: AppContainer) : ActionViewModel() {
         klass?.let { block(it) }
     }
 }
+
+private const val STALE_AFTER_MILLIS = 30_000L

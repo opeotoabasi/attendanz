@@ -70,18 +70,24 @@ class MainActivity : FragmentActivity() {
                             }
                             // Pages: "home", "class", or "course:<id>". No navigation library.
                             var page by rememberSaveable { mutableStateOf("home") }
-                            BackHandler(enabled = page != "home") {
-                                page = if (page.startsWith("course:")) "class" else "home"
+                            // Leaving a page reloads what it may have changed: the class's
+                            // lectures, and the courses the home screen can start sessions for.
+                            val back = {
+                                if (page.startsWith("course:")) {
+                                    klass.refreshSchedule()
+                                    page = "class"
+                                } else {
+                                    runner.refresh()
+                                    page = "home"
+                                }
                             }
+                            BackHandler(enabled = page != "home", onBack = back)
                             when {
-                                page == "class" -> ClassScreen(klass, onOpenCourse = { page = "course:$it" }) { page = "home" }
+                                page == "class" -> ClassScreen(klass, onOpenCourse = { page = "course:$it" }, onBack = back)
                                 page.startsWith("course:") -> {
                                     val id = page.removePrefix("course:")
                                     val course = viewModel(key = "course-$id") { CourseViewModel(container, id) }
-                                    CourseScreen(course) {
-                                        klass.refreshSchedule()
-                                        page = "class"
-                                    }
+                                    CourseScreen(course, onBack = back)
                                 }
                                 else -> HomeScreen(
                                     home,

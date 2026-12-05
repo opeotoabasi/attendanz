@@ -13,6 +13,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.attendanz.app.device.DeviceState
 
 @Composable
@@ -32,6 +34,13 @@ fun HomeScreen(
     onSignOut: () -> Unit,
 ) {
     val me = vm.me
+    LifecycleResumeEffect(Unit) {
+        klass.refreshIfStale()
+        onPauseOrDispose {}
+    }
+    // Made an assistant rep since the app started: load the courses they now run.
+    val runs = klass.klass?.runs == true
+    LaunchedEffect(runs) { if (runs) runner.refresh() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
