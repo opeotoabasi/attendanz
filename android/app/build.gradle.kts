@@ -58,6 +58,13 @@ kotlin {
     }
 }
 
+// Opt-in end-to-end test against a live backend (see EndToEndTest).
+tasks.withType<Test>().configureEach {
+    for (key in listOf("attendanz.e2e.url", "attendanz.e2e.log")) {
+        (project.findProperty(key) as String?)?.let { systemProperty(key, it) }
+    }
+}
+
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }

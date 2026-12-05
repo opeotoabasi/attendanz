@@ -38,3 +38,23 @@ cd backend && uv run uvicorn attendanz.main:app --port 8000
 
 Nothing travels unencrypted beyond the USB cable. Release builds allow HTTPS only. To use
 another address, set `attendanz.apiBaseUrl.debug` in `~/.gradle/gradle.properties`.
+
+## End-to-end test against a running backend (optional)
+
+`app/src/test/.../e2e/EndToEndTest.kt` runs the app's own network, signing and offline-sync
+code against a real local backend. It signs people in by reading the one-time codes from
+the server's log, so the backend must run with development settings (console mailer) and
+its output must go to a file. It takes about 40 seconds and is skipped unless you pass
+both properties:
+
+```bash
+cd backend
+ATTENDANZ_ENV=development uv run uvicorn attendanz.main:app --port 8765 > /tmp/uvicorn.log 2>&1 &
+cd ../android
+./gradlew :app:testDebugUnitTest --tests '*EndToEndTest' \
+    -Pattendanz.e2e.url=http://127.0.0.1:8765/ -Pattendanz.e2e.log=/tmp/uvicorn.log
+```
+
+It does not touch Bluetooth, the Keystore or the fingerprint prompt (a software key stands
+in, so the server flags the phone `device_attestation_missing`). Those need real phones:
+see `docs/manual-tests/`.
