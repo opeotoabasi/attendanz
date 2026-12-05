@@ -3,11 +3,18 @@ package dev.attendanz.app.e2e
 import dev.attendanz.app.checkin.ApiTransport
 import dev.attendanz.app.net.AttendanzApi
 import dev.attendanz.app.net.BindDeviceBody
+import dev.attendanz.app.net.ClaimBody
+import dev.attendanz.app.net.CourseBody
 import dev.attendanz.app.net.EmailBody
+import dev.attendanz.app.net.ExtraLectureBody
 import dev.attendanz.app.net.StartSessionBody
+import dev.attendanz.app.net.StudentEmail
+import dev.attendanz.app.net.StudentsBody
 import dev.attendanz.app.net.Tokens
 import dev.attendanz.app.net.VerifyCodeBody
 import dev.attendanz.app.net.buildApi
+import dev.attendanz.app.ui.LAGOS
+import dev.attendanz.app.ui.todayInLagos
 import dev.attendanz.core.BroadcastSchedule
 import dev.attendanz.core.CheckinAttempt
 import dev.attendanz.core.CheckinQueue
@@ -21,10 +28,6 @@ import dev.attendanz.core.ShortId
 import dev.attendanz.core.SyncSummary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -32,16 +35,19 @@ import java.io.File
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import java.time.LocalTime
 import java.util.Base64
 import java.util.UUID
 import kotlin.random.Random
 
 /**
  * Opt-in: the app's own client code against a live local backend (development settings,
- * console mailer). Skipped unless given a server:
+ * console mailer). Skipped unless given a server, its log (for sign-in codes) and the backend
+ * folder (to issue a rep code with scripts/rep_codes.py, on the same database):
  *
  *   ./gradlew :app:testDebugUnitTest --tests '*EndToEndTest' \
- *       -Pattendanz.e2e.url=http://127.0.0.1:8765/ -Pattendanz.e2e.log=/path/to/uvicorn.log
+ *       -Pattendanz.e2e.url=http://127.0.0.1:8765/ -Pattendanz.e2e.log=/path/to/uvicorn.log \
+ *       -Pattendanz.e2e.backend=/path/to/backend
  *
  * A software key stands in for the Keystore (so the server flags the phone
  * device_attestation_missing: that flag, and only that flag, is expected). The student's
@@ -50,6 +56,7 @@ import kotlin.random.Random
 class EndToEndTest {
     private val url: String? = System.getProperty("attendanz.e2e.url")
     private val log: String? = System.getProperty("attendanz.e2e.log")
+    private val backend: String? = System.getProperty("attendanz.e2e.backend")
     private val tag = Random.nextInt(1000, 9999)
 
     private inner class User(val email: String, wallClock: () -> Long = System::currentTimeMillis) {
@@ -63,18 +70,6 @@ class EndToEndTest {
             val r = api.verifyCode(VerifyCodeBody(email, code, consent = true))
             assertEquals(r.errorBody()?.string(), 200, r.code())
             tokens.set(r.body()!!)
-        }
-
-        fun post(path: String, json: String): String {
-            val req = Request.Builder().url(url + path)
-                .header("Authorization", "Bearer ${tokens.access}")
-                .post(json.toRequestBody("application/json".toMediaType()))
-                .build()
-            OkHttpClient().newCall(req).execute().use { r ->
-                val body = r.body.string()
-                check(r.isSuccessful) { "$path -> ${r.code}: $body" }
-                return body
-            }
         }
     }
 
@@ -123,30 +118,70 @@ class EndToEndTest {
         return signer to UUID.fromString(device.deviceId)
     }
 
+    /** Issues a rep code the way the admin does (backend/scripts/rep_codes.py). */
+    private fun issueRepCode(cls: String): String {
+        val process = ProcessBuilder("uv", "run", "python", "scripts/rep_codes.py", "issue", cls)
+            .directory(File(backend!!))
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start()
+        val out = process.inputStream.bufferedReader().readText()
+        check(process.waitFor() == 0) { "rep_codes.py failed" }
+        return out.lines()[1].split(",")[1]
+    }
+
     @Test
     fun repBroadcastsStudentsCheckInOnlineAndOffline() = runBlocking {
-        assumeTrue("set -Pattendanz.e2e.url and -Pattendanz.e2e.log to run", url != null && log != null)
+        assumeTrue(
+            "set -Pattendanz.e2e.url, -Pattendanz.e2e.log and -Pattendanz.e2e.backend to run",
+            url != null && log != null && backend != null,
+        )
         val threeDays = 3L * 24 * 3600 * 1000
-        // A class rep runs the session (staff sign-in is off for now). Made-up OAU-style
-        // addresses; the department codes keep the three matric numbers apart.
-        val rep = User("e2e.rep.aaa2026$tag@student.oauife.edu.ng")
-        val online = User("a.online.bbb2026$tag@student.oauife.edu.ng") { System.currentTimeMillis() - threeDays }
-        val offline = User("b.offline.ccc2026$tag@student.oauife.edu.ng") { System.currentTimeMillis() + threeDays }
+        // Made-up OAU-style addresses. The rep and the online student are in class AAA/2026;
+        // the offline student is a carry-over from class CCC/2026.
+        val rep = User("e2e.rep.aaa2026${tag}0@student.oauife.edu.ng")
+        val online = User("a.online.aaa2026${tag}1@student.oauife.edu.ng") { System.currentTimeMillis() - threeDays }
+        val offline = User("b.offline.ccc2026${tag}2@student.oauife.edu.ng") { System.currentTimeMillis() + threeDays }
         listOf(rep, online, offline).forEach { it.signIn() }
 
-        val courseId = Regex("\"id\":\"([^\"]+)\"").find(rep.post("courses", """{"code":"e2e$tag","title":"End to end"}"""))!!
-            .groupValues[1]
-        rep.post(
-            "courses/$courseId/enrolments",
-            """{"students":[{"email":"${online.email}"},{"email":"${offline.email}"}]}""",
-        )
+        // The admin gives the rep a code; the rep claims the class and sets up a course.
+        val klass = rep.api.claimClass(ClaimBody(issueRepCode("AAA/2026")))
+        assertEquals("AAA", klass.dept)
+        assertEquals(klass.id, online.api.myClass().body()!!.id) // joined automatically
+        val course = rep.api.createCourse(klass.id, CourseBody("E2E$tag", "End to end"))
+        val added = rep.api.addCourseStudents(course.id, StudentsBody(listOf(StudentEmail(offline.email))))
+        assertEquals(1, added.added)
+        assertEquals(true, online.api.courses().single { it.id == course.id }.takes)
+        assertEquals(true, offline.api.courses().single { it.id == course.id }.takes)
+        val students = rep.api.courseStudents(course.id).map { it.email }.filter { "2026$tag" in it }
+        assertEquals(setOf(rep.email, online.email, offline.email), students.toSet())
+
+        // A lecture going on now (unless it is too close to midnight in Lagos): the rep starts
+        // the session from it. Otherwise an unscheduled session.
+        val nowLagos = LocalTime.now(LAGOS)
+        val lecture = if (nowLagos.isAfter(LocalTime.of(0, 5)) && nowLagos.isBefore(LocalTime.of(23, 30))) {
+            val start = nowLagos.minusMinutes(1).withSecond(0).withNano(0)
+            rep.api.addExtraLecture(course.id, ExtraLectureBody(todayInLagos().toString(), start.toString(), "23:59"))
+        } else {
+            null
+        }
+        if (lecture != null) {
+            val seen = offline.api.lectures().single { it.id == lecture.id }
+            assertEquals(true, seen.takes)
+            assertEquals(false, seen.runs)
+        }
 
         // Class rep's phone: start, then broadcast by server time, as BroadcastService does.
         val sent = rep.clock.wallMillis()
-        val b = rep.api.startSession(StartSessionBody(courseId))
+        val b = rep.api.startSession(StartSessionBody(course.id, lectureId = lecture?.id))
+        assertEquals(lecture?.id, b.lectureId)
         rep.clock.observe(b.serverTimeMs, sent, rep.clock.wallMillis())
         val schedule = BroadcastSchedule(UUID.fromString(b.sessionId), ShortId.parse(b.shortId), Base64.getDecoder().decode(b.secret), rep.clock)
         val payload = schedule.current().payload
+        if (lecture != null) {
+            val live = online.api.lectures().single { it.id == lecture.id }
+            assertEquals(b.sessionId, live.sessionId)
+            assertEquals(true, live.live)
+        }
 
         // Student online. Its wrong clock was corrected by the Date headers of its calls.
         val (signer1, device1) = bindStudent(online)
@@ -156,7 +191,7 @@ class EndToEndTest {
         assertEquals(b.sessionId, attempt.result.sessionId)
         assertEquals("pending_review", attempt.result.status) // only because of the software key
 
-        // Student offline: signed as queued, synced later.
+        // Carry-over student offline: signed as queued, synced later.
         val (signer2, device2) = bindStudent(offline)
         val heard2 = HeardAdvert.from(payload, -70, offline.clock)!!
         val queue = MemoryQueue()

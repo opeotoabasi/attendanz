@@ -3,10 +3,12 @@ package dev.attendanz.app.net
 import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /** The backend's REST API (docs/api.md). */
 interface AttendanzApi {
@@ -35,8 +37,69 @@ interface AttendanzApi {
     @GET("devices/current")
     suspend fun currentDevice(): Response<DeviceDto>
 
+    // --- classes (ADR 0013) ---
+    @POST("classes/claim")
+    suspend fun claimClass(@Body body: ClaimBody): ClassDto
+
+    /** 404 until the class rep has set the class up. */
+    @GET("classes/mine")
+    suspend fun myClass(): Response<ClassDto>
+
+    @PATCH("classes/{id}")
+    suspend fun updateClass(@Path("id") classId: String, @Body body: ClassUpdateBody): ClassDto
+
+    @GET("classes/{id}/members")
+    suspend fun classMembers(@Path("id") classId: String): List<MemberDto>
+
+    @POST("classes/{id}/assistants")
+    suspend fun addAssistant(@Path("id") classId: String, @Body body: EmailBody): MemberDto
+
+    @DELETE("classes/{id}/assistants/{user}")
+    suspend fun removeAssistant(@Path("id") classId: String, @Path("user") userId: String): Response<Unit>
+
+    // --- courses ---
     @GET("courses")
     suspend fun courses(): List<CourseDto>
+
+    @POST("classes/{id}/courses")
+    suspend fun createCourse(@Path("id") classId: String, @Body body: CourseBody): CourseDto
+
+    @PATCH("courses/{id}")
+    suspend fun updateCourse(@Path("id") courseId: String, @Body body: CourseBody): CourseDto
+
+    @GET("courses/{id}/students")
+    suspend fun courseStudents(@Path("id") courseId: String): List<CourseStudentDto>
+
+    @POST("courses/{id}/students")
+    suspend fun addCourseStudents(@Path("id") courseId: String, @Body body: StudentsBody): StudentsResultDto
+
+    @DELETE("courses/{id}/students/{user}")
+    suspend fun removeCourseStudent(@Path("id") courseId: String, @Path("user") userId: String): Response<Unit>
+
+    // --- timetable (ADR 0014) ---
+    @GET("courses/{id}/slots")
+    suspend fun slots(@Path("id") courseId: String): List<SlotDto>
+
+    @POST("courses/{id}/slots")
+    suspend fun addSlot(@Path("id") courseId: String, @Body body: SlotBody): SlotDto
+
+    @PATCH("slots/{id}")
+    suspend fun updateSlot(@Path("id") slotId: String, @Body body: SlotBody): SlotDto
+
+    @DELETE("slots/{id}")
+    suspend fun deleteSlot(@Path("id") slotId: String): Response<Unit>
+
+    @POST("courses/{id}/lectures")
+    suspend fun addExtraLecture(@Path("id") courseId: String, @Body body: ExtraLectureBody): LectureDto
+
+    @POST("lectures/{id}/cancel")
+    suspend fun cancelLecture(@Path("id") lectureId: String): LectureDto
+
+    @POST("lectures/{id}/restore")
+    suspend fun restoreLecture(@Path("id") lectureId: String): LectureDto
+
+    @GET("lectures")
+    suspend fun lectures(@Query("start") start: String? = null, @Query("days") days: Int = 7): List<LectureDto>
 
     @POST("sessions")
     suspend fun startSession(@Body body: StartSessionBody): BroadcastDto

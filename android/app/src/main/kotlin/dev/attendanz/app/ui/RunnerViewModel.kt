@@ -20,7 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Lecturer / class rep: start, broadcast and end sessions (ADR 0003). */
+/** Class rep / assistant: start, broadcast and end sessions (ADR 0013, 0014). */
 class RunnerViewModel(private val c: AppContainer) : ViewModel() {
     var courses by mutableStateOf<List<CourseDto>?>(null)
         private set
@@ -55,7 +55,7 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
     fun refresh() {
         viewModelScope.launch {
             try {
-                courses = api { c.api.courses() }.filter { it.canRunSessions }
+                courses = api { c.api.courses() }.filter { it.runs }
                 running = api { c.api.runningSessions() }
                 message = null
             } catch (e: ApiException) {
@@ -72,17 +72,19 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
     /** Server time for a phone wall-clock reading (the countdown uses the server clock). */
     fun serverNowFrom(wallMillis: Long): Long = wallMillis + c.clock.offsetMillis
 
-    fun runningFor(course: CourseDto): SessionDto? = running.firstOrNull { it.courseId == course.id }
+    fun runningFor(courseId: String): SessionDto? = running.firstOrNull { it.courseId == courseId }
 
     /** Checks the phone can broadcast; returns the problem in words, or null. */
     fun broadcastProblem(context: Context): String? = AndroidAdvertiser(context).problem()?.message
 
-    fun start(context: Context, course: CourseDto) = act {
-        val label = course.code.uppercase()
-        val session = api { c.api.startSession(StartSessionBody(courseId = course.id)) }
+    /** Start a session for a planned lecture, or unscheduled if [lectureId] is null. */
+    fun start(context: Context, courseId: String, courseCode: String, lectureId: String?, onStarted: () -> Unit = {}) = act {
+        val label = courseCode.uppercase()
+        val session = api { c.api.startSession(StartSessionBody(courseId = courseId, lectureId = lectureId)) }
         c.store.setBroadcast(session.sessionId, label)
         BroadcastService.start(context.applicationContext, session.sessionId, label)
         running = api { c.api.runningSessions() }
+        onStarted()
     }
 
     fun resume(context: Context, session: SessionDto) = act {
@@ -92,10 +94,13 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     /** End the session for everyone (server), then stop broadcasting here. */
-    fun end(context: Context, sessionId: String) = act {
+    fun end(context: Context, sessionId: String, onEnded: () -> Unit = {}) = act {
         api { c.api.endSession(sessionId) }
-        BroadcastService.stop(context.applicationContext)
+        if ((c.broadcast.value as? BroadcastStatus.Live)?.sessionId == sessionId) {
+            BroadcastService.stop(context.applicationContext)
+        }
         running = api { c.api.runningSessions() }
+        onEnded()
     }
 
     /** Stop broadcasting on this phone only; the session stays live (resume elsewhere). */

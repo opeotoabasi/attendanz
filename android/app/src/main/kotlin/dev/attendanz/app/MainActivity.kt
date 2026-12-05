@@ -1,11 +1,16 @@
 package dev.attendanz.app
 
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
@@ -14,6 +19,10 @@ import dev.attendanz.app.ble.AndroidScanner
 import dev.attendanz.app.checkin.SyncWorker
 import dev.attendanz.app.ui.AttendanzTheme
 import dev.attendanz.app.ui.CheckinViewModel
+import dev.attendanz.app.ui.ClassScreen
+import dev.attendanz.app.ui.ClassViewModel
+import dev.attendanz.app.ui.CourseScreen
+import dev.attendanz.app.ui.CourseViewModel
 import dev.attendanz.app.ui.HomeScreen
 import dev.attendanz.app.ui.HomeViewModel
 import dev.attendanz.app.ui.MainViewModel
@@ -50,6 +59,7 @@ class MainActivity : FragmentActivity() {
                         is Screen.Home -> {
                             val home = viewModel(key = s.me.id) { HomeViewModel(container, s.me) }
                             val runner = viewModel(key = "runner-" + s.me.id) { RunnerViewModel(container) }
+                            val klass = viewModel(key = "class-" + s.me.id) { ClassViewModel(container) }
                             val checkin = viewModel(key = "checkin-" + s.me.id) {
                                 CheckinViewModel(
                                     container,
@@ -58,7 +68,30 @@ class MainActivity : FragmentActivity() {
                                     onQueued = { SyncWorker.request(container.app) },
                                 )
                             }
-                            HomeScreen(home, runner, checkin, onSignOut = vm::signOut)
+                            // Pages: "home", "class", or "course:<id>". No navigation library.
+                            var page by rememberSaveable { mutableStateOf("home") }
+                            BackHandler(enabled = page != "home") {
+                                page = if (page.startsWith("course:")) "class" else "home"
+                            }
+                            when {
+                                page == "class" -> ClassScreen(klass, onOpenCourse = { page = "course:$it" }) { page = "home" }
+                                page.startsWith("course:") -> {
+                                    val id = page.removePrefix("course:")
+                                    val course = viewModel(key = "course-$id") { CourseViewModel(container, id) }
+                                    CourseScreen(course) {
+                                        klass.refreshSchedule()
+                                        page = "class"
+                                    }
+                                }
+                                else -> HomeScreen(
+                                    home,
+                                    runner,
+                                    checkin,
+                                    klass,
+                                    onManageClass = { page = "class" },
+                                    onSignOut = vm::signOut,
+                                )
+                            }
                         }
                     }
                 }

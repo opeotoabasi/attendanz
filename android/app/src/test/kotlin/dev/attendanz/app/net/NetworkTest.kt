@@ -132,7 +132,7 @@ class NetworkTest {
     @Test
     fun secretsHiddenFromToString() {
         assertFalse(tokens().toString().contains("refresh-1"))
-        val b = BroadcastDto("s", "1a2b3c4d", "c2VjcmV0", 15, 0, "", "", "lecture", false, true)
+        val b = BroadcastDto("s", "1a2b3c4d", "c2VjcmV0", 15, 0, "", "", "lecture", false)
         assertFalse(b.toString().contains("c2VjcmV0"))
     }
 }

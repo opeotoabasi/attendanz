@@ -20,15 +20,18 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.attendanz.app.ble.BlePermissions
 import dev.attendanz.app.broadcast.BroadcastStatus
+import dev.attendanz.app.net.LectureDto
 import kotlinx.coroutines.delay
 
 /** Sessions for courses this user runs: start, broadcast, watch attendance, end. */
 @Composable
-fun RunnerSection(vm: RunnerViewModel) {
+fun RunnerSection(vm: RunnerViewModel, lectures: List<LectureDto>?, onScheduleChanged: () -> Unit) {
     val context = LocalContext.current
     val status by vm.broadcast.collectAsState()
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -66,50 +69,148 @@ fun RunnerSection(vm: RunnerViewModel) {
         BroadcastStatus.Idle -> Unit
     }
 
-    Section("Courses you run") {
-        val courses = vm.courses
-        when {
-            courses == null -> CircularProgressIndicator()
-            courses.isEmpty() -> Text("None yet. Courses you lecture or are class rep for appear here.")
-            else -> courses.forEachIndexed { i, course ->
-                if (i > 0) HorizontalDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${course.code.uppercase()} · ${course.title}", style = MaterialTheme.typography.titleSmall)
-                    if (course.myRole == "class_rep" && course.confirmed == false) {
-                        Text(
-                            "You are not yet confirmed by the lecturer: your sessions are marked unconfirmed.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    val live = vm.runningFor(course)
-                    val broadcastingThis = (status as? BroadcastStatus.Live)?.sessionId == live?.sessionId
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        when {
-                            live == null -> Button(
-                                onClick = { withBluetooth { vm.start(context, course) } },
-                                enabled = !vm.busy && status !is BroadcastStatus.Live,
-                            ) { Text("Start session") }
-                            broadcastingThis -> Text("Live, broadcasting from this phone")
-                            else -> {
-                                Button(
-                                    onClick = { withBluetooth { vm.resume(context, live) } },
-                                    enabled = !vm.busy && status !is BroadcastStatus.Live,
-                                ) { Text("Broadcast here") }
-                                OutlinedButton(onClick = { vm.end(context, live.sessionId) }, enabled = !vm.busy) {
-                                    Text("End session")
-                                }
-                            }
+    if (lectures != null) {
+        TodayForRunner(vm, lectures, status, ::withBluetooth, onScheduleChanged)
+    }
+    UnscheduledSection(vm, lectures.orEmpty(), status, ::withBluetooth, onScheduleChanged)
+    ErrorText(problem)
+}
+
+/** Today's lectures of the courses this person runs, each with what can be done now. */
+@Composable
+private fun TodayForRunner(
+    vm: RunnerViewModel,
+    lectures: List<LectureDto>,
+    status: BroadcastStatus,
+    withBluetooth: (() -> Unit) -> Unit,
+    onScheduleChanged: () -> Unit,
+) {
+    val context = LocalContext.current
+    val today = todayInLagos().toString()
+    val mine = lectures.filter { it.runs && it.date == today }
+    Section("Today's lectures to run") {
+        if (mine.isEmpty()) {
+            Text("None today. Set the timetable under Manage class, or start without the timetable below.")
+        }
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(30_000)
+                now = System.currentTimeMillis()
+            }
+        }
+        val serverNow = vm.serverNowFrom(now)
+        mine.forEachIndexed { i, lec ->
+            if (i > 0) HorizontalDivider()
+            LectureLine(lec)
+            val live = lec.sessionId?.let { id -> vm.running.firstOrNull { it.sessionId == id } }
+            val broadcastingHere = live != null && (status as? BroadcastStatus.Live)?.sessionId == live.sessionId
+            val opens = epochMillis(lec.startsAt) - EARLY_START_MILLIS
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    lec.cancelled -> Text("Cancelled", style = MaterialTheme.typography.bodySmall)
+                    broadcastingHere -> Text("Live, broadcasting from this phone")
+                    live != null -> {
+                        Button(
+                            onClick = { withBluetooth { vm.resume(context, live) } },
+                            enabled = !vm.busy && status !is BroadcastStatus.Live,
+                        ) { Text("Broadcast here") }
+                        OutlinedButton(onClick = { vm.end(context, live.sessionId, onScheduleChanged) }, enabled = !vm.busy) {
+                            Text("End")
                         }
                     }
+                    lec.sessionId != null -> Text("Attendance taken", style = MaterialTheme.typography.bodySmall)
+                    serverNow > epochMillis(lec.endsAt) -> Text("Over, no attendance taken", style = MaterialTheme.typography.bodySmall)
+                    serverNow < opens -> Text(
+                        "You can start from ${clockTime(java.time.Instant.ofEpochMilli(opens).toString())}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    else -> Button(
+                        onClick = { withBluetooth { vm.start(context, lec.courseId, lec.courseCode, lec.id, onScheduleChanged) } },
+                        enabled = !vm.busy && status !is BroadcastStatus.Live,
+                    ) { Text("Start") }
                 }
             }
         }
         if (vm.busy) CircularProgressIndicator()
-        ErrorText(problem)
         ErrorText(vm.message)
-        TextButton(onClick = vm::refresh) { Text("Refresh") }
     }
 }
+
+/** Sessions with no planned lecture: start one for any course, and manage live ones. */
+@Composable
+private fun UnscheduledSection(
+    vm: RunnerViewModel,
+    lectures: List<LectureDto>,
+    status: BroadcastStatus,
+    withBluetooth: (() -> Unit) -> Unit,
+    onScheduleChanged: () -> Unit,
+) {
+    val context = LocalContext.current
+    val courses = vm.courses ?: return
+    if (courses.isEmpty()) return
+    val planned = lectures.mapNotNull { it.sessionId }.toSet()
+    val liveUnplanned = vm.running.filter { it.sessionId !in planned }
+    var open by remember { mutableStateOf(false) }
+    Section("Without the timetable") {
+        liveUnplanned.forEach { live ->
+            Text("${live.courseCode} · live (unscheduled)", style = MaterialTheme.typography.titleSmall)
+            val here = (status as? BroadcastStatus.Live)?.sessionId == live.sessionId
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (here) {
+                    Text("Broadcasting from this phone")
+                } else {
+                    Button(
+                        onClick = { withBluetooth { vm.resume(context, live) } },
+                        enabled = !vm.busy && status !is BroadcastStatus.Live,
+                    ) { Text("Broadcast here") }
+                    OutlinedButton(onClick = { vm.end(context, live.sessionId, onScheduleChanged) }, enabled = !vm.busy) {
+                        Text("End")
+                    }
+                }
+            }
+        }
+        if (!open) {
+            OutlinedButton(onClick = { open = true }) { Text("Start a session now, without the timetable") }
+        } else {
+            Text("For a class that is not on the timetable, e.g. a make-up class.", style = MaterialTheme.typography.bodySmall)
+            courses.forEach { course ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${course.code} · ${course.title}", Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            withBluetooth {
+                                vm.start(context, course.id, course.code, null) {
+                                    open = false
+                                    onScheduleChanged()
+                                }
+                            }
+                        },
+                        enabled = !vm.busy && status !is BroadcastStatus.Live && vm.runningFor(course.id) == null,
+                    ) { Text("Start") }
+                }
+            }
+            TextButton(onClick = { open = false }) { Text("Close") }
+        }
+    }
+}
+
+/** "10:00–12:00 · CSC401 · LT1" and the course title. */
+@Composable
+fun LectureLine(lec: LectureDto) {
+    Column {
+        Text(
+            listOfNotNull("${clockTime(lec.startsAt)}–${clockTime(lec.endsAt)}", lec.courseCode, lec.venue).joinToString(" · "),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            lec.courseTitle + (if (lec.extra) " · extra lecture" else "") + (if (lec.cancelled) " · cancelled" else ""),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+private const val EARLY_START_MILLIS = 15 * 60 * 1000L
 
 @Composable
 private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel) {
@@ -124,7 +225,6 @@ private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel) {
     Section("Taking attendance: ${s.label}") {
         if (s.problem == null) Text("Broadcasting. Keep this phone in the room, with Bluetooth on.")
         ErrorText(s.problem)
-        if (!s.confirmed) Text("Unconfirmed session: the lecturer has not confirmed you as class rep yet.")
         val secondsLeft = ((s.nextChangeAtMillis - vm.serverNowFrom(now)) / 1000).coerceAtLeast(0)
         Text("Session code ${s.shortId} · next code in $secondsLeft s")
         Text("Checked in so far: ${vm.checkedIn?.toString() ?: "…"}")

@@ -60,7 +60,7 @@ kotlin {
 
 // Opt-in end-to-end test against a live backend (see EndToEndTest).
 tasks.withType<Test>().configureEach {
-    for (key in listOf("attendanz.e2e.url", "attendanz.e2e.log")) {
+    for (key in listOf("attendanz.e2e.url", "attendanz.e2e.log", "attendanz.e2e.backend")) {
         (project.findProperty(key) as String?)?.let { systemProperty(key, it) }
     }
 }

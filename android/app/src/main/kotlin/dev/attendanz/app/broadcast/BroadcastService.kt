@@ -42,7 +42,6 @@ sealed interface BroadcastStatus {
         val shortId: String,
         val window: Long,
         val nextChangeAtMillis: Long,
-        val confirmed: Boolean,
         /** Set while the radio cannot broadcast (e.g. Bluetooth switched off); resumes by itself. */
         val problem: String? = null,
     ) : BroadcastStatus
@@ -117,7 +116,6 @@ class BroadcastService : LifecycleService() {
                 shortId = details.shortId,
                 window = frame.window,
                 nextChangeAtMillis = frame.validUntilMillis,
-                confirmed = details.confirmed,
                 problem = problem?.let { "Not broadcasting: ${it.message}" },
             )
             lastWindow = frame.window

@@ -51,21 +51,120 @@ data class DeviceDto(
     @SerialName("security_level") val securityLevel: String? = null,
 )
 
+// --- classes, courses, timetable (ADR 0013, 0014) -------------------------------------------
+
+@Serializable
+data class ClaimBody(val code: String)
+
+@Serializable
+data class ClassDto(
+    val id: String,
+    val dept: String,
+    @SerialName("entry_year") val entryYear: Int,
+    val name: String,
+    @SerialName("semester_start") val semesterStart: String? = null,
+    @SerialName("semester_end") val semesterEnd: String? = null,
+    @SerialName("my_role") val myRole: String,
+    @SerialName("rep_name") val repName: String? = null,
+) {
+    val runs: Boolean get() = myRole == "rep" || myRole == "assistant"
+    val isRep: Boolean get() = myRole == "rep"
+}
+
+@Serializable
+data class ClassUpdateBody(
+    val name: String? = null,
+    @SerialName("semester_start") val semesterStart: String? = null,
+    @SerialName("semester_end") val semesterEnd: String? = null,
+)
+
+@Serializable
+data class MemberDto(
+    @SerialName("user_id") val userId: String,
+    val email: String,
+    @SerialName("matric_no") val matricNo: String? = null,
+    val name: String? = null,
+    val role: String,
+    @SerialName("signed_up") val signedUp: Boolean,
+)
+
 @Serializable
 data class CourseDto(
     val id: String,
     val code: String,
     val title: String,
-    @SerialName("my_role") val myRole: String? = null,
-    val confirmed: Boolean? = null,
-) {
-    /** Lecturers and class reps run sessions (ADR 0003). */
-    val canRunSessions: Boolean get() = myRole == "lecturer" || myRole == "class_rep"
-}
+    @SerialName("class_id") val classId: String,
+    @SerialName("class_name") val className: String,
+    val runs: Boolean,
+    val takes: Boolean,
+)
+
+@Serializable
+data class CourseBody(val code: String? = null, val title: String? = null)
+
+@Serializable
+data class CourseStudentDto(
+    @SerialName("user_id") val userId: String,
+    val email: String,
+    @SerialName("matric_no") val matricNo: String? = null,
+    val name: String? = null,
+    val source: String,
+    @SerialName("signed_up") val signedUp: Boolean,
+)
+
+@Serializable
+data class StudentEmail(val email: String)
+
+@Serializable
+data class StudentsBody(val students: List<StudentEmail>)
+
+@Serializable
+data class StudentsResultDto(
+    val added: Int,
+    @SerialName("already_taking") val alreadyTaking: Int,
+    @SerialName("invalid_emails") val invalidEmails: List<String>,
+)
+
+/** Times are "HH:MM" in Nigerian time; weekday is 1 (Monday) to 7 (Sunday). */
+@Serializable
+data class SlotBody(val weekday: Int, val start: String, val end: String, val venue: String? = null)
+
+@Serializable
+data class SlotDto(
+    val id: String,
+    @SerialName("course_id") val courseId: String,
+    val weekday: Int,
+    val start: String,
+    val end: String,
+    val venue: String? = null,
+)
+
+@Serializable
+data class ExtraLectureBody(val date: String, val start: String, val end: String, val venue: String? = null)
+
+@Serializable
+data class LectureDto(
+    val id: String,
+    @SerialName("course_id") val courseId: String,
+    @SerialName("course_code") val courseCode: String,
+    @SerialName("course_title") val courseTitle: String,
+    val date: String,
+    @SerialName("starts_at") val startsAt: String,
+    @SerialName("ends_at") val endsAt: String,
+    val venue: String? = null,
+    val extra: Boolean,
+    val cancelled: Boolean,
+    @SerialName("session_id") val sessionId: String? = null,
+    val live: Boolean,
+    val runs: Boolean,
+    val takes: Boolean,
+)
 
 @Serializable
 data class StartSessionBody(
     @SerialName("course_id") val courseId: String,
+    /** The planned lecture; null starts an unscheduled session. */
+    @SerialName("lecture_id") val lectureId: String? = null,
     val tier: String = "lecture",
     @SerialName("relay_enabled") val relayEnabled: Boolean = false,
 )
@@ -82,7 +181,7 @@ data class BroadcastDto(
     @SerialName("expires_at") val expiresAt: String,
     val tier: String,
     @SerialName("relay_enabled") val relayEnabled: Boolean,
-    val confirmed: Boolean,
+    @SerialName("lecture_id") val lectureId: String? = null,
 ) {
     override fun toString(): String = "BroadcastDto(session=$sessionId, short=$shortId, secret=<hidden>)"
 }
@@ -98,7 +197,7 @@ data class SessionDto(
     @SerialName("started_at") val startedAt: String,
     @SerialName("expires_at") val expiresAt: String,
     @SerialName("ended_at") val endedAt: String? = null,
-    val confirmed: Boolean,
+    @SerialName("lecture_id") val lectureId: String? = null,
 )
 
 @Serializable

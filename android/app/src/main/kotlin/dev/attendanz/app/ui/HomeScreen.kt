@@ -23,18 +23,32 @@ import androidx.compose.ui.unit.dp
 import dev.attendanz.app.device.DeviceState
 
 @Composable
-fun HomeScreen(vm: HomeViewModel, runner: RunnerViewModel, checkin: CheckinViewModel, onSignOut: () -> Unit) {
+fun HomeScreen(
+    vm: HomeViewModel,
+    runner: RunnerViewModel,
+    checkin: CheckinViewModel,
+    klass: ClassViewModel,
+    onManageClass: () -> Unit,
+    onSignOut: () -> Unit,
+) {
     val me = vm.me
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Attendanz", style = MaterialTheme.typography.headlineMedium)
+        if (klass.klass?.runs == true) {
+            RunnerSection(runner, klass.week) {
+                klass.refreshSchedule()
+                runner.refresh()
+            }
+        }
         if (me.isStudent) {
+            ClassCard(klass, onManageClass)
             CheckinSection(checkin, ready = vm.device is DeviceState.Bound)
+            WeekSection(klass)
             DeviceSection(vm)
         }
-        RunnerSection(runner)
         Section("Signed in") {
             NameRow(vm)
             Text(me.email)
