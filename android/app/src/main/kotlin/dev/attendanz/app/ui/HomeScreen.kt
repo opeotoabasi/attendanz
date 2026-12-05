@@ -12,19 +12,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.attendanz.app.net.MeDto
 
 @Composable
-fun HomeScreen(me: MeDto, onSignOut: () -> Unit) {
+fun HomeScreen(vm: HomeViewModel, onSignOut: () -> Unit) {
+    val me = vm.me
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Attendanz", style = MaterialTheme.typography.headlineMedium)
+        if (me.isStudent) DeviceSection(vm)
         Section("Signed in") {
             Text(me.email)
             me.matricNo?.let { Text("Matric number: $it") }
-            Text("Role: ${me.role}")
             TextButton(onClick = onSignOut) { Text("Sign out") }
         }
     }

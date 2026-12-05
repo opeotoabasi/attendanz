@@ -12,15 +12,28 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.attendanz.app.ui.AttendanzTheme
 import dev.attendanz.app.ui.HomeScreen
+import dev.attendanz.app.ui.HomeViewModel
 import dev.attendanz.app.ui.MainViewModel
 import dev.attendanz.app.ui.Screen
 import dev.attendanz.app.ui.SignInScreen
 
 // FragmentActivity, because BiometricPrompt needs one.
 class MainActivity : FragmentActivity() {
+    private val container get() = (application as AttendanzApp).container
+
+    override fun onStart() {
+        super.onStart()
+        container.foreground.current = this
+    }
+
+    override fun onStop() {
+        if (container.foreground.current === this) container.foreground.current = null
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val container = (application as AttendanzApp).container
+        val container = container
         setContent {
             AttendanzTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -30,7 +43,10 @@ class MainActivity : FragmentActivity() {
                             CircularProgressIndicator()
                         }
                         Screen.SignIn -> SignInScreen(vm.signIn)
-                        is Screen.Home -> HomeScreen(s.me, onSignOut = vm::signOut)
+                        is Screen.Home -> {
+                            val home = viewModel(key = s.me.id) { HomeViewModel(container, s.me) }
+                            HomeScreen(home, onSignOut = vm::signOut)
+                        }
                     }
                 }
             }

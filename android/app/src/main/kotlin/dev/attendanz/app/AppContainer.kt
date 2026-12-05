@@ -3,6 +3,11 @@ package dev.attendanz.app
 import android.app.Application
 import dev.attendanz.app.auth.AuthRepository
 import dev.attendanz.app.data.Store
+import dev.attendanz.app.device.DeviceRepository
+import dev.attendanz.app.security.BiometricSigner
+import dev.attendanz.app.security.DeviceKeyManager
+import dev.attendanz.app.security.ForegroundActivity
+import dev.attendanz.app.security.KeyMode
 import dev.attendanz.app.net.Tokens
 import dev.attendanz.app.net.buildApi
 import dev.attendanz.core.ServerClock
@@ -42,6 +47,15 @@ class AppContainer(val app: Application) {
     }
 
     val auth = AuthRepository(api, tokens, store)
+
+    /** The signed-in user's id, set when the home screen opens. */
+    @Volatile
+    var userId: String? = null
+
+    val keys = DeviceKeyManager(app)
+    val foreground = ForegroundActivity()
+    val devices = DeviceRepository(api, keys, store)
+    val signer = BiometricSigner(keys, foreground) { userId?.let { devices.keyMode(it) } ?: KeyMode.BIOMETRIC }
 
     /** Restore persisted state. Call once before showing anything. */
     suspend fun load() {
