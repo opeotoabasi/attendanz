@@ -22,8 +22,24 @@ def test_student_signs_in_and_matric_comes_from_email(api: Api) -> None:
     headers = api.sign_in(STUDENT)
     me = api.client.get("/auth/me", headers=headers).json()
     assert me["role"] == "student"
-    assert me["matric_no"] == "20210512345"
+    assert me["matric_no"] == "CSC/2021/045"
     assert me["email"] == STUDENT
+
+
+def test_name_suggested_from_email_and_changeable(api: Api) -> None:
+    headers = api.sign_in(STUDENT)  # a.bello.csc2021045@...
+    assert api.client.get("/auth/me", headers=headers).json()["name"] == "Bello"
+
+    r = api.client.patch("/auth/me", json={"name": "  Adaeze   Bello "}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["name"] == "Adaeze Bello"
+    # Signing in again keeps the chosen name.
+    again = api.sign_in(STUDENT)
+    assert api.client.get("/auth/me", headers=again).json()["name"] == "Adaeze Bello"
+
+    for bad in ("", "   ", "x" * 101):
+        assert api.client.patch("/auth/me", json={"name": bad}, headers=headers).status_code == 422
+    assert api.client.patch("/auth/me", json={"name": "X"}).status_code == 401
 
 
 def test_staff_signs_in_as_staff(api: Api) -> None:

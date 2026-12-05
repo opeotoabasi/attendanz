@@ -20,11 +20,24 @@ from tests.conftest import make_settings
 # --- identity ------------------------------------------------------------------------------
 
 
-def test_student_email_gives_matric() -> None:
-    ident = classify_email("  Ada.20210512345@Students.Example.edu.ng ", make_settings())
+@pytest.mark.parametrize(
+    ("email", "matric", "name"),
+    [
+        ("o.okon.eeg2025045@student.oauife.edu.ng", "EEG/2025/045", "Okon"),
+        ("  O.Okon.EEG2025045@Student.OAUIFE.edu.ng ", "EEG/2025/045", "Okon"),
+        ("okon.eeg2025045@student.oauife.edu.ng", "EEG/2025/045", "Okon"),
+        ("okoneeg2025045@student.oauife.edu.ng", "EEG/2025/045", "Okon"),  # no separator
+        ("a.b-c.d.csc2019123@student.oauife.edu.ng", "CSC/2019/123", None),  # no 2+ letter word
+        ("eeg2025045@student.oauife.edu.ng", "EEG/2025/045", None),  # no name part
+        ("o.okon.eeg20251234@student.oauife.edu.ng", "EEG/2025/1234", "Okon"),
+    ],
+)
+def test_student_email_gives_matric_and_name(email: str, matric: str, name: str | None) -> None:
+    ident = classify_email(email, make_settings())
     assert ident.kind == "student"
-    assert ident.email == "ada.20210512345@students.example.edu.ng"
-    assert ident.matric_no == "20210512345"
+    assert ident.email == email.strip().lower()
+    assert ident.matric_no == matric
+    assert ident.name_hint == name
 
 
 def test_staff_email() -> None:
@@ -33,12 +46,20 @@ def test_staff_email() -> None:
     assert ident.matric_no is None
 
 
+def test_no_staff_accounts_by_default() -> None:
+    with pytest.raises(UnrecognisedEmail):
+        classify_email("b.okafor@oauife.edu.ng", Settings(_env_file=None))
+
+
 @pytest.mark.parametrize(
     "email",
     [
         "someone@gmail.com",
-        "ada@students.example.edu.ng",  # no matric number
-        "ada.2021051@students.example.edu.ng",  # too short
+        "o.okon@student.oauife.edu.ng",  # no matric number
+        "o.okon.ee2025045@student.oauife.edu.ng",  # department code must be 3 letters
+        "o.okon.eeg202504@student.oauife.edu.ng",  # serial too short
+        "o.okon.eeg2025045@students.oauife.edu.ng",  # wrong domain
+        "o.okon.eeg2025045@student.oauife.edu.ng.evil.com",
         "not-an-email",
         "a@b@staff.example.edu.ng",
     ],
@@ -46,6 +67,19 @@ def test_staff_email() -> None:
 def test_unrecognised_emails(email: str) -> None:
     with pytest.raises(UnrecognisedEmail):
         classify_email(email, make_settings())
+
+
+def test_pattern_with_single_matric_group_still_works() -> None:
+    s = make_settings().model_copy(
+        update={"student_email_pattern": r"^[a-z.]*?(?P<matric>\d{8})@uni\.edu$"}
+    )
+    assert classify_email("ada.20210512@uni.edu", s).matric_no == "20210512"
+
+
+def test_pattern_without_matric_groups_is_refused() -> None:
+    s = make_settings().model_copy(update={"student_email_pattern": r"^(?P<x>\d+)@uni\.edu$"})
+    with pytest.raises(ValueError, match="matric"):
+        classify_email("1@uni.edu", s)
 
 
 def test_staff_domains_from_env_string(monkeypatch: pytest.MonkeyPatch) -> None:

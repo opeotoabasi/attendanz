@@ -90,8 +90,12 @@ def refresh(body: RefreshIn, db: DB, settings: AppSettings, clock: AppClock) -> 
     return _tokens(pair)
 
 
-@router.get("/me")
-def me(user: CurrentUser) -> MeOut:
+class UpdateMeIn(BaseModel):
+    # The suggested name comes from the email (identity.name_hint); the person can change it.
+    name: str = Field(min_length=1, max_length=100)
+
+
+def _me(user: CurrentUser) -> MeOut:
     return MeOut(
         id=str(user.id),
         email=user.email,
@@ -99,3 +103,18 @@ def me(user: CurrentUser) -> MeOut:
         name=user.name,
         role=user.role.value,
     )
+
+
+@router.get("/me")
+def me(user: CurrentUser) -> MeOut:
+    return _me(user)
+
+
+@router.patch("/me")
+def update_me(body: UpdateMeIn, user: CurrentUser, db: DB) -> MeOut:
+    name = " ".join(body.name.split())
+    if not name:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "name must not be blank")
+    user.name = name
+    db.commit()
+    return _me(user)

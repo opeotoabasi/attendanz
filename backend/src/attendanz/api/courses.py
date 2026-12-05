@@ -81,7 +81,7 @@ def _student_by_email(db: Session, settings: Settings, email: str, name: str | N
         user = User(
             email=identity.email,
             matric_no=identity.matric_no,
-            name=name,
+            name=name or identity.name_hint,
             role=UserRole.STUDENT,
         )
         db.add(user)

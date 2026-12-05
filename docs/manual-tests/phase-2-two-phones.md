@@ -12,7 +12,8 @@ What this covers: everything in Phase 2 that the automated tests cannot reach.
 Time needed: about 2 hours the first time, then about 45 minutes. The long part is
 test 14 (a broadcast left running for 50 minutes).
 
-**Phone A** is the lecturer's phone (broadcasts). **Phone B** is the student's phone
+**Phone A** runs the session and broadcasts. It is signed in as a class rep, because staff
+sign-in is switched off for now. **Phone B** is the student's phone
 (scans and checks in). If you have only one phone with a fingerprint sensor, make it
 phone B.
 
@@ -43,7 +44,7 @@ Developer options → turn on **USB debugging**.
 Some cheap phones can scan Bluetooth but not broadcast. Check before anything else:
 
 1. In nRF Connect on phone A: open the **Advertiser** tab and add an advertising packet.
-   If it says advertising is not supported, phone A cannot be the lecturer's phone. Swap
+   If it says advertising is not supported, phone A cannot run sessions. Swap
    the phones, or borrow another.
 2. Without nRF Connect: the app itself says "This phone cannot broadcast over Bluetooth"
    in test 3.
@@ -60,7 +61,7 @@ Keep this terminal visible. Sign-in codes are printed in it (development setting
 only), and so is one line per check-in:
 
 ```
-[dev mailer] sign-in code for lecturer@staff.example.edu.ng: 123456
+[dev mailer] sign-in code for c.obi.csc2021001@student.oauife.edu.ng: 123456
 ... checkin stored status=accepted score=100 offline=False flags=- ...
 ```
 
@@ -78,13 +79,13 @@ Run the `adb reverse` commands again whenever a phone is unplugged or restarted.
 
 ### S5. Test accounts
 
-No real email is sent in development, so any address of the right form works. The
-current formats are placeholders until the university's real ones are known.
+No real email is sent in development, so any address in OAU's student format works.
+Use made-up ones, not real students' addresses.
 
-| Who | Email |
-|---|---|
-| Lecturer (phone A) | `lecturer@staff.example.edu.ng` |
-| Student (phone B) | `ada.20210512345@students.example.edu.ng` (matric number 20210512345) |
+| Who | Email | Matric number |
+|---|---|---|
+| Class rep (phone A) | `c.obi.csc2021001@student.oauife.edu.ng` | CSC/2021/001 |
+| Student (phone B) | `a.bello.csc2021045@student.oauife.edu.ng` | CSC/2021/045 |
 
 Each address can request 5 codes per 15 minutes.
 
@@ -94,16 +95,18 @@ The app has no screen for this yet, so use the API page on the laptop:
 http://127.0.0.1:8000/docs. For each step, open the endpoint, click
 **Try it out**, fill in the body and click **Execute**.
 
-1. `POST /auth/request-code` with `{"email": "lecturer@staff.example.edu.ng"}`.
+1. `POST /auth/request-code` with `{"email": "c.obi.csc2021001@student.oauife.edu.ng"}`.
    Read the code in the backend terminal.
 2. `POST /auth/verify-code` with
-   `{"email": "lecturer@staff.example.edu.ng", "code": "<code>", "consent": true}`.
+   `{"email": "c.obi.csc2021001@student.oauife.edu.ng", "code": "<code>", "consent": true}`.
    Copy the `access_token` from the response.
 3. Click **Authorize** (top right), paste the token and click Authorize. The token lasts
    15 minutes; after that, repeat steps 1–3.
 4. `POST /courses` with `{"code": "CSC401", "title": "Test course"}`. Copy the `id`.
+   The response shows `"my_role": "class_rep"` and `"confirmed": false`: with no lecturer
+   to confirm the rep, sessions are marked unconfirmed. That is expected for now.
 5. `POST /courses/{id}/enrolments` with that id and
-   `{"students": [{"email": "ada.20210512345@students.example.edu.ng", "name": "Ada"}]}`.
+   `{"students": [{"email": "a.bello.csc2021045@student.oauife.edu.ng"}]}`.
    Expect `"added": 1`.
 
 ---
@@ -117,11 +120,12 @@ For each test, write the result in the table at the end: **pass**, **fail** or
 
 On phone A:
 
-1. Open Attendanz. Enter `lecturer@staff.example.edu.ng`, then tap **Send code**.
+1. Open Attendanz. Enter `c.obi.csc2021001@student.oauife.edu.ng`, then tap **Send code**.
 2. Type the code from the backend terminal.
 
 Expect: the consent text, then **Agree and sign in**, then the home screen. "Courses you
-run" lists CSC401.
+run" lists CSC401. Phone A also shows the student parts (Check in, This phone), because a
+class rep is a student too: ignore them on phone A.
 
 On phone B:
 
@@ -131,7 +135,10 @@ On phone B:
 Expect:
 - The wrong code gives a clear error.
 - The right code shows the consent text, listing what is kept.
-- The home screen shows "Matric number: 20210512345".
+- The home screen shows "Bello" (the name suggested from the email) and "Matric number:
+  CSC/2021/045".
+- **Change name** → type "Adaeze Bello" → **Save**: the new name shows, and stays after
+  closing and reopening the app.
 
 Also try: on phone B, sign out, then sign in again. Expect no consent screen the second
 time.
@@ -177,6 +184,8 @@ Expect:
 - A card: "Broadcasting. Keep this phone in the room, with Bluetooth on."
 - "Session code xxxxxxxx · next code in N s", counting down from 15 and starting again.
 - "Checked in so far: 0".
+- "Unconfirmed session: the lecturer has not confirmed you as class rep yet." (expected
+  while there are no lecturer accounts).
 - A notification "Taking attendance · Broadcasting for CSC401 …". On Android 13 and
   older it cannot be swiped away. On Android 14+ it can, and the broadcast must carry on
   regardless: check that.
@@ -364,7 +373,7 @@ App commit (`git rev-parse --short HEAD`):
 
 | # | Test | Result | Notes |
 |---|---|---|---|
-| 1 | Sign-in and consent | | |
+| 1 | Sign-in, consent, matric number, change name | | |
 | 2 | Set up phone B: level / flags / reason | | |
 | 3 | Broadcast; advert seen in nRF Connect | | |
 | 4 | Online check-in; seconds until class heard | | |

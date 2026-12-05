@@ -40,10 +40,17 @@ class Settings(BaseSettings):
     session_secret_key: SecretStr = SecretStr("")
 
     # --- Identity (ADR 0002) -------------------------------------------------------------
-    # PLACEHOLDER until the real university formats are known. The student pattern must
-    # contain a named group "matric". Matched case-insensitively against the whole email.
-    student_email_pattern: str = r"^[a-z0-9._-]*?(?P<matric>\d{8,12})@students\.example\.edu\.ng$"
-    staff_email_domains: Annotated[list[str], NoDecode] = ["staff.example.edu.ng"]
+    # OAU student emails: <anything>.eeg2025045@student.oauife.edu.ng -> EEG/2025/045.
+    # Matched case-insensitively against the whole email. The pattern needs either a named
+    # group "matric" or the groups `matric_format` uses; an optional group "name" gives the
+    # suggested display name.
+    student_email_pattern: str = (
+        r"^(?P<name>[a-z0-9._-]*?)[._-]?(?P<dept>[a-z]{3})(?P<year>\d{4})(?P<serial>\d{3,5})"
+        r"@student\.oauife\.edu\.ng$"
+    )
+    matric_format: str = "{dept}/{year}/{serial}"
+    # Staff recognition is left out for now (2026-12-05): empty means no staff accounts.
+    staff_email_domains: Annotated[list[str], NoDecode] = []
 
     # --- One-time codes --------------------------------------------------------------------
     otp_minutes: int = 10

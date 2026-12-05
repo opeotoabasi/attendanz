@@ -17,10 +17,10 @@ from tests.conftest import make_settings
 from tests.phone import FakePhone
 
 LECTURER = "b.okafor@staff.example.edu.ng"
-REP = "chidi.20210500001@students.example.edu.ng"
-STUDENT = "ada.20210512345@students.example.edu.ng"
-STUDENT2 = "tunde.20210567890@students.example.edu.ng"
-OUTSIDER = "zainab.20210599999@students.example.edu.ng"
+REP = "c.obi.csc2021001@student.oauife.edu.ng"
+STUDENT = "a.bello.csc2021045@student.oauife.edu.ng"
+STUDENT2 = "t.ade.csc2021067@student.oauife.edu.ng"
+OUTSIDER = "z.musa.eeg2021099@student.oauife.edu.ng"
 
 
 @dataclass

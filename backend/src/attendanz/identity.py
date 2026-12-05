@@ -1,9 +1,15 @@
-"""Classifies school emails and derives the matric number (ADR 0002).
+"""Classifies school emails and derives the matric number and a first guess at the
+person's name (ADR 0002).
 
-The patterns come from settings because the real university formats are not known yet.
+The student email pattern comes from settings. Its named groups give the matric number:
+either one group "matric", or groups put together by `matric_format`
+(e.g. "{dept}/{year}/{serial}"). An optional group "name" is the free-form part before the
+matric number; its last word becomes the suggested display name, which the person can
+change.
 """
 
 import re
+import string
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
@@ -22,6 +28,7 @@ class Identity:
     email: str
     kind: Kind
     matric_no: str | None
+    name_hint: str | None = None
 
 
 def normalise_email(email: str) -> str:
@@ -29,11 +36,30 @@ def normalise_email(email: str) -> str:
 
 
 @lru_cache(maxsize=8)
-def _compile(pattern: str) -> re.Pattern[str]:
+def _compile(pattern: str, matric_format: str) -> re.Pattern[str]:
     compiled = re.compile(pattern, re.IGNORECASE)
-    if "matric" not in compiled.groupindex:
-        raise ValueError("student_email_pattern must contain a named group 'matric'")
+    fields = {f for _, f, _, _ in string.Formatter().parse(matric_format) if f}
+    if "matric" not in compiled.groupindex and (
+        not fields or not fields <= compiled.groupindex.keys()
+    ):
+        raise ValueError(
+            "student_email_pattern needs a named group 'matric', or the groups that "
+            f"matric_format uses ({matric_format!r})"
+        )
     return compiled
+
+
+def _matric(match: re.Match[str], matric_format: str) -> str:
+    if "matric" in match.re.groupindex:
+        return match.group("matric").upper()
+    return matric_format.format(**match.groupdict()).upper()
+
+
+def _name_hint(match: re.Match[str]) -> str | None:
+    """'o.edet' -> 'Edet': the last word of two or more letters, if any."""
+    raw = match.groupdict().get("name") or ""
+    words = [w for w in re.split(r"[^a-z]+", raw.lower()) if len(w) >= 2]
+    return words[-1].capitalize() if words else None
 
 
 def classify_email(email: str, settings: Settings) -> Identity:
@@ -41,9 +67,14 @@ def classify_email(email: str, settings: Settings) -> Identity:
     if email.count("@") != 1:
         raise UnrecognisedEmail("not an email address")
 
-    match = _compile(settings.student_email_pattern).fullmatch(email)
+    match = _compile(settings.student_email_pattern, settings.matric_format).fullmatch(email)
     if match:
-        return Identity(email=email, kind="student", matric_no=match.group("matric").upper())
+        return Identity(
+            email=email,
+            kind="student",
+            matric_no=_matric(match, settings.matric_format),
+            name_hint=_name_hint(match),
+        )
 
     domain = email.rsplit("@", 1)[1]
     if domain in {d.lower() for d in settings.staff_email_domains}:

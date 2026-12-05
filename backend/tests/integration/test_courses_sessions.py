@@ -235,7 +235,7 @@ def test_lecturer_sees_attendance(api: Api, course: Course, session: LiveSession
         phone.checkin(session=session, window=window_at(api.clock.now())),
     )
     rows = api.client.get(f"/sessions/{session.id}/checkins", headers=course.lecturer).json()
-    assert [(r["matric_no"], r["status"]) for r in rows] == [("20210512345", "accepted")]
+    assert [(r["matric_no"], r["status"]) for r in rows] == [("CSC/2021/045", "accepted")]
     assert "ip_address" not in rows[0]
 
 

@@ -46,6 +46,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 
 ## Decisions made 2026-12-03 (details in docs/adr/)
 - Sign-in: one-time code to the school email. Matric number is derived from the student email, never typed. Staff recognised by staff email domain. (0002)
+  - Updated 2026-12-05: OAU format `<name part>.eeg2025045@student.oauife.edu.ng` → matric `EEG/2025/045` (department code always 3 letters). The name part is not checked; its last word is the suggested display name, which the student can change. Staff sign-in is off for now (no staff domain configured).
 - Lecturers and class reps both create courses and start/end sessions; students never can. Class rep invites the lecturer, who confirms the rep; sessions are "unconfirmed" until then. Class rep's own check-in always goes to review; a rep never reviews their own. (0003)
 - Rejected outright (logged, not attendance): bad signature, reused nonce, malformed payload, not enrolled. Sent to review: stale token, wrong device, device pending re-verification. (0004)
 - New device binding is `pending_reverification`; its check-ins go to review until Phase 4 selfie re-verification exists. (0005)
