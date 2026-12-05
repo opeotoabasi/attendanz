@@ -8,12 +8,14 @@ What this covers: everything in Phase 2 that the automated tests cannot reach.
 - Key loss when fingerprints change.
 - The offline queue on a real phone.
 - Phone makers' battery savers.
+- The class, course and timetable screens, and starting a session from a lecture or
+  without the timetable.
 
-Time needed: about 2 hours the first time, then about 45 minutes. The long part is
-test 14 (a broadcast left running for 50 minutes).
+Time needed: about 2½ hours the first time, then about an hour. The long part is
+test 15 (a broadcast left running for 50 minutes).
 
-**Phone A** runs the session and broadcasts. It is signed in as a class rep, because staff
-sign-in is switched off for now. **Phone B** is the student's phone
+**Phone A** runs the session and broadcasts. It is signed in as the class rep (there are
+no lecturer accounts for now). **Phone B** is a classmate's phone
 (scans and checks in). If you have only one phone with a fingerprint sensor, make it
 phone B.
 
@@ -32,7 +34,7 @@ phone B.
   (Android 11+, Settings → Developer options → Wireless debugging).
 - **Both phones need Wi-Fi or mobile data switched on**, even though the app reaches the
   server through the USB cable. The app treats a phone without internet as offline and
-  queues its check-ins (that is what test 8 relies on).
+  queues its check-ins (that is what test 9 relies on).
 - Optional but useful: the free **nRF Connect** app (Nordic Semiconductor) on phone B, to
   see the raw Bluetooth advert.
 
@@ -47,7 +49,7 @@ Some cheap phones can scan Bluetooth but not broadcast. Check before anything el
    If it says advertising is not supported, phone A cannot run sessions. Swap
    the phones, or borrow another.
 2. Without nRF Connect: the app itself says "This phone cannot broadcast over Bluetooth"
-   in test 3.
+   in test 4.
 
 ### S3. Start the backend on the laptop
 
@@ -80,34 +82,33 @@ Run the `adb reverse` commands again whenever a phone is unplugged or restarted.
 ### S5. Test accounts
 
 No real email is sent in development, so any address in OAU's student format works.
-Use made-up ones, not real students' addresses.
+Use made-up ones, not real students' addresses. Both are in the same class, CSC/2021: the
+department code and year come from the email.
 
 | Who | Email | Matric number |
 |---|---|---|
 | Class rep (phone A) | `c.obi.csc2021001@student.oauife.edu.ng` | CSC/2021/001 |
-| Student (phone B) | `a.bello.csc2021045@student.oauife.edu.ng` | CSC/2021/045 |
+| Classmate (phone B) | `a.bello.csc2021045@student.oauife.edu.ng` | CSC/2021/045 |
 
 Each address can request 5 codes per 15 minutes.
 
-### S6. Create a course and enrol the student
+### S6. Issue a rep code for the class
 
-The app has no screen for this yet, so use the API page on the laptop:
-http://127.0.0.1:8000/docs. For each step, open the endpoint, click
-**Try it out**, fill in the body and click **Execute**.
+This is what the project admin does for each real class rep. In a second terminal:
 
-1. `POST /auth/request-code` with `{"email": "c.obi.csc2021001@student.oauife.edu.ng"}`.
-   Read the code in the backend terminal.
-2. `POST /auth/verify-code` with
-   `{"email": "c.obi.csc2021001@student.oauife.edu.ng", "code": "<code>", "consent": true}`.
-   Copy the `access_token` from the response.
-3. Click **Authorize** (top right), paste the token and click Authorize. The token lasts
-   15 minutes; after that, repeat steps 1–3.
-4. `POST /courses` with `{"code": "CSC401", "title": "Test course"}`. Copy the `id`.
-   The response shows `"my_role": "class_rep"` and `"confirmed": false`: with no lecturer
-   to confirm the rep, sessions are marked unconfirmed. That is expected for now.
-5. `POST /courses/{id}/enrolments` with that id and
-   `{"students": [{"email": "a.bello.csc2021045@student.oauife.edu.ng"}]}`.
-   Expect `"added": 1`.
+```bash
+cd backend
+uv run python scripts/rep_codes.py issue CSC/2021
+```
+
+It prints a line like `CSC/2021,CSC21-K7QM-4XHD,2027-01-04`. The middle part is the rep
+code. Keep it on screen; do not save it in the repo. Issuing again cancels the unused
+older code.
+
+If you test again later with the same database, CSC/2021 may already have a rep, its
+course CSC401 and its timetable. Either issue a new code (the new claim takes the rep
+role over) and reuse what is there, or reset the development database:
+`uv run alembic downgrade base && uv run alembic upgrade head`.
 
 ---
 
@@ -123,13 +124,12 @@ On phone A:
 1. Open Attendanz. Enter `c.obi.csc2021001@student.oauife.edu.ng`, then tap **Send code**.
 2. Type the code from the backend terminal.
 
-Expect: the consent text, then **Agree and sign in**, then the home screen. "Courses you
-run" lists CSC401. Phone A also shows the student parts (Check in, This phone), because a
-class rep is a student too: ignore them on phone A.
+Expect: the consent text, then **Agree and sign in**, then the home screen. "Your class"
+says the class rep has not set it up yet, with a box for a rep code.
 
 On phone B:
 
-1. Sign in as the student.
+1. Sign in as the classmate.
 2. Type a wrong code once.
 
 Expect:
@@ -143,7 +143,50 @@ Expect:
 Also try: on phone B, sign out, then sign in again. Expect no consent screen the second
 time.
 
-### 2. Set up phone B (secure key and attestation)
+### 2. The class rep sets up the class
+
+Write down the time now (Nigerian time) as **T**, rounded down to the hour: at 14:20,
+T is 14:00. Start this test before 19:00, so that every lecture below fits in today.
+
+On phone A, under "Your class":
+
+1. Type a wrong code, e.g. `CSC21-AAAA-AAAA`, and tap **Become class rep**. Expect a clear
+   error. (5 wrong codes in an hour lock the account out of trying for an hour.)
+2. Type the code from S6, in lower case and without the dashes, and tap **Become class
+   rep**. Expect the card to become "CSC 2021", "You are the class rep.", with **Manage
+   class**. A new section, "Today's lectures to run", appears at the top.
+3. Tap **Manage class**.
+   - Name: change it to "Computer Science 2021", tap **Save name**.
+   - Semester: **Starts** = a week ago, **Ends** = in 3 months, tap **Save semester**.
+   - Courses: code `CSC401`, title "Test course", tap **Add course**. Tap **Open** on it.
+4. On the CSC401 page:
+   - Weekly timetable: **Add a weekly lecture**. Pick today's day, Starts = T, Ends = T + 2
+     hours (e.g. `14:00` and `16:00`), venue "LT1". Tap **Save**. Also try Ends before
+     Starts: expect it to be refused.
+   - Coming lectures: expect today's lecture (T to T + 2 h, LT1) and one every week after it,
+     on the same day.
+   - **Add an extra lecture**: today's date, from T + 4 h to T + 5 h. Save. It shows as
+     "extra lecture".
+   - **Cancel this lecture** on next week's lecture: it shows "cancelled". Tap **Undo
+     cancel**: it is back.
+   - Students: expect both test accounts (and anyone else in CSC/2021 on this database).
+5. Tap **← Back** (or the phone's back gesture) twice to reach the home screen. "Today's
+   lectures to run" shows today's CSC401 lecture with **Start**, and the extra lecture with
+   "You can start from …" (15 minutes before it begins).
+
+On phone B: tap **Refresh** under "Your class". Expect:
+- "Computer Science 2021", "Class rep: Obi" (or the name phone A chose).
+- "Your lectures this week" lists today's CSC401 lecture and the extra one, with the times
+  set on phone A. (It covers today and the next 6 days, so next week's lecture on the same
+  day is not there.)
+- No **Manage class** and no "Today's lectures to run" on phone B.
+
+Also check the automatic refresh: on phone A, cancel today's extra lecture (CSC401 page →
+Coming lectures). On phone B, switch to another app for at least 30 seconds, then back.
+Expect the extra lecture to show "cancelled" without tapping Refresh. Then undo the cancel
+on phone A.
+
+### 3. Set up phone B (secure key and attestation)
 
 This is the first time real secure hardware and Google's attestation chain meet the
 server. **Record the outcome whatever it is.**
@@ -174,21 +217,22 @@ psql -h localhost -U attendanz attendanz_dev \
 The chain identifies the phone model and its software. Do not share it outside the
 project, and delete `chain.txt` when you are done.
 
-### 3. Lecturer starts a session (broadcast)
+### 4. The class rep starts a session from today's lecture (broadcast)
 
-1. On phone A, tap **Start session** for CSC401.
+1. On phone A, under "Today's lectures to run", tap **Start** on today's CSC401 lecture.
 2. Allow **Nearby devices**, and allow **Notifications** (Android 13+). On Android 11 and
    older, allow Location instead.
 
 Expect:
-- A card: "Broadcasting. Keep this phone in the room, with Bluetooth on."
+- A card "Taking attendance: CSC401" with "Broadcasting. Keep this phone in the room, with
+  Bluetooth on."
 - "Session code xxxxxxxx · next code in N s", counting down from 15 and starting again.
 - "Checked in so far: 0".
-- "Unconfirmed session: the lecturer has not confirmed you as class rep yet." (expected
-  while there are no lecturer accounts).
+- Today's lecture now shows "Live, broadcasting from this phone".
 - A notification "Taking attendance · Broadcasting for CSC401 …". On Android 13 and
   older it cannot be swiped away. On Android 14+ it can, and the broadcast must carry on
   regardless: check that.
+- On phone B, after a refresh, today's lecture shows "Attendance is open: use Check in."
 
 With nRF Connect on phone B (Scanner tab), check the advert itself:
 - An unnamed device whose manufacturer data shows company `0xFFFF` and 17 bytes
@@ -196,7 +240,7 @@ With nRF Connect on phone B (Scanner tab), check the advert itself:
 - Bytes 2–5 equal the session code.
 - The rest changes every 15 seconds.
 
-### 4. Student checks in (online)
+### 5. Student checks in (online)
 
 1. On phone B, tap **Find my class**. Allow **Nearby devices** (on Android 11 and older:
    Location, which must also be switched on).
@@ -211,7 +255,7 @@ Expect:
 
 Record how long it takes from tapping Find my class to seeing the class.
 
-### 5. Cancel, wrong finger, check in twice
+### 6. Cancel, wrong finger, check in twice
 
 1. Tap **Check in** again, then tap **Cancel** in the fingerprint prompt.
    Expect "Check-in cancelled." and nothing new in the terminal.
@@ -221,7 +265,7 @@ Record how long it takes from tapping Find my class to seeing the class.
 3. Check in successfully a second time. Expect "Not recorded: …" with the reason
    already checked in, and `already_checked_in` in the terminal.
 
-### 6. Range and the room next door
+### 7. Range and the room next door
 
 Move phone B away from phone A in steps: same room 10 m, through one wall, two walls,
 another floor. At each spot, tap Find my class and note whether the class is heard.
@@ -229,11 +273,13 @@ another floor. At each spot, tap Find my class and note whether the class is hea
 This is data for later, not pass or fail. It tells us how far the broadcast reaches
 beyond the room, which decides when the audio token (Phase 3) is needed.
 
-### 7. Wrong clock on the student's phone
+### 8. Wrong clock on the student's phone
 
 1. On phone B: Settings → Date & time → turn off automatic time, and set the clock 10
    minutes ahead. Restart Attendanz.
-2. Check in to a new session: end the old session on phone A, start a new one, check in.
+2. Check in to a new session. On phone A, tap **End session**, then under "Without the
+   timetable" tap **Start a session now, without the timetable** and **Start** on CSC401.
+   Check in on phone B.
 
 Expect `status=accepted` with no `client_time_mismatch` or `stale_token` flag. The app
 corrects its clock from the server.
@@ -242,9 +288,9 @@ Repeat with the clock 1 day behind.
 
 **Turn automatic time back on afterwards.**
 
-### 8. Offline check-in, sent later
+### 9. Offline check-in, sent later
 
-1. Start a new session on phone A.
+1. On phone A, end the session and start a new one without the timetable (as in test 8).
 2. On phone B, turn off Wi-Fi and mobile data. Leave Bluetooth on, and keep the USB cable
    plugged in.
 3. Find my class, then Check in.
@@ -266,7 +312,7 @@ Variant: unplug phone B's USB cable (Wi-Fi on), then check in. Expect, within 8 
 Expect the check-in to go after **Send now**, or by itself within about 15 minutes
 (WorkManager retries with growing waits).
 
-### 9. Fingerprint change wipes the key
+### 10. Fingerprint change wipes the key
 
 1. On phone B, add a new fingerprint in Settings (or remove one).
 2. Open Attendanz (swipe it away from recent apps first, so it starts afresh).
@@ -285,7 +331,7 @@ changed?). Set up this phone again." and the **Set up again** button.
 4. Check in. Expect "Recorded. A person will review this check-in." The terminal shows
    `status=pending_review` with `device_pending_reverification`.
 
-### 10. Bluetooth off and permission refused
+### 11. Bluetooth off and permission refused
 
 1. On phone B, turn Bluetooth off, then tap Find my class. Expect "Turn on Bluetooth."
 2. Settings → Apps → Attendanz → Permissions → set Nearby devices to Don't allow. Tap Find
@@ -300,13 +346,13 @@ changed?). Set up this phone again." and the **Set up again** button.
    phone B then stops hearing the class while phone A says "Broadcasting", note it: tap
    **Stop on this phone**, then **Broadcast here**, to recover.
 
-### 11. Android 11 and older: Location
+### 12. Android 11 and older: Location
 
 Only on a phone running Android 8–11. With Location switched off, tap Find my class.
 Expect "On this Android version, Bluetooth scanning needs Location switched on. Attendanz
 does not read your location." Turn Location on, then the scan works.
 
-### 12. Phones without a trusted fingerprint sensor
+### 13. Phones without a trusted fingerprint sensor
 
 If you have one (some cheap phones have only face unlock, which Android does not count as
 strong): sign in as the student and set up the phone.
@@ -318,21 +364,24 @@ Expect:
 - Check-ins work, possibly with a face prompt, never a PIN or pattern, and go to
   `pending_review`.
 
-### 13. Stop and resume the broadcast; end the session
+### 14. Stop and resume the broadcast; end the session
 
-1. On phone A, tap **Stop on this phone**. The card goes away. CSC401 now shows
-   **Broadcast here** and **End session**.
+1. On phone A, tap **Stop on this phone**. The card goes away. The session's line (under
+   "Without the timetable", or today's lecture if it was started from one) now shows
+   **Broadcast here** and **End**.
 2. Tap **Broadcast here**. Expect the same session code as before.
 3. On phone A, swipe Attendanz away from recent apps. Expect the notification to stay, and
    phone B can still find the class.
 4. Tap **End session**. Expect phone B to stop hearing the class within about 15 seconds.
+5. Today's lecture from test 4 shows "Attendance taken", with no **Start** button. On the
+   CSC401 page it also shows "Attendance taken", with no **Cancel this lecture** button.
 
-### 14. Long broadcast with the screen off (battery savers)
+### 15. Long broadcast with the screen off (battery savers)
 
 This matters most on Tecno, Infinix, itel and Xiaomi phones, which stop background work
 aggressively.
 
-1. Start a session on phone A, with the battery saver **on** and phone A unplugged from
+1. Start a session on phone A (without the timetable), with the battery saver **on** and phone A unplugged from
    the laptop.
 2. Lock the screen and leave phone A for 50 minutes.
 3. Every 10 minutes, on phone B, tap Find my class, or watch nRF Connect.
@@ -346,7 +395,24 @@ the exact setting path for each phone make: it goes into the user guide.
 Also check: a session left running stops by itself when it reaches its time limit (4 hours
 in development). Phone A then shows "The session reached its time limit."
 
-### 15. Privacy checks
+### 16. Assistant reps and electives
+
+1. On phone A: **Manage class** → Assistant reps → enter
+   `a.bello.csc2021045@student.oauife.edu.ng` → **Make assistant**.
+2. On phone B, tap **Refresh** under "Your lectures this week". Expect "You are an assistant rep. Class rep: …", **Manage class**,
+   and "Today's lectures to run". Open Manage class: everything works except the
+   Assistant reps section, which phone B cannot change.
+3. On phone A, set up the phone under "This phone" if not done yet. On phone B, start a
+   session without the timetable for CSC401. On phone A, check in to it. Expect `pending_review` with `class_rep_self_checkin` in the terminal: a rep's own
+   check-in always goes to review.
+4. End the session. On phone A, **Remove** phone B's account from the assistant reps.
+   Tap Refresh on phone B: Manage class is gone.
+5. Electives: on phone A, open CSC401 → Students → **Remove** phone B's account. Tap
+   Refresh on phone B: CSC401's lectures are gone from "Your lectures this week". Then, on
+   phone A, add the email back under Students. Expect "Added 1.", and CSC401 returns on
+   phone B.
+
+### 17. Privacy checks
 
 1. On phone B: Settings → Apps → Attendanz → Permissions. On Android 12+, expect only
    Nearby devices (and Notifications). There must be **no Location** permission.
@@ -374,17 +440,19 @@ App commit (`git rev-parse --short HEAD`):
 | # | Test | Result | Notes |
 |---|---|---|---|
 | 1 | Sign-in, consent, matric number, change name | | |
-| 2 | Set up phone B: level / flags / reason | | |
-| 3 | Broadcast; advert seen in nRF Connect | | |
-| 4 | Online check-in; seconds until class heard | | |
-| 5 | Cancel, wrong finger, twice | | |
-| 6 | Range: heard through 1 wall? 2 walls? another floor? | | |
-| 7 | Wrong clock (+10 min, −1 day) | | |
-| 8 | Offline then synced; automatic send worked? | | |
-| 9 | Fingerprint change wipes key | | |
-| 10 | Bluetooth off / permission refused; A pauses and resumes | | |
-| 11 | Android ≤ 11 Location | | |
-| 12 | No trusted fingerprint sensor | | |
-| 13 | Stop, resume, end | | |
-| 14 | 50 min screen off: still heard? settings needed | | |
-| 15 | Privacy checks | | |
+| 2 | Class rep code, class, course, timetable; seen on B | | |
+| 3 | Set up phone B: level / flags / reason | | |
+| 4 | Start from lecture; broadcast; advert seen in nRF Connect | | |
+| 5 | Online check-in; seconds until class heard | | |
+| 6 | Cancel, wrong finger, twice | | |
+| 7 | Range: heard through 1 wall? 2 walls? another floor? | | |
+| 8 | Wrong clock (+10 min, −1 day) | | |
+| 9 | Offline then synced; automatic send worked? | | |
+| 10 | Fingerprint change wipes key | | |
+| 11 | Bluetooth off / permission refused; A pauses and resumes | | |
+| 12 | Android ≤ 11 Location | | |
+| 13 | No trusted fingerprint sensor | | |
+| 14 | Stop, resume, end; lecture shows attendance taken | | |
+| 15 | 50 min screen off: still heard? settings needed | | |
+| 16 | Assistant rep; electives | | |
+| 17 | Privacy checks | | |

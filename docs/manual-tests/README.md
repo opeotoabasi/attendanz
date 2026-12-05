@@ -6,7 +6,7 @@ with steps on real phones.
 
 | Guide | Phase | Phones |
 |---|---|---|
-| [phase-2-two-phones.md](phase-2-two-phones.md) | 2: sign-in, phone setup, broadcast, check-in, offline queue | 2 Android |
+| [phase-2-two-phones.md](phase-2-two-phones.md) | 2: sign-in, class and timetable setup, phone setup, broadcast, check-in, offline queue | 2 Android |
 
 When you run a guide, copy its results table into a new file
 `results/YYYY-MM-DD-<phones>.md` (for example `results/2026-12-10-tecno-spark-samsung-a14.md`)
