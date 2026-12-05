@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from attendanz.auth import service
 from attendanz.deps import DB, AppClock, AppMailer, AppSettings, CurrentUser
 from attendanz.identity import UnrecognisedEmail
+from attendanz.mailer import MailerError
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -57,6 +58,10 @@ def request_code(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "use your school email address") from None
     except service.RateLimited as exc:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(exc)) from None
+    except MailerError:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "could not send the code; try again shortly"
+        ) from None
     return {"status": "sent"}
 
 

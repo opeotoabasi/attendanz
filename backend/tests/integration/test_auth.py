@@ -145,3 +145,16 @@ def test_refresh_token_expires(api: Api) -> None:
     api.clock.advance(timedelta(days=api.settings.refresh_token_days, seconds=1).total_seconds())
     r = api.client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
     assert r.status_code == 401
+
+
+def test_email_provider_failure_is_503(api: Api) -> None:
+    from attendanz.mailer import MailerError
+
+    class Broken:
+        def send_code(self, email: str, code: str) -> None:
+            raise MailerError("down")
+
+    api.client.app.state.mailer = Broken()  # type: ignore[attr-defined]
+    r = api.client.post("/auth/request-code", json={"email": STUDENT})
+    assert r.status_code == 503
+    assert "try again" in r.json()["detail"]

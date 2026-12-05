@@ -12,7 +12,7 @@ from attendanz.clock import Clock, SystemClock
 from attendanz.config import Settings, get_settings
 from attendanz.crypto.secretbox import SecretBox
 from attendanz.logging import configure_logging
-from attendanz.mailer import ConsoleMailer, Mailer
+from attendanz.mailer import ConsoleMailer, Mailer, SmtpMailer
 
 log = logging.getLogger(__name__)
 
@@ -29,9 +29,19 @@ def create_app(
     configure_logging(settings.log_level)
 
     if mailer is None:
-        if settings.env == "production":
-            raise RuntimeError("no email provider configured; the console mailer is dev-only")
-        mailer = ConsoleMailer()
+        if settings.smtp_host:
+            mailer = SmtpMailer(
+                settings.smtp_host,
+                settings.smtp_port,
+                settings.smtp_username,
+                settings.smtp_password.get_secret_value(),
+                settings.mail_from,
+                code_minutes=settings.otp_minutes,
+            )
+        elif settings.env == "production":
+            raise RuntimeError("no email provider configured (ATTENDANZ_SMTP_HOST)")
+        else:
+            mailer = ConsoleMailer()
 
     key_b64 = settings.session_secret_key.get_secret_value()
     if key_b64:

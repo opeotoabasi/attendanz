@@ -18,6 +18,12 @@ Every item the system collects is listed here with its reason and how long it is
 | Face template or match result | Enrolment, against student ID | Identity check | Life of account | 4 |
 | Raw selfie | Check-in (higher tiers) | Human review | Short-lived encrypted storage, **deleted after review** | 4 |
 
+## Shared with service providers
+
+| Provider | What it receives | Why | Where | Notes |
+|---|---|---|---|---|
+| Brevo (email, ADR 0012) | School email address, 6-digit sign-in code | Deliver the sign-in code | France (EU): a transfer outside Nigeria; state it in the privacy notice | Code expires in 10 minutes. Brevo keeps its own delivery logs under its terms |
+
 ## On the student's phone (Android app)
 
 | Data | Why | Kept for |

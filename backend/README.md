@@ -77,3 +77,20 @@ src/attendanz/
 scripts/make_test_vectors.py   regenerates docs/test-vectors (shared with Android)
 tests/phone.py                 a software "phone" that signs check-ins like the real app
 ```
+
+## Sending sign-in codes by email (Brevo)
+
+In development nothing is emailed: codes appear in the server's terminal. To send real
+emails (ADR 0012):
+
+1. Create a free Brevo account.
+2. Under **Senders, domains & dedicated IPs**, add the project's domain and publish the
+   DNS records Brevo shows (DKIM, and the SPF/DMARC advice). Until a domain is verified, a
+   single verified sender address works for testing, but expect emails in spam.
+3. Under **SMTP & API → SMTP**, create an SMTP key.
+4. Put the settings in `backend/.env` (see `.env.example`: `ATTENDANZ_SMTP_HOST`, `_PORT`,
+   `_USERNAME`, `_PASSWORD`, `ATTENDANZ_MAIL_FROM`). Never commit them.
+5. Restart the server, request a code for your own school address, and check that it
+   arrives (and not in spam).
+
+The free plan sends 300 emails a day.

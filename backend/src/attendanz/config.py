@@ -52,6 +52,15 @@ class Settings(BaseSettings):
     # Staff recognition is left out for now (2026-12-05): empty means no staff accounts.
     staff_email_domains: Annotated[list[str], NoDecode] = []
 
+    # --- Email (ADR 0012): an SMTP relay such as Brevo. Unset = console mailer (not in
+    # production). The password is the provider's SMTP key, never an account password.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    # e.g. "Attendanz <no-reply@your-domain>": a sender verified at the provider.
+    mail_from: str = ""
+
     # --- One-time codes --------------------------------------------------------------------
     otp_minutes: int = 10
     otp_max_attempts: int = 5
@@ -89,6 +98,10 @@ class Settings(BaseSettings):
                 raise ValueError("jwt_secret must be at least 32 characters in production")
             if not key:
                 raise ValueError("session_secret_key must be set in production")
+        if self.smtp_host and not (
+            self.smtp_username and self.smtp_password.get_secret_value() and self.mail_from
+        ):
+            raise ValueError("smtp_host needs smtp_username, smtp_password and mail_from")
         return self
 
 
