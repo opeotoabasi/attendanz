@@ -64,6 +64,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Offline check-ins with no flags may be accepted (score 80).
 - Sign-in codes go out through Brevo over SMTP (0012). Needs a project domain with SPF/DKIM before the pilot.
 - Classes (2026-12-05, ADR 0013): class → courses → lectures. A class is department + entry year from the email (EEG 2025); members join automatically. The admin issues one-time rep codes with `backend/scripts/rep_codes.py`; the rep appoints assistant reps (same powers except appointing). Courses: all class members by default, minus electives, plus carry-overs by email. No lecturers for now.
+- Timetable (ADR 0014): semester dates + weekly slots per course become stored lectures (WAT). Edits change future lectures only and keep cancellations. Sessions start from a lecture (15 min early until its end) or unscheduled at any time.
 - Refresh tokens: an old token works for 60 s after a swap if the new one was never used (lost reply on a weak network).
 - Offline roadmap (2026-12-05): now, a student waits at most 8 s for the server, then the check-in is saved and sent later. Phase 3: lecturers/reps can start a session with no internet from session details downloaded in advance. After the two-phone tests: decide on Bluetooth receipts (the student's phone hands its check-in to the session phone). 24 h offline limit and offline scoring unchanged.
 

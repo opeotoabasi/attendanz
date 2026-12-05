@@ -2,11 +2,12 @@
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime, time
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Text,
+    Time,
     UniqueConstraint,
     func,
     text,
@@ -133,6 +135,9 @@ class SchoolClass(Base):
     dept: Mapped[str] = mapped_column(String(8))
     entry_year: Mapped[int] = mapped_column(Integer)
     name: Mapped[str] = mapped_column(String(100))
+    # Lectures are generated from the timetable between these dates (ADR 0014).
+    semester_start: Mapped[date | None] = mapped_column(Date)
+    semester_end: Mapped[date | None] = mapped_column(Date)
     created_at: Mapped[datetime] = _created()
 
 
@@ -216,6 +221,43 @@ class CourseStudent(Base):
     added_at: Mapped[datetime] = _created()
 
 
+class TimetableSlot(Base):
+    """A weekly lecture time of a course (ADR 0014). Times are Nigerian time (WAT)."""
+
+    __tablename__ = "timetable_slots"
+
+    id: Mapped[uuid.UUID] = _pk()
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    weekday: Mapped[int] = mapped_column(Integer)  # ISO: 1 Monday ... 7 Sunday
+    start_time: Mapped[time] = mapped_column(Time)
+    end_time: Mapped[time] = mapped_column(Time)
+    venue: Mapped[str | None] = mapped_column(String(100))
+
+
+class Lecture(Base):
+    """One planned lecture: generated from a slot, or an extra one added by the rep."""
+
+    __tablename__ = "lectures"
+    __table_args__ = (UniqueConstraint("slot_id", "date"),)
+
+    id: Mapped[uuid.UUID] = _pk()
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    # Null for an extra lecture, or once its slot was deleted (kept: it had a session).
+    slot_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("timetable_slots.id", ondelete="SET NULL")
+    )
+    extra: Mapped[bool] = mapped_column(Boolean, default=False)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    venue: Mapped[str | None] = mapped_column(String(100))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ClassSession(Base):
     """One attendance session (a single meeting of a course)."""
 
@@ -227,6 +269,10 @@ class ClassSession(Base):
     )
     started_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     tier: Mapped[Tier] = mapped_column(_enum(Tier, "session_tier"))
+    # The planned lecture it is for; null for an unscheduled session (ADR 0014).
+    lecture_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("lectures.id", ondelete="SET NULL"), index=True
+    )
     relay_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     # 32-bit id carried in the Bluetooth advert (token-spec section 3).
     short_id: Mapped[int] = mapped_column(BigInteger, index=True)

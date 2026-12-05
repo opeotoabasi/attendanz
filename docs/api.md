@@ -18,7 +18,7 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/devices/current` | student | The student's bound phone (404 if none) |
 | POST | `/classes/claim` | student | Enter a rep code (`{"code": ...}`): become rep of your class, creating it on first use (ADR 0013) |
 | GET | `/classes/mine` | student | My class (by email) and my role: rep, assistant or member. 404 until its rep sets it up |
-| PATCH | `/classes/{id}` | rep, assistant | Rename the class |
+| PATCH | `/classes/{id}` | rep, assistant | Rename the class; set `semester_start` and `semester_end` together (lectures are planned between them) |
 | GET | `/classes/{id}/members` | rep, assistant | Everyone in the class, with roles |
 | POST | `/classes/{id}/assistants` | rep | Appoint a classmate as assistant rep, by email |
 | DELETE | `/classes/{id}/assistants/{user_id}` | rep | Remove an assistant |
@@ -28,7 +28,15 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/courses/{id}/students` | rep, assistant | Who takes it: class members (`class`) and carry-overs (`extra`) |
 | POST | `/courses/{id}/students` | rep, assistant | Add carry-overs by email, or take back removed class members |
 | DELETE | `/courses/{id}/students/{user_id}` | rep, assistant | Remove a carry-over, or mark a class member as not taking it (elective) |
-| POST | `/sessions` | rep, assistant | Start a session: returns id, short id, **secret**, server time |
+| GET | `/courses/{id}/slots` | rep, assistant | Weekly slots: `weekday` (1 Monday … 7 Sunday), `start`, `end`, `venue`. WAT (ADR 0014) |
+| POST | `/courses/{id}/slots` | rep, assistant | Add a weekly slot; future lectures are planned from it |
+| PATCH | `/slots/{id}` | rep, assistant | Change a slot; future lectures move and keep their cancellations |
+| DELETE | `/slots/{id}` | rep, assistant | Delete a slot and its future lectures (not those with attendance) |
+| POST | `/courses/{id}/lectures` | rep, assistant | Add an extra lecture (`date`, `start`, `end`, `venue`) |
+| POST | `/lectures/{id}/cancel` | rep, assistant | Cancel a lecture (refused once attendance was taken) |
+| POST | `/lectures/{id}/restore` | rep, assistant | Undo a cancellation |
+| GET | `/lectures?start=YYYY-MM-DD&days=7` | signed in | Lectures of courses I take or run (default: today, 7 days, at most 31), with `live` and `session_id` |
+| POST | `/sessions` | rep, assistant | Start a session, for a lecture (`lecture_id`, from 15 min before its start until its end) or unscheduled (no `lecture_id`): returns id, short id, **secret**, server time |
 | GET | `/sessions/{id}/broadcast` | rep, assistant | Re-fetch the secret while the session is live |
 | POST | `/sessions/{id}/end` | rep, assistant | End a session |
 | GET | `/sessions/active` | student | Live sessions for courses I take (no secret) |

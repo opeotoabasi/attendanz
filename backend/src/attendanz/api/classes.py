@@ -6,9 +6,10 @@
 """
 
 import uuid
+from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
 from attendanz import rep_codes
@@ -17,8 +18,11 @@ from attendanz.classes import class_of, get_class, require_class_runner, require
 from attendanz.deps import DB, AppClock, AppSettings, CurrentUser, Student
 from attendanz.identity import UnrecognisedEmail
 from attendanz.models import ClassRole, ClassRoleRow, SchoolClass, User, UserRole
+from attendanz.timetable import sync_class
 
 router = APIRouter(prefix="/classes", tags=["classes"])
+
+MAX_SEMESTER_DAYS = 240
 
 
 class ClaimIn(BaseModel):
@@ -30,12 +34,28 @@ class ClassOut(BaseModel):
     dept: str
     entry_year: int
     name: str
+    semester_start: date | None
+    semester_end: date | None
     my_role: str  # "rep", "assistant" or "member"
     rep_name: str | None
 
 
 class ClassUpdateIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
+    # Both together: lectures are generated between them (ADR 0014).
+    semester_start: date | None = None
+    semester_end: date | None = None
+
+    @model_validator(mode="after")
+    def _semester(self) -> "ClassUpdateIn":
+        a, b = self.semester_start, self.semester_end
+        if (a is None) != (b is None):
+            raise ValueError("give both semester_start and semester_end")
+        if a and b and not (a <= b <= a + timedelta(days=MAX_SEMESTER_DAYS)):
+            raise ValueError(
+                f"the semester must end after it starts, within {MAX_SEMESTER_DAYS} days"
+            )
+        return self
 
 
 class EmailIn(BaseModel):
@@ -63,6 +83,8 @@ def class_out(db: DB, klass: SchoolClass, user: User) -> ClassOut:
         dept=klass.dept,
         entry_year=klass.entry_year,
         name=klass.name,
+        semester_start=klass.semester_start,
+        semester_end=klass.semester_end,
         my_role=role.value if role else "member",
         rep_name=(rep.name or rep.email) if rep else None,
     )
@@ -91,7 +113,9 @@ def my_class(user: Student, db: DB) -> ClassOut:
 
 
 @router.patch("/{class_id}")
-def update_class(class_id: uuid.UUID, body: ClassUpdateIn, user: CurrentUser, db: DB) -> ClassOut:
+def update_class(
+    class_id: uuid.UUID, body: ClassUpdateIn, user: CurrentUser, db: DB, clock: AppClock
+) -> ClassOut:
     require_class_runner(db, class_id, user)
     klass = get_class(db, class_id)
     if body.name is not None:
@@ -99,6 +123,10 @@ def update_class(class_id: uuid.UUID, body: ClassUpdateIn, user: CurrentUser, db
         if not name:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "name must not be blank")
         klass.name = name
+    if body.semester_start is not None:
+        klass.semester_start, klass.semester_end = body.semester_start, body.semester_end
+        db.flush()
+        sync_class(db, klass, clock.now())
     db.commit()
     return class_out(db, klass, user)
 

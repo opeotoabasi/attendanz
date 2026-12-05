@@ -21,9 +21,11 @@ from attendanz.models import (
     ClassRoleRow,
     ClassSession,
     Course,
+    Lecture,
     Tier,
     User,
 )
+from attendanz.timetable import EARLY_START
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/sessions", tags=["sessions"])
@@ -31,6 +33,8 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 
 class StartSessionIn(BaseModel):
     course_id: uuid.UUID
+    # The planned lecture (ADR 0014). Leave out for an unscheduled session.
+    lecture_id: uuid.UUID | None = None
     tier: Tier = Tier.LECTURE
     relay_enabled: bool = False
 
@@ -47,6 +51,7 @@ class BroadcastOut(BaseModel):
     expires_at: datetime
     tier: Tier
     relay_enabled: bool
+    lecture_id: uuid.UUID | None
 
 
 class SessionOut(BaseModel):
@@ -56,6 +61,7 @@ class SessionOut(BaseModel):
     course_title: str
     short_id: str
     tier: Tier
+    lecture_id: uuid.UUID | None
     started_at: datetime
     expires_at: datetime
     ended_at: datetime | None
@@ -91,6 +97,7 @@ def _broadcast(s: ClassSession, box: SecretBox, now: datetime) -> BroadcastOut:
         expires_at=s.expires_at,
         tier=s.tier,
         relay_enabled=s.relay_enabled,
+        lecture_id=s.lecture_id,
     )
 
 
@@ -111,6 +118,24 @@ def _get_session(db: DB, session_id: uuid.UUID) -> ClassSession:
     return s
 
 
+def _check_lecture(db: DB, lecture_id: uuid.UUID, course_id: uuid.UUID, now: datetime) -> None:
+    lecture = db.get(Lecture, lecture_id)
+    if lecture is None or lecture.course_id != course_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "lecture not found for this course")
+    if lecture.cancelled_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "that lecture was cancelled")
+    if now < lecture.starts_at - EARLY_START:
+        minutes = int(EARLY_START.total_seconds() // 60)
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"too early: you can start {minutes} minutes before the lecture",
+        )
+    if now > lecture.ends_at:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "that lecture is over; start an unscheduled session instead"
+        )
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def start_session(
     body: StartSessionIn,
@@ -122,6 +147,8 @@ def start_session(
 ) -> BroadcastOut:
     require_course_runner(db, body.course_id, user)
     now = clock.now()
+    if body.lecture_id is not None:
+        _check_lecture(db, body.lecture_id, body.course_id, now)
 
     # Serialise starts for this course so two phones cannot both open a session.
     db.execute(select(Course.id).where(Course.id == body.course_id).with_for_update())
@@ -147,6 +174,7 @@ def start_session(
         course_id=body.course_id,
         started_by=user.id,
         tier=body.tier,
+        lecture_id=body.lecture_id,
         relay_enabled=body.relay_enabled,
         short_id=short_id,
         secret_enc=box.seal(secret, session_id.bytes),
@@ -156,11 +184,12 @@ def start_session(
     db.add(s)
     db.commit()
     log.info(
-        "session started session=%s course=%s by=%s tier=%s",
+        "session started session=%s course=%s by=%s tier=%s lecture=%s",
         s.id,
         s.course_id,
         user.id,
         s.tier.value,
+        s.lecture_id or "unscheduled",
     )
     return _broadcast(s, box, now)
 
@@ -210,6 +239,7 @@ def _session_out(s: ClassSession, c: Course) -> SessionOut:
         course_title=c.title,
         short_id=_short_hex(s.short_id),
         tier=s.tier,
+        lecture_id=s.lecture_id,
         started_at=s.started_at,
         expires_at=s.expires_at,
         ended_at=s.ended_at,
