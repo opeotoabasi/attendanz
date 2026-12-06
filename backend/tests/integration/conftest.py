@@ -142,10 +142,12 @@ class LiveSession:
     body: dict[str, Any]
 
 
-def start_session(api: Api, course: Course, headers: dict[str, str] | None = None) -> LiveSession:
+def start_session(
+    api: Api, course: Course, headers: dict[str, str] | None = None, tier: str = "lecture"
+) -> LiveSession:
     r = api.client.post(
         "/sessions",
-        json={"course_id": course.id, "tier": "lecture"},
+        json={"course_id": course.id, "tier": tier},
         headers=headers or course.assistant,
     )
     assert r.status_code == 201, r.text

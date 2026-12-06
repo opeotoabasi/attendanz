@@ -79,7 +79,8 @@ def test_stale_token_goes_to_review(
     api.clock.advance(45)  # three windows later, not marked as queued
     [res] = api.checkin(headers, item)
     assert res["status"] == "pending_review"
-    assert flags_of(api, res) == ["stale_token"]
+    # The only proof failed, so nothing at all placed the student in the room.
+    assert flags_of(api, res) == ["stale_token", "no_room_signal"]
 
 
 def test_token_from_wrong_secret_goes_to_review(
@@ -90,7 +91,7 @@ def test_token_from_wrong_secret_goes_to_review(
         headers, phone.checkin(session=session, secret=os.urandom(32), window=now_window(api))
     )
     assert res["status"] == "pending_review"
-    assert flags_of(api, res) == ["token_mismatch"]
+    assert flags_of(api, res) == ["token_mismatch", "no_room_signal"]
 
 
 def test_token_for_another_window_goes_to_review(
@@ -122,18 +123,20 @@ def test_checkin_after_session_ended_goes_to_review(
 def test_no_room_signal_goes_to_review(
     api: Api, session: LiveSession, ada: tuple[dict[str, str], FakePhone]
 ) -> None:
+    """GPS alone never proves the room, and a failed proof proves nothing."""
     headers, phone = ada
     [res] = api.checkin(
         headers,
         phone.checkin(
             session=session,
             window=now_window(api),
-            signals=("gps",),
+            token=os.urandom(10),
             gps="6.5244000,3.3792000,25",
         ),
     )
     assert res["status"] == "pending_review"
-    assert flags_of(api, res) == ["no_room_signal"]
+    assert flags_of(api, res) == ["token_mismatch", "no_room_signal"]
+    assert proven_of(api, res) == []
 
 
 # --- replay --------------------------------------------------------------------------------
@@ -197,7 +200,7 @@ def test_tampered_payload_rejected(
 ) -> None:
     headers, phone = ada
     item = phone.checkin(session=session, window=now_window(api))
-    item["signals"] = ["audio", "ble"]  # changed after signing
+    item["gps"] = "6.5244000,3.3792000,25"  # added after signing
     assert api.checkin(headers, item)[0]["reason"] == "bad_signature"
 
 
@@ -482,17 +485,26 @@ def test_logs_never_contain_token_nonce_or_signature(
     headers, phone = ada
     good = phone.checkin(session=session, window=now_window(api))
     bad = phone.checkin(session=session, window=now_window(api))
-    bad["signals"] = ["qr"]
+    bad["gps"] = "6.5244000,3.3792000,25"
     with caplog.at_level(logging.DEBUG):
         api.checkin(headers, bad, good, good)
     assert "checkin" in caplog.text  # something was logged
     for item in (good, bad):
-        for field in ("token", "nonce", "signature"):
-            assert item[field] not in caplog.text
+        secrets = [item["nonce"], item["signature"], *(p["token"] for p in item["proofs"])]
+        for value in secrets:
+            assert value not in caplog.text
     assert base64.b64encode(session.secret).decode() not in caplog.text
 
 
 # --- helpers -------------------------------------------------------------------------------
+
+
+def proven_of(api: Api, result: dict[str, object]) -> list[str]:
+    with Session(api.engine) as db:
+        proven = db.scalar(
+            select(Checkin.proven_signals).where(Checkin.id == uuid.UUID(str(result["checkin_id"])))
+        )
+    return list(proven or [])
 
 
 def flags_of(api: Api, result: dict[str, object]) -> list[str]:

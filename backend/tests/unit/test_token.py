@@ -95,3 +95,30 @@ def test_window_in_session() -> None:
     assert not window_in_session(ws - 2, start, end)
     assert window_in_session(we + 1, start, end)  # one window of slack after end
     assert not window_in_session(we + 2, start, end)
+
+
+# --- one token per signal (token-spec v3) -------------------------------------------------
+
+
+def test_signal_tokens_are_independent() -> None:
+    w = window_at(NOW)
+    ble = derive_token(SECRET, SID, w, "ble")
+    audio = derive_token(SECRET, SID, w, "audio")
+    qr = derive_token(SECRET, SID, w, "qr")
+    assert (len(ble), len(audio), len(qr)) == (10, 6, 10)
+    assert ble == derive_token(SECRET, SID, w)  # Bluetooth unchanged from v2
+    assert audio != ble[:6] and qr != ble
+
+
+def test_signal_token_only_matches_its_own_signal() -> None:
+    w = window_at(NOW)
+    qr = derive_token(SECRET, SID, w, "qr")
+    assert token_matches(SECRET, SID, w, qr, "qr")
+    assert not token_matches(SECRET, SID, w, qr, "ble")
+    assert not token_matches(SECRET, SID, w, qr[:6], "audio")
+    assert not token_matches(SECRET, SID, w, qr, "gps")
+
+
+def test_unknown_signal_has_no_token() -> None:
+    with pytest.raises(ValueError):
+        derive_token(SECRET, SID, 1, "gps")

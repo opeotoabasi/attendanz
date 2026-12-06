@@ -1,7 +1,7 @@
 # Token, advert, sound, QR and check-in payload spec
 
-**Status: v3 (Phase 3), approved design. The code still speaks v2 until Phase 3 steps 2–3
-land; the v2 vectors stay until then.** v3 gives each room signal its own token, so the
+**Status: v3 (Phase 3). The backend speaks v3; the Android app still sends v2 until Phase 3
+step 3, and `test-vectors/checkin-v2.json` stays for its tests until then.** v3 gives each room signal its own token, so the
 server can check every signal a phone claims (ADR 0015). The Bluetooth advert and its token
 are unchanged from v2. Known inputs and outputs will be in
 [`test-vectors/checkin-v3.json`](test-vectors/checkin-v3.json). The backend tests check

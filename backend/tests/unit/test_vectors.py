@@ -1,4 +1,4 @@
-"""The shared test vectors (docs/test-vectors/checkin-v2.json) must match this code.
+"""The shared test vectors (docs/test-vectors/checkin-v3.json) must match this code.
 
 If this fails after a deliberate spec change, regenerate the file with
 `uv run python scripts/make_test_vectors.py` and update the Android tests too.
@@ -17,7 +17,7 @@ from attendanz.crypto.advert import decode_advert, encode_advert, recover_window
 from attendanz.crypto.signature import canonical_message, verify_signature
 from attendanz.crypto.token import derive_token
 
-VECTORS = Path(__file__).resolve().parents[3] / "docs" / "test-vectors" / "checkin-v2.json"
+VECTORS = Path(__file__).resolve().parents[3] / "docs" / "test-vectors" / "checkin-v3.json"
 
 
 @pytest.fixture(scope="module")
@@ -32,6 +32,30 @@ def test_tokens(v: dict[str, Any]) -> None:
     for t in v["tokens"]:
         assert t["window"] == t["unix_time"] // v["window_seconds"]
         assert derive_token(secret, sid, t["window"]).hex() == t["token_hex"]
+        assert derive_token(secret, sid, t["window"], "audio").hex() == t["audio_token_hex"]
+        assert derive_token(secret, sid, t["window"], "qr").hex() == t["qr_token_hex"]
+
+
+def test_sound_frame(v: dict[str, Any]) -> None:
+    f = v["sound_frame"]
+    secret = bytes.fromhex(v["session_secret_hex"])
+    token = derive_token(secret, uuid.UUID(v["session_id"]), f["window"], "audio")
+    assert token.hex() == f["audio_token_hex"]
+    frame = bytes.fromhex(f["frame_hex"])
+    assert len(frame) == 13
+    assert frame[0] == 1
+    assert frame[1:5].hex() == f["short_id_hex"]
+    assert int.from_bytes(frame[5:7], "big") == f["window_low"] == f["window"] % 65536
+    assert frame[7:] == token
+
+
+def test_qr_text(v: dict[str, Any]) -> None:
+    q = v["qr"]
+    secret = bytes.fromhex(v["session_secret_hex"])
+    token = derive_token(secret, uuid.UUID(v["session_id"]), q["window"], "qr")
+    prefix, short_id, window, tok = q["text"].split(":")
+    assert (prefix, short_id, int(window)) == ("ATZ1", v["advert"]["short_id_hex"], q["window"])
+    assert base64.urlsafe_b64decode(tok + "=" * (-len(tok) % 4)) == token
 
 
 def test_advert(v: dict[str, Any]) -> None:

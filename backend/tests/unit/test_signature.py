@@ -6,15 +6,16 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from attendanz.checkins.schemas import Signal
+from attendanz.checkins.schemas import RoomSignal
 from attendanz.crypto.signature import (
-    SIGNAL_NAMES,
     InvalidPublicKey,
+    Proof,
     SignedFields,
     canonical_message,
     load_device_public_key,
     verify_signature,
 )
+from attendanz.crypto.token import ROOM_SIGNALS
 
 
 def spki(key: ec.EllipticCurvePrivateKey | rsa.RSAPrivateKey) -> bytes:
@@ -25,11 +26,9 @@ def spki(key: ec.EllipticCurvePrivateKey | rsa.RSAPrivateKey) -> bytes:
 
 FIELDS = SignedFields(
     short_id=0x0A2B3C4D,
-    window=117650160,
-    token=bytes(10),
+    proofs=(Proof("audio", 117650161, bytes(6)), Proof("ble", 117650160, bytes(10))),
     device_id=uuid.UUID("9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3"),
     client_timestamp_ms=1_764_752_403_250,
-    signals=frozenset({"qr", "ble"}),
     gps=None,
     queued=True,
     nonce=bytes(16),
@@ -42,13 +41,12 @@ def sign(key: ec.EllipticCurvePrivateKey, f: SignedFields) -> bytes:
 
 def test_canonical_message_exact_format() -> None:
     assert canonical_message(FIELDS).decode() == (
-        "attendanz-checkin-v2\n"
+        "attendanz-checkin-v3\n"
         "short_id=0a2b3c4d\n"
-        "window=117650160\n"
-        "token=AAAAAAAAAAAAAA==\n"
+        "proof=audio,117650161,AAAAAAAA\n"
+        "proof=ble,117650160,AAAAAAAAAAAAAA==\n"
         "device_id=9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3\n"
         "client_timestamp=1764752403250\n"
-        "signals=ble,qr\n"
         "gps=\n"
         "queued=1\n"
         "nonce=AAAAAAAAAAAAAAAAAAAAAA=="
@@ -60,13 +58,26 @@ def test_short_id_out_of_range_refused() -> None:
         canonical_message(dataclasses.replace(FIELDS, short_id=2**32))
 
 
-def test_unknown_signal_refused() -> None:
+@pytest.mark.parametrize(
+    "proofs",
+    [
+        (),
+        (Proof("wifi", 1, bytes(10)),),
+        (Proof("gps", 1, bytes(10)),),
+        (Proof("ble", 1, bytes(10)), Proof("audio", 1, bytes(6))),  # not sorted
+        (Proof("ble", 1, bytes(10)), Proof("ble", 2, bytes(10))),
+        (Proof("audio", 1, bytes(10)),),  # sound tokens are 6 bytes
+        (Proof("qr", 1, bytes(6)),),
+        (Proof("ble", -1, bytes(10)),),
+    ],
+)
+def test_bad_proofs_refused(proofs: tuple[Proof, ...]) -> None:
     with pytest.raises(ValueError):
-        canonical_message(dataclasses.replace(FIELDS, signals=frozenset({"wifi"})))
+        canonical_message(dataclasses.replace(FIELDS, proofs=proofs))
 
 
-def test_schema_signals_match_signed_signals() -> None:
-    assert set(Signal.__args__) == set(SIGNAL_NAMES)  # type: ignore[attr-defined]
+def test_schema_signals_match_token_signals() -> None:
+    assert set(RoomSignal.__args__) == set(ROOM_SIGNALS)  # type: ignore[attr-defined]
 
 
 def test_valid_signature_verifies() -> None:
@@ -78,12 +89,13 @@ def test_valid_signature_verifies() -> None:
     "change",
     [
         {"short_id": FIELDS.short_id + 1},
-        {"window": FIELDS.window + 1},
-        {"token": b"\x01" * 10},
+        {"proofs": (Proof("audio", 117650161, bytes(6)), Proof("ble", 117650161, bytes(10)))},
+        {"proofs": (Proof("audio", 117650161, bytes(6)), Proof("ble", 117650160, b"\x01" * 10))},
+        {"proofs": (Proof("ble", 117650160, bytes(10)),)},
+        {"proofs": (*FIELDS.proofs, Proof("qr", 117650160, bytes(10)))},
         {"device_id": uuid.uuid4()},
         {"client_timestamp_ms": FIELDS.client_timestamp_ms + 1},
-        {"signals": frozenset({"ble"})},
-        {"gps": "6.5,3.3,10", "signals": frozenset({"ble", "qr", "gps"})},
+        {"gps": "6.5,3.3,10"},
         {"queued": False},
         {"nonce": os.urandom(16)},
     ],

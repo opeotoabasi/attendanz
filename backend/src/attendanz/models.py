@@ -299,7 +299,9 @@ class Checkin(Base):
     window: Mapped[int] = mapped_column(BigInteger)
     client_timestamp_ms: Mapped[int] = mapped_column(BigInteger)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    signals: Mapped[list[str]] = mapped_column(JSONB)
+    signals: Mapped[list[str]] = mapped_column(JSONB)  # as the phone claimed them
+    # Room signals whose proofs passed every check (token-spec v3); only these count.
+    proven_signals: Mapped[list[str]] = mapped_column(JSONB)
     gps: Mapped[str | None] = mapped_column(String(64))
     nonce: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
     offline: Mapped[bool] = mapped_column(Boolean)

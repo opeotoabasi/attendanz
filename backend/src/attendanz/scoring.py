@@ -1,4 +1,4 @@
-"""Confidence scoring: a fixed-rule stub until Phase 3.
+"""Confidence scoring and the tiers' signal rules (ADR 0015).
 
 Rule from CLAUDE.md: never hard-reject on a machine score. A low score or any flag sends
 the check-in to human review; it is never discarded.
@@ -7,9 +7,11 @@ the check-in to human review; it is never discarded.
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from attendanz.models import CheckinStatus
+from attendanz.models import CheckinStatus, Tier
 
 ACCEPT_THRESHOLD = 70
+STRONG_SIGNALS = frozenset({"ble", "audio"})  # hard to carry out of the room
+TEST_SIGNALS = frozenset({"ble", "audio"})  # a Test session needs both (ADR 0015)
 
 
 class Flag:
@@ -20,7 +22,8 @@ class Flag:
     WINDOW_OUTSIDE_SESSION = "window_outside_session"
     WINDOW_IN_FUTURE = "window_in_future"
     CLIENT_TIME_MISMATCH = "client_time_mismatch"
-    NO_ROOM_SIGNAL = "no_room_signal"
+    NO_ROOM_SIGNAL = "no_room_signal"  # no proof passed
+    MISSING_REQUIRED_SIGNAL = "missing_required_signal"  # the tier needs another signal
     DEVICE_NOT_BOUND_TO_USER = "device_not_bound_to_user"
     DEVICE_REVOKED = "device_revoked"
     DEVICE_PENDING_REVERIFICATION = "device_pending_reverification"
@@ -32,17 +35,29 @@ class Flag:
     DEVICE_INTEGRITY_DOUBTFUL = "device_integrity_doubtful"
 
 
+def tier_flags(tier: Tier, proven: Collection[str]) -> list[str]:
+    """What the session's tier says about the proven room signals."""
+    if not proven:
+        return [Flag.NO_ROOM_SIGNAL]
+    if tier is Tier.TEST and not set(proven) >= TEST_SIGNALS:
+        return [Flag.MISSING_REQUIRED_SIGNAL]
+    return []
+
+
 @dataclass(frozen=True)
 class ScoreInput:
-    signals: Collection[str]
+    proven: Collection[str]  # room signals whose proofs passed every check
     offline: bool
     flags: Collection[str]
 
 
 def score(inp: ScoreInput) -> int:
-    value = 100
-    if "ble" not in inp.signals:
-        value -= 30
+    if STRONG_SIGNALS & set(inp.proven):
+        value = 100
+    elif "qr" in inp.proven:
+        value = 60  # a photo of the code can be forwarded: QR alone goes to review
+    else:
+        value = 0
     if inp.offline:
         value -= 20
     value -= 40 * len(inp.flags)

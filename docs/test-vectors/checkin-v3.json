@@ -1,0 +1,140 @@
+{
+  "_comment": "TEST ONLY. The private key below is public and must never be used for anything real. ECDSA signatures are randomised: implementations must VERIFY the signature here, not reproduce it byte for byte.",
+  "spec": "docs/token-spec.md",
+  "window_seconds": 15,
+  "session_secret_hex": "ee775be239b118cbfd61bb894913a422548e6e337738088b6579e209463a52b1",
+  "session_id": "0b6f2a1e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+  "tokens": [
+    {
+      "unix_time": 0,
+      "window": 0,
+      "token_hex": "0d6d90da999f6a55d42e",
+      "token_b64": "DW2Q2pmfalXULg==",
+      "audio_token_hex": "470fe2a8ecdb",
+      "qr_token_hex": "99041ed0c69c437aea98"
+    },
+    {
+      "unix_time": 14,
+      "window": 0,
+      "token_hex": "0d6d90da999f6a55d42e",
+      "token_b64": "DW2Q2pmfalXULg==",
+      "audio_token_hex": "470fe2a8ecdb",
+      "qr_token_hex": "99041ed0c69c437aea98"
+    },
+    {
+      "unix_time": 15,
+      "window": 1,
+      "token_hex": "da4d495db94d3e637c1d",
+      "token_b64": "2k1JXblNPmN8HQ==",
+      "audio_token_hex": "582c12ea378f",
+      "qr_token_hex": "7f077a1ed3c39b329698"
+    },
+    {
+      "unix_time": 1764752400,
+      "window": 117650160,
+      "token_hex": "a1605798fe5abd69ad70",
+      "token_b64": "oWBXmP5avWmtcA==",
+      "audio_token_hex": "d253f752f646",
+      "qr_token_hex": "0a7a7040c14bc80601c3"
+    },
+    {
+      "unix_time": 1764752414,
+      "window": 117650160,
+      "token_hex": "a1605798fe5abd69ad70",
+      "token_b64": "oWBXmP5avWmtcA==",
+      "audio_token_hex": "d253f752f646",
+      "qr_token_hex": "0a7a7040c14bc80601c3"
+    },
+    {
+      "unix_time": 1764752415,
+      "window": 117650161,
+      "token_hex": "4e618da202b9f0e6b242",
+      "token_b64": "TmGNogK58OayQg==",
+      "audio_token_hex": "3546d8f176cf",
+      "qr_token_hex": "5c08bb99145a4ab10831"
+    }
+  ],
+  "advert": {
+    "version": 2,
+    "short_id_hex": "1a2b3c4d",
+    "window": 117650160,
+    "window_low": 13040,
+    "payload_hex": "021a2b3c4d32f0a1605798fe5abd69ad70",
+    "manufacturer_id": 65535
+  },
+  "window_recovery": [
+    {
+      "window_low": 13040,
+      "estimate": 117650160,
+      "window": 117650160
+    },
+    {
+      "window_low": 13040,
+      "estimate": 117650200,
+      "window": 117650160
+    },
+    {
+      "window_low": 13040,
+      "estimate": 117645160,
+      "window": 117650160
+    },
+    {
+      "window_low": 65535,
+      "estimate": 117964803,
+      "window": 117964799
+    },
+    {
+      "window_low": 2,
+      "estimate": 117964797,
+      "window": 117964802
+    },
+    {
+      "window_low": 0,
+      "estimate": 32768,
+      "window": 0
+    },
+    {
+      "window_low": 5,
+      "estimate": 0,
+      "window": 5
+    }
+  ],
+  "sound_frame": {
+    "short_id_hex": "1a2b3c4d",
+    "window": 117650161,
+    "window_low": 13041,
+    "audio_token_hex": "3546d8f176cf",
+    "frame_hex": "011a2b3c4d32f13546d8f176cf"
+  },
+  "qr": {
+    "window": 117650160,
+    "qr_token_hex": "0a7a7040c14bc80601c3",
+    "text": "ATZ1:1a2b3c4d:117650160:CnpwQMFLyAYBww"
+  },
+  "checkin": {
+    "json": {
+      "short_id": "1a2b3c4d",
+      "proofs": [
+        {
+          "signal": "audio",
+          "window": 117650161,
+          "token": "NUbY8XbP"
+        },
+        {
+          "signal": "ble",
+          "window": 117650160,
+          "token": "oWBXmP5avWmtcA=="
+        }
+      ],
+      "device_id": "9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3",
+      "client_timestamp": 1764752415250,
+      "gps": "6.5244000,3.3792000,25",
+      "queued": false,
+      "nonce": "AAECAwQFBgcICQoLDA0ODw==",
+      "signature": "MEUCIQDYWNvPuFJZ3zqfDYJ+85DofmWbjp4GcjNmfnr63NnInQIgScnBpu0uo1Jm/vOiUBVPCg22fqDGvgkCyIHX3RHKYJg="
+    },
+    "canonical_message": "attendanz-checkin-v3\nshort_id=1a2b3c4d\nproof=audio,117650161,NUbY8XbP\nproof=ble,117650160,oWBXmP5avWmtcA==\ndevice_id=9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3\nclient_timestamp=1764752415250\ngps=6.5244000,3.3792000,25\nqueued=0\nnonce=AAECAwQFBgcICQoLDA0ODw==",
+    "test_private_key_scalar_hex": "ab97132f92855d1edf556639e91d3de1ddf138cf5e7d0bbcea78dcbde73acf29",
+    "public_key_spki_b64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKME+wsJ2L/AD01HG7FFqF+D3xnEEOl83EnW0FCplCrmfyiWV/bCeAOnpQY0S6SFI62ePrNEFU0kU3n9uF7+onQ=="
+  }
+}

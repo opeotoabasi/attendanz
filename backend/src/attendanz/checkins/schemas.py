@@ -5,8 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from attendanz.crypto.signature import SignedFields
-from attendanz.crypto.token import TOKEN_BYTES
+from attendanz.crypto.signature import Proof, SignedFields
+from attendanz.crypto.token import SIGNAL_TOKEN_BYTES, TOKEN_BYTES
 
 NONCE_BYTES = 16
 MAX_SIGNATURE_BYTES = 80  # DER ECDSA P-256 signatures are at most 72 bytes
@@ -28,41 +28,54 @@ def _b64(expected: int | None = None, maximum: int | None = None) -> AfterValida
     return AfterValidator(check)
 
 
-# Must equal crypto.signature.SIGNAL_NAMES (checked by a unit test).
-Signal = Literal["audio", "ble", "gps", "qr"]
+RoomSignal = Literal["audio", "ble", "qr"]
+
+
+class ProofIn(BaseModel):
+    """One room signal heard: its token for the window it was heard in (token-spec v3)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    signal: RoomSignal
+    window: int = Field(ge=0, lt=2**63)
+    token: Annotated[str, _b64(maximum=TOKEN_BYTES)]
+
+    @model_validator(mode="after")
+    def _token_size(self) -> "ProofIn":
+        size = SIGNAL_TOKEN_BYTES[self.signal]
+        if len(base64.b64decode(self.token)) != size:
+            raise ValueError(f"a {self.signal} token is {size} bytes")
+        return self
+
+    def as_proof(self) -> Proof:
+        return Proof(self.signal, self.window, base64.b64decode(self.token))
 
 
 class CheckinIn(BaseModel):
-    """One check-in as sent by the phone. See docs/token-spec.md section 4."""
+    """One check-in as sent by the phone. See docs/token-spec.md section 6."""
 
     model_config = ConfigDict(extra="forbid")
 
     short_id: str = Field(
-        pattern=r"^[0-9a-f]{8}$", description="The session's short id from the advert, 8 hex"
+        pattern=r"^[0-9a-f]{8}$", description="The session's short id from the signal, 8 hex"
     )
-    window: int = Field(ge=0, lt=2**63)
-    token: Annotated[str, _b64(TOKEN_BYTES)]
+    proofs: list[ProofIn] = Field(min_length=1, max_length=3)
     device_id: uuid.UUID
     client_timestamp: int = Field(ge=0, lt=2**63, description="Unix time in milliseconds")
-    signals: list[Signal] = Field(max_length=4)
     gps: str | None = Field(default=None, pattern=GPS_PATTERN)
     queued: bool = Field(description="True if this check-in waited in the offline queue")
     nonce: Annotated[str, _b64(NONCE_BYTES)]
     signature: Annotated[str, _b64(maximum=MAX_SIGNATURE_BYTES)]
 
     @model_validator(mode="after")
-    def _gps_matches_signal(self) -> "CheckinIn":
-        if len(set(self.signals)) != len(self.signals):
-            raise ValueError("signals must not repeat")
-        if ("gps" in self.signals) != (self.gps is not None):
-            raise ValueError("gps must be given exactly when 'gps' is in signals")
+    def _proofs_in_order(self) -> "CheckinIn":
+        names = [p.signal for p in self.proofs]
+        if names != sorted(set(names)):
+            raise ValueError("proofs must be sorted by signal, one per signal")
         return self
 
     def short_id_int(self) -> int:
         return int(self.short_id, 16)
-
-    def token_bytes(self) -> bytes:
-        return base64.b64decode(self.token)
 
     def nonce_bytes(self) -> bytes:
         return base64.b64decode(self.nonce)
@@ -70,14 +83,16 @@ class CheckinIn(BaseModel):
     def signature_bytes(self) -> bytes:
         return base64.b64decode(self.signature)
 
+    def newest_window(self) -> int:
+        """Names the session (token-spec section 6) and dates an offline check-in."""
+        return max(p.window for p in self.proofs)
+
     def signed_fields(self) -> SignedFields:
         return SignedFields(
             short_id=self.short_id_int(),
-            window=self.window,
-            token=self.token_bytes(),
+            proofs=tuple(p.as_proof() for p in self.proofs),
             device_id=self.device_id,
             client_timestamp_ms=self.client_timestamp,
-            signals=frozenset(self.signals),
             gps=self.gps,
             queued=self.queued,
             nonce=self.nonce_bytes(),

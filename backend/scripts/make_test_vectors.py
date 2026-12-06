@@ -1,5 +1,5 @@
-"""Writes docs/test-vectors/checkin-v2.json: known inputs and outputs for the token,
-Bluetooth advert and signed check-in formats (docs/token-spec.md).
+"""Writes docs/test-vectors/checkin-v3.json: known inputs and outputs for the tokens,
+Bluetooth advert, sound frame, QR text and signed check-in formats (docs/token-spec.md).
 
 The backend tests and the Android tests must both reproduce these exactly.
 Regenerate only when the spec changes:  uv run python scripts/make_test_vectors.py
@@ -15,10 +15,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from attendanz.crypto.advert import ADVERT_VERSION, encode_advert, recover_window
-from attendanz.crypto.signature import SignedFields, canonical_message
+from attendanz.crypto.signature import Proof, SignedFields, canonical_message
 from attendanz.crypto.token import WINDOW_SECONDS, derive_token
 
-OUT = Path(__file__).resolve().parents[2] / "docs" / "test-vectors" / "checkin-v2.json"
+OUT = Path(__file__).resolve().parents[2] / "docs" / "test-vectors" / "checkin-v3.json"
 
 
 def b64(b: bytes) -> str:
@@ -33,12 +33,33 @@ def main() -> None:
     for t in times:
         w = t // WINDOW_SECONDS
         tok = derive_token(secret, session_id, w)
-        tokens.append({"unix_time": t, "window": w, "token_hex": tok.hex(), "token_b64": b64(tok)})
+        tokens.append(
+            {
+                "unix_time": t,
+                "window": w,
+                "token_hex": tok.hex(),
+                "token_b64": b64(tok),
+                "audio_token_hex": derive_token(secret, session_id, w, "audio").hex(),
+                "qr_token_hex": derive_token(secret, session_id, w, "qr").hex(),
+            }
+        )
 
     window = 1_764_752_400 // WINDOW_SECONDS
     token = derive_token(secret, session_id, window)
     short_id = 0x1A2B3C4D
     advert = encode_advert(short_id, window, token)
+    audio_token = derive_token(secret, session_id, window + 1, "audio")
+    # Sound frame (token-spec section 4): version 1, short id, window low 16 bits, token.
+    sound_frame = (
+        bytes([1])
+        + short_id.to_bytes(4, "big")
+        + ((window + 1) % 65536).to_bytes(2, "big")
+        + audio_token
+    )
+    qr_token = derive_token(secret, session_id, window, "qr")
+    qr_text = f"ATZ1:{short_id:08x}:{window}:" + base64.urlsafe_b64encode(qr_token).decode(
+        "ascii"
+    ).rstrip("=")
 
     # Rebuilding the full window from its low 16 bits and the phone's own clock estimate.
     recovery = []
@@ -62,11 +83,9 @@ def main() -> None:
     )
     fields = SignedFields(
         short_id=short_id,
-        window=window,
-        token=token,
+        proofs=(Proof("audio", window + 1, audio_token), Proof("ble", window, token)),
         device_id=uuid.UUID("9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3"),
-        client_timestamp_ms=1_764_752_403_250,
-        signals=frozenset({"gps", "ble"}),
+        client_timestamp_ms=1_764_752_415_250,
         gps="6.5244000,3.3792000,25",
         queued=False,
         nonce=bytes(range(16)),
@@ -92,14 +111,23 @@ def main() -> None:
             "manufacturer_id": 0xFFFF,
         },
         "window_recovery": recovery,
+        "sound_frame": {
+            "short_id_hex": f"{short_id:08x}",
+            "window": window + 1,
+            "window_low": (window + 1) % 65536,
+            "audio_token_hex": audio_token.hex(),
+            "frame_hex": sound_frame.hex(),
+        },
+        "qr": {"window": window, "qr_token_hex": qr_token.hex(), "text": qr_text},
         "checkin": {
             "json": {
                 "short_id": f"{fields.short_id:08x}",
-                "window": fields.window,
-                "token": b64(fields.token),
+                "proofs": [
+                    {"signal": p.signal, "window": p.window, "token": b64(p.token)}
+                    for p in fields.proofs
+                ],
                 "device_id": str(fields.device_id),
                 "client_timestamp": fields.client_timestamp_ms,
-                "signals": ["ble", "gps"],
                 "gps": fields.gps,
                 "queued": fields.queued,
                 "nonce": b64(fields.nonce),

@@ -13,7 +13,7 @@ from typing import Any, Protocol
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from attendanz.crypto.signature import SignedFields, canonical_message
+from attendanz.crypto.signature import Proof, SignedFields, canonical_message
 from attendanz.crypto.token import derive_token
 
 
@@ -51,27 +51,37 @@ class FakePhone:
         short_id: int | None = None,
         client_timestamp_ms: int | None = None,
         signals: tuple[str, ...] = ("ble",),
+        windows: dict[str, int] | None = None,
         gps: str | None = None,
         queued: bool = False,
         nonce: bytes | None = None,
         device_id: uuid.UUID | None = None,
         token: bytes | None = None,
+        tokens: dict[str, bytes] | None = None,
         sign_with: ec.EllipticCurvePrivateKey | None = None,
     ) -> dict[str, Any]:
-        """A signed check-in for `session` as heard in `window`. Keyword overrides build
-        deliberately wrong check-ins (wrong secret, short id, token, key...)."""
+        """A signed check-in for `session` with a proof for each room signal in `signals`,
+        heard in `window` (or `windows[signal]`). Keyword overrides build deliberately wrong
+        check-ins (wrong secret, short id, token, key...): `token` replaces the Bluetooth
+        token, `tokens` any signal's."""
         device = device_id or self.device_id
         assert device is not None, "bind the phone first"
         key = secret if secret is not None else session.secret
+        wrong = dict(tokens or {})
+        if token is not None:
+            wrong["ble"] = token
+        proofs = []
+        for signal in sorted(signals):
+            w = (windows or {}).get(signal, window)
+            tok = wrong.get(signal) or derive_token(key, session.id, w, signal)
+            proofs.append(Proof(signal, w, tok))
         fields = SignedFields(
             short_id=short_id if short_id is not None else session.short_id,
-            window=window,
-            token=token if token is not None else derive_token(key, session.id, window),
+            proofs=tuple(proofs),
             device_id=device,
             client_timestamp_ms=(
                 client_timestamp_ms if client_timestamp_ms is not None else window * 15_000 + 3_000
             ),
-            signals=frozenset(signals),
             gps=gps,
             queued=queued,
             nonce=nonce if nonce is not None else os.urandom(16),
@@ -79,11 +89,12 @@ class FakePhone:
         sig = (sign_with or self.key).sign(canonical_message(fields), ec.ECDSA(hashes.SHA256()))
         return {
             "short_id": f"{fields.short_id:08x}",
-            "window": fields.window,
-            "token": b64(fields.token),
+            "proofs": [
+                {"signal": p.signal, "window": p.window, "token": b64(p.token)}
+                for p in fields.proofs
+            ],
             "device_id": str(fields.device_id),
             "client_timestamp": fields.client_timestamp_ms,
-            "signals": sorted(fields.signals),
             "gps": fields.gps,
             "queued": fields.queued,
             "nonce": b64(fields.nonce),

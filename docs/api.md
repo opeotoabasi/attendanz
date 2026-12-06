@@ -42,7 +42,7 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/sessions/active` | student | Live sessions for courses I take (no secret) |
 | GET | `/sessions/running` | rep, assistant | Live sessions of courses I run (no secret), to resume or end them from any phone |
 | GET | `/sessions/{id}/checkins` | rep, assistant | Attendance for a session |
-| POST | `/checkins` | student | 1–50 signed check-ins, each naming its session by short id; each result gives the matched `session_id`. See `token-spec.md` |
+| POST | `/checkins` | student | 1–50 signed check-ins (payload v3: one proof per room signal heard), each naming its session by short id; each result gives the matched `session_id`. See `token-spec.md` section 6 and ADR 0015 |
 
 Admins pass every rep/assistant check. There is no admin API: rep codes come from
 `backend/scripts/rep_codes.py`, and the admin role is set directly in the database.

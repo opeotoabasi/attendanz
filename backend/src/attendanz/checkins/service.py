@@ -10,13 +10,16 @@ Order of checks (ADR 0004 says which outcomes reject and which go to review):
   6. Nonce never seen before                 -> else REJECT  replayed_nonce
   7. Not already checked in to this session  -> else REJECT  already_checked_in
   8. Within 24 h of the session closing      -> else REJECT  offline_too_late (ADR 0008)
-  9. Token, window, device status, role      -> problems become FLAGS (stored, sent to review)
- 10. Score and status (scoring stub)
+  9. Each proof, device status, role, tier  -> problems become FLAGS (stored, sent to review)
+ 10. Score and status (ADR 0015)
 
-The phone names the session by its 32-bit short id (from the Bluetooth advert), not its
-UUID, because an offline phone never learns the UUID. The short id is unique among live
-sessions, so the short id plus the window the token was heard in identifies the session
-(docs/token-spec.md section 4, ADR 0009).
+The phone names the session by its 32-bit short id (from the advert or sound frame), not
+its UUID, because an offline phone never learns the UUID. The short id is unique among live
+sessions, so the short id plus the newest window a token was heard in identifies the
+session (docs/token-spec.md section 6, ADR 0009).
+
+Each room signal comes with its own proof (token-spec v3). A signal counts only if its
+proof passes every check; a failed proof raises its flag.
 
 Never logs tokens, nonces, signatures or secrets.
 """
@@ -53,7 +56,7 @@ from attendanz.models import (
     User,
     UserRole,
 )
-from attendanz.scoring import Flag, ScoreInput, decide
+from attendanz.scoring import Flag, ScoreInput, decide, tier_flags
 
 log = logging.getLogger(__name__)
 
@@ -133,7 +136,8 @@ def process_checkin(
     meta: RequestMeta,
 ) -> Outcome:
     """Verify one check-in and store it unless it is rejected. Caller commits."""
-    found = find_session(db, user, item.short_id_int(), item.window)
+    newest = item.newest_window()
+    found = find_session(db, user, item.short_id_int(), newest)
     if isinstance(found, str):
         return _reject(found, user, None)
     session = found
@@ -142,7 +146,8 @@ def process_checkin(
     if device is None:
         return _reject(Reject.UNKNOWN_DEVICE, user, session.id)
 
-    message = canonical_message(item.signed_fields())
+    fields = item.signed_fields()
+    message = canonical_message(fields)
     if not verify_signature(device.public_key, message, item.signature_bytes()):
         return _reject(Reject.BAD_SIGNATURE, user, session.id)
 
@@ -164,32 +169,40 @@ def process_checkin(
         return _reject(Reject.OFFLINE_TOO_LATE, user, session.id)
 
     # --- Place and time --------------------------------------------------------------------
-    fresh = is_fresh(item.window, now)
+    fresh = is_fresh(newest, now)
     offline = item.queued and not fresh
-    if not fresh and not item.queued:
-        flags.append(Flag.STALE_TOKEN)
     if offline:
-        if item.window > window_at(now) + WINDOW_TOLERANCE:
+        if newest > window_at(now) + WINDOW_TOLERANCE:
             flags.append(Flag.WINDOW_IN_FUTURE)
         # The phone's clock is the only evidence of when an offline check-in happened, so
-        # its timestamp must at least agree with the window it claims.
-        if abs(window_at_ms(item.client_timestamp) - item.window) > WINDOW_TOLERANCE:
+        # its timestamp must at least agree with the windows it claims.
+        if abs(window_at_ms(item.client_timestamp) - newest) > WINDOW_TOLERANCE:
             flags.append(Flag.CLIENT_TIME_MISMATCH)
 
-    if not window_in_session(item.window, session.started_at, closes_at):
-        flags.append(Flag.WINDOW_OUTSIDE_SESSION)
-
     try:
-        secret = box.open(session.secret_enc, session.id.bytes)
+        secret: bytes | None = box.open(session.secret_enc, session.id.bytes)
     except InvalidTag:
         # Server-side fault (wrong key): do not blame the student; review instead.
         log.error("session secret failed to decrypt session=%s", session.id)
         secret = None
-    if secret is None or not token_matches(secret, session.id, item.window, item.token_bytes()):
-        flags.append(Flag.TOKEN_MISMATCH)
 
-    if not {"ble", "audio", "qr"} & set(item.signals):
-        flags.append(Flag.NO_ROOM_SIGNAL)
+    proven: list[str] = []
+    for proof in fields.proofs:
+        problems = []
+        if not item.queued and not is_fresh(proof.window, now):
+            problems.append(Flag.STALE_TOKEN)
+        if not window_in_session(proof.window, session.started_at, closes_at):
+            problems.append(Flag.WINDOW_OUTSIDE_SESSION)
+        if secret is None or not token_matches(
+            secret, session.id, proof.window, proof.token, proof.signal
+        ):
+            problems.append(Flag.TOKEN_MISMATCH)
+        if problems:
+            flags.extend(p for p in problems if p not in flags)
+        else:
+            proven.append(proof.signal)
+
+    flags.extend(tier_flags(session.tier, proven))
 
     # --- Person and device -----------------------------------------------------------------
     if device.user_id != user.id:
@@ -205,16 +218,17 @@ def process_checkin(
     if course is not None and role_in(db, course.class_id, user) is not None:
         flags.append(Flag.CLASS_REP_SELF_CHECKIN)  # rep or assistant: ADR 0003, 0013
 
-    score, status = decide(ScoreInput(signals=item.signals, offline=offline, flags=flags))
+    score, status = decide(ScoreInput(proven=proven, offline=offline, flags=flags))
 
     checkin = Checkin(
         session_id=session.id,
         user_id=user.id,
         device_id=device.id,
-        window=item.window,
+        window=newest,
         client_timestamp_ms=item.client_timestamp,
         received_at=now,
-        signals=sorted(item.signals),
+        signals=sorted(fields.signals),
+        proven_signals=proven,
         gps=item.gps,
         nonce=nonce,
         offline=offline,
