@@ -18,9 +18,9 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from attendanz.models import ClassSession, Course, Lecture, SchoolClass, TimetableSlot
+from attendanz.prepared import retire
 
 WAT = timezone(timedelta(hours=1), "WAT")
-EARLY_START = timedelta(minutes=15)  # a lecture's session may start this early
 
 
 def today_wat(now: datetime) -> date:
@@ -43,6 +43,8 @@ def _dates(slot: TimetableSlot, first: date, last: date) -> list[date]:
 def sync_lectures(db: Session, course: Course, klass: SchoolClass, now: datetime) -> None:
     """Caller commits."""
     today = today_wat(now)
+    # Sessions made ahead for the old times are replaced (ADR 0018): phones download new ones.
+    retire(db, now, course_ids=[course.id])
     slots = list(db.scalars(select(TimetableSlot).where(TimetableSlot.course_id == course.id)))
     wanted: dict[tuple[uuid.UUID | None, date], TimetableSlot] = {}
     if klass.semester_start and klass.semester_end:
@@ -51,7 +53,9 @@ def sync_lectures(db: Session, course: Course, klass: SchoolClass, now: datetime
             for d in _dates(slot, first, klass.semester_end):
                 wanted[(slot.id, d)] = slot
 
-    has_session = exists().where(ClassSession.lecture_id == Lecture.id)
+    has_session = exists().where(
+        ClassSession.lecture_id == Lecture.id, ClassSession.prepared.is_(False)
+    )
     future = db.scalars(
         select(Lecture).where(
             Lecture.course_id == course.id,

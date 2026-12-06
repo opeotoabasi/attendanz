@@ -274,6 +274,9 @@ class ClassSession(Base):
         ForeignKey("lectures.id", ondelete="SET NULL"), index=True
     )
     relay_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Made ahead for a planned lecture and not yet started by anyone (ADR 0018). Until then
+    # started_at is the earliest start the lecture allows and expires_at the lecture's end.
+    prepared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # 32-bit id carried in the Bluetooth advert (token-spec section 3).
     short_id: Mapped[int] = mapped_column(BigInteger, index=True)
     secret_enc: Mapped[bytes] = mapped_column(LargeBinary)
@@ -285,7 +288,12 @@ class ClassSession(Base):
         return self.ended_at or self.expires_at
 
     def is_live(self, now: datetime) -> bool:
-        return self.ended_at is None and now < self.expires_at
+        """Started by someone and not over: what reps resume and end."""
+        return not self.prepared and self.is_open(now)
+
+    def is_open(self, now: datetime) -> bool:
+        """Students can check in: started (or prepared, inside its window) and not over."""
+        return self.ended_at is None and self.started_at <= now < self.expires_at
 
 
 class Checkin(Base):

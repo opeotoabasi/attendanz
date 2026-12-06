@@ -53,6 +53,7 @@ from attendanz.models import (
     Course,
     Device,
     DeviceStatus,
+    Lecture,
     User,
     UserRole,
 )
@@ -164,6 +165,11 @@ def process_checkin(
         return _reject(Reject.ALREADY_CHECKED_IN, user, session.id)
 
     flags: list[str] = []
+    # A phone may have started a lecture the server had cancelled meanwhile (ADR 0018).
+    if session.lecture_id is not None:
+        cancelled = db.scalar(select(Lecture.cancelled_at).where(Lecture.id == session.lecture_id))
+        if cancelled is not None:
+            flags.append(Flag.LECTURE_CANCELLED)
     closes_at = session.closes_at()
     if now > closes_at + timedelta(hours=settings.offline_grace_hours):
         return _reject(Reject.OFFLINE_TOO_LATE, user, session.id)

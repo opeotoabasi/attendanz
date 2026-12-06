@@ -24,6 +24,7 @@ class Flag:
     CLIENT_TIME_MISMATCH = "client_time_mismatch"
     NO_ROOM_SIGNAL = "no_room_signal"  # no proof passed
     MISSING_REQUIRED_SIGNAL = "missing_required_signal"  # the tier needs another signal
+    LECTURE_CANCELLED = "lecture_cancelled"  # a phone started a lecture the server cancelled
     DEVICE_NOT_BOUND_TO_USER = "device_not_bound_to_user"
     DEVICE_REVOKED = "device_revoked"
     DEVICE_PENDING_REVERIFICATION = "device_pending_reverification"

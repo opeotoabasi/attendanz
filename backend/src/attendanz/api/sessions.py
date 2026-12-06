@@ -3,9 +3,8 @@
 import base64
 import logging
 import os
-import secrets
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
@@ -25,7 +24,7 @@ from attendanz.models import (
     Tier,
     User,
 )
-from attendanz.timetable import EARLY_START
+from attendanz.prepared import EARLY_START, new_short_id, prepare_for, short_hex
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/sessions", tags=["sessions"])
@@ -81,15 +80,30 @@ class AttendanceRow(BaseModel):
     received_at: datetime
 
 
-def _short_hex(short_id: int) -> str:
-    return f"{short_id:08x}"
+class PreparedOut(BroadcastOut):
+    """A session made ahead for a planned lecture (ADR 0018). Reps' phones keep it so they
+    can start the lecture with no internet."""
+
+    course_id: uuid.UUID
+    course_code: str
+    course_title: str
+    lecture_starts_at: datetime
+    lecture_ends_at: datetime
+    venue: str | None
+
+
+class ReportIn(BaseModel):
+    """What a phone that started a prepared session offline tells the server later."""
+
+    started_at: datetime
+    ended_at: datetime | None = None
 
 
 def _broadcast(s: ClassSession, box: SecretBox, now: datetime) -> BroadcastOut:
     secret = box.open(s.secret_enc, s.id.bytes)
     return BroadcastOut(
         session_id=s.id,
-        short_id=_short_hex(s.short_id),
+        short_id=short_hex(s.short_id),
         secret=base64.b64encode(secret).decode("ascii"),
         window_seconds=WINDOW_SECONDS,
         server_time_ms=int(now.timestamp() * 1000),
@@ -98,16 +112,6 @@ def _broadcast(s: ClassSession, box: SecretBox, now: datetime) -> BroadcastOut:
         tier=s.tier,
         relay_enabled=s.relay_enabled,
         lecture_id=s.lecture_id,
-    )
-
-
-def _live_short_ids(db: DB, now: datetime) -> set[int]:
-    return set(
-        db.scalars(
-            select(ClassSession.short_id).where(
-                ClassSession.ended_at.is_(None), ClassSession.expires_at > now
-            )
-        )
     )
 
 
@@ -155,6 +159,7 @@ def start_session(
     live = db.scalar(
         select(ClassSession.id).where(
             ClassSession.course_id == body.course_id,
+            ClassSession.prepared.is_(False),
             ClassSession.ended_at.is_(None),
             ClassSession.expires_at > now,
         )
@@ -162,26 +167,42 @@ def start_session(
     if live is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "this course already has a live session")
 
-    taken = _live_short_ids(db, now)
-    short_id = secrets.randbits(32)
-    while short_id in taken:
-        short_id = secrets.randbits(32)
-
-    session_id = uuid.uuid4()
-    secret = os.urandom(SECRET_BYTES)
-    s = ClassSession(
-        id=session_id,
-        course_id=body.course_id,
-        started_by=user.id,
-        tier=body.tier,
-        lecture_id=body.lecture_id,
-        relay_enabled=body.relay_enabled,
-        short_id=short_id,
-        secret_enc=box.seal(secret, session_id.bytes),
-        started_at=now,
-        expires_at=now + timedelta(hours=settings.session_max_hours),
-    )
-    db.add(s)
+    # A planned lecture may already have a session made ahead: every phone of the class then
+    # broadcasts that same one (ADR 0018). Its started_at stays the earliest start the lecture
+    # allows, so tokens from a phone that started it offline earlier are still inside it.
+    s = None
+    if body.lecture_id is not None:
+        s = db.scalar(
+            select(ClassSession)
+            .where(
+                ClassSession.lecture_id == body.lecture_id,
+                ClassSession.prepared.is_(True),
+                ClassSession.ended_at.is_(None),
+            )
+            .with_for_update()
+        )
+    if s is not None:
+        s.prepared = False
+        s.started_by = user.id
+        s.tier = body.tier
+        s.relay_enabled = body.relay_enabled
+        s.expires_at = now + timedelta(hours=settings.session_max_hours)
+    else:
+        session_id = uuid.uuid4()
+        secret = os.urandom(SECRET_BYTES)
+        s = ClassSession(
+            id=session_id,
+            course_id=body.course_id,
+            started_by=user.id,
+            tier=body.tier,
+            lecture_id=body.lecture_id,
+            relay_enabled=body.relay_enabled,
+            short_id=new_short_id(db, now),
+            secret_enc=box.seal(secret, session_id.bytes),
+            started_at=now,
+            expires_at=now + timedelta(hours=settings.session_max_hours),
+        )
+        db.add(s)
     db.commit()
     log.info(
         "session started session=%s course=%s by=%s tier=%s lecture=%s",
@@ -204,6 +225,7 @@ def active_sessions(user: Student, db: DB, clock: AppClock) -> list[SessionOut]:
         .where(
             Course.id.in_(enrolled_courses(user)),
             ClassSession.ended_at.is_(None),
+            ClassSession.started_at <= now,
             ClassSession.expires_at > now,
         )
         .order_by(ClassSession.started_at)
@@ -223,6 +245,7 @@ def running_sessions(user: CurrentUser, db: DB, clock: AppClock) -> list[Session
         .join(ClassRoleRow, ClassRoleRow.class_id == Course.class_id)
         .where(
             ClassRoleRow.user_id == user.id,
+            ClassSession.prepared.is_(False),
             ClassSession.ended_at.is_(None),
             ClassSession.expires_at > now,
         )
@@ -237,13 +260,74 @@ def _session_out(s: ClassSession, c: Course) -> SessionOut:
         course_id=c.id,
         course_code=c.code,
         course_title=c.title,
-        short_id=_short_hex(s.short_id),
+        short_id=short_hex(s.short_id),
         tier=s.tier,
         lecture_id=s.lecture_id,
         started_at=s.started_at,
         expires_at=s.expires_at,
         ended_at=s.ended_at,
     )
+
+
+@router.get("/prepared")
+def prepared_sessions(
+    user: CurrentUser, db: DB, clock: AppClock, box: AppSecretBox
+) -> list[PreparedOut]:
+    """Sessions made ahead for the planned lectures of my classes in the next 24 hours, with
+    their secrets, so this phone can start one with no internet (ADR 0018). Reps and
+    assistants only; nobody else has a class to run."""
+    now = clock.now()
+    made = prepare_for(db, user, now, box)
+    db.commit()
+    out = []
+    for s, course, lecture in made:
+        b = _broadcast(s, box, now)
+        out.append(
+            PreparedOut(
+                **b.model_dump(),
+                course_id=course.id,
+                course_code=course.code,
+                course_title=course.title,
+                lecture_starts_at=lecture.starts_at.astimezone(UTC),
+                lecture_ends_at=lecture.ends_at.astimezone(UTC),
+                venue=lecture.venue,
+            )
+        )
+    return out
+
+
+@router.post("/{session_id}/report")
+def report_offline_start(
+    session_id: uuid.UUID,
+    body: ReportIn,
+    user: CurrentUser,
+    db: DB,
+    clock: AppClock,
+    settings: AppSettings,
+) -> SessionOut:
+    """A phone that started a prepared session with no internet says so now (ADR 0018).
+
+    The session counts as started. `started_at` stays the earliest start the lecture allows,
+    so no token already issued falls outside it; the reported start only sets how long the
+    session lasts, as for an online start."""
+    s = _get_session(db, session_id)
+    course = require_course_runner(db, s.course_id, user)
+    now = clock.now()
+    if s.prepared:
+        if s.ended_at is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "that session was replaced after the timetable changed",
+            )
+        started = min(max(body.started_at, s.started_at), now)
+        s.prepared = False
+        s.started_by = user.id
+        s.expires_at = max(s.expires_at, started + timedelta(hours=settings.session_max_hours))
+    if body.ended_at is not None and s.ended_at is None:
+        s.ended_at = min(max(body.ended_at, s.started_at), s.expires_at, now)
+    db.commit()
+    log.info("offline session reported session=%s by=%s", s.id, user.id)
+    return _session_out(s, course)
 
 
 @router.get("/{session_id}/broadcast")
@@ -265,7 +349,8 @@ def end_session(session_id: uuid.UUID, user: CurrentUser, db: DB, clock: AppCloc
     require_course_runner(db, s.course_id, user)
     now = clock.now()
     if s.ended_at is None:
-        s.ended_at = min(now, s.expires_at)
+        s.prepared = False
+        s.ended_at = min(max(now, s.started_at), s.expires_at)
         db.commit()
         log.info("session ended session=%s by=%s", s.id, user.id)
     course = db.get(Course, s.course_id)

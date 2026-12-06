@@ -37,6 +37,26 @@ moment. Students can already check in offline (ADR 0008).
   new secrets, so the removed person's copies are useless. The other phones download the
   new ones.
 
+## As built on the server (2026-12-06)
+
+- A prepared session is a normal session row with `prepared` set. Until someone starts it,
+  `started_at` is the earliest start the lecture allows (15 minutes before) and `expires_at`
+  is the lecture's end. It is made on the first `GET /sessions/prepared` by a rep or
+  assistant of the class (no background job), and lists on students' `/sessions/active`
+  inside that window, so a student's app knows to accept its adverts.
+- **Starting online** converts the lecture's prepared session (same id, secret and short id
+  on every phone); `started_at` stays the early bound so tokens a phone already issued
+  offline stay inside the session.
+- **Reporting** (`POST /sessions/{id}/report`) marks it started, sets how long it lasts as
+  for an online start, and records the end. `started_at` is not moved.
+- **Dropping is retiring**: `ended_at` is set to now and nothing is deleted. It happens when
+  the timetable changes, a lecture is cancelled, or an assistant is removed. A phone that
+  started it offline still finds its session; windows after the retirement fall outside the
+  session and go to review (`window_outside_session`), and check-ins for a cancelled lecture
+  also get `lecture_cancelled`. Never a lost check-in, never a hard reject.
+- **Tier**: an offline start is always Lecture. Choosing Test needs the internet to start,
+  because a Test's rules must be known to the server before the first check-in arrives.
+
 ## Risks (threat model)
 
 - Secrets sit on reps' phones up to 24 hours ahead. Someone with a rep's unlocked,

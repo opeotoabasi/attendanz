@@ -20,6 +20,7 @@ from attendanz.models import (
     TimetableSlot,
     UserRole,
 )
+from attendanz.prepared import retire
 from attendanz.timetable import at_wat, sync_lectures, today_wat
 
 router = APIRouter(tags=["timetable"])
@@ -203,6 +204,7 @@ def cancel_lecture(lecture_id: uuid.UUID, user: CurrentUser, db: DB, clock: AppC
         raise HTTPException(status.HTTP_409_CONFLICT, "attendance was already taken for it")
     if lecture.cancelled_at is None:
         lecture.cancelled_at = clock.now()
+        retire(db, clock.now(), lecture_ids=[lecture.id])
     db.commit()
     return _lecture_out(db, lecture, course, clock.now(), runs=True, takes=False)
 
@@ -253,7 +255,7 @@ def my_lectures(
 def _latest_session(db: DB, lecture: Lecture) -> ClassSession | None:
     return db.scalar(
         select(ClassSession)
-        .where(ClassSession.lecture_id == lecture.id)
+        .where(ClassSession.lecture_id == lecture.id, ClassSession.prepared.is_(False))
         .order_by(ClassSession.started_at.desc())
         .limit(1)
     )

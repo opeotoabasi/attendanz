@@ -17,7 +17,8 @@ from attendanz.api.courses import student_by_email
 from attendanz.classes import class_of, get_class, require_class_runner, require_rep, role_in
 from attendanz.deps import DB, AppClock, AppSettings, CurrentUser, Student
 from attendanz.identity import UnrecognisedEmail
-from attendanz.models import ClassRole, ClassRoleRow, SchoolClass, User, UserRole
+from attendanz.models import ClassRole, ClassRoleRow, Course, SchoolClass, User, UserRole
+from attendanz.prepared import retire
 from attendanz.timetable import sync_class
 
 router = APIRouter(prefix="/classes", tags=["classes"])
@@ -191,10 +192,18 @@ def add_assistant(
 
 
 @router.delete("/{class_id}/assistants/{user_id}", status_code=204)
-def remove_assistant(class_id: uuid.UUID, user_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
+def remove_assistant(
+    class_id: uuid.UUID, user_id: uuid.UUID, user: CurrentUser, db: DB, clock: AppClock
+) -> None:
     require_rep(db, class_id, user)
     row = db.get(ClassRoleRow, (class_id, user_id))
     if row is None or row.role is not ClassRole.ASSISTANT:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "not an assistant of this class")
     db.delete(row)
+    # Their phone may hold secrets of sessions made ahead: replace them (ADR 0018).
+    retire(
+        db,
+        clock.now(),
+        course_ids=db.scalars(select(Course.id).where(Course.class_id == class_id)).all(),
+    )
     db.commit()
