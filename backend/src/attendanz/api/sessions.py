@@ -90,6 +90,9 @@ class PreparedOut(BroadcastOut):
     lecture_starts_at: datetime
     lecture_ends_at: datetime
     venue: str | None
+    # How long a session lasts once started, so a phone can start one with no internet and
+    # stop at the same time as an online start would.
+    max_session_seconds: int
 
 
 class ReportIn(BaseModel):
@@ -271,7 +274,7 @@ def _session_out(s: ClassSession, c: Course) -> SessionOut:
 
 @router.get("/prepared")
 def prepared_sessions(
-    user: CurrentUser, db: DB, clock: AppClock, box: AppSecretBox
+    user: CurrentUser, db: DB, clock: AppClock, box: AppSecretBox, settings: AppSettings
 ) -> list[PreparedOut]:
     """Sessions made ahead for the planned lectures of my classes in the next 24 hours, with
     their secrets, so this phone can start one with no internet (ADR 0018). Reps and
@@ -291,6 +294,7 @@ def prepared_sessions(
                 lecture_starts_at=lecture.starts_at.astimezone(UTC),
                 lecture_ends_at=lecture.ends_at.astimezone(UTC),
                 venue=lecture.venue,
+                max_session_seconds=settings.session_max_hours * 3600,
             )
         )
     return out

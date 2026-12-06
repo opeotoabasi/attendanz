@@ -55,6 +55,7 @@ def test_a_rep_gets_the_sessions_of_lectures_in_the_next_24_hours(
     assert row["lecture_starts_at"] == "2026-12-03T09:00:00Z"
     assert row["lecture_ends_at"] == "2026-12-03T11:00:00Z"
     assert len(base64.b64decode(row["secret"])) == 32
+    assert row["max_session_seconds"] == 4 * 3600
     # The same session every time, on any phone of the class.
     assert prepared(api, planned.rep) == [
         {**row, "server_time_ms": prepared(api, planned.rep)[0]["server_time_ms"]}
