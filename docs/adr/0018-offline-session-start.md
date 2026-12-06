@@ -1,6 +1,6 @@
 # 0018: Starting a planned lecture with no internet
 
-Date: 2026-12-05. Status: accepted (Phase 3 plan).
+Date: 2026-12-05. Status: accepted (Phase 3 plan); built 2026-12-06 (see "As built").
 
 **Context:** the offline roadmap (2026-12-05) puts this in Phase 3. Today a session's
 secret comes from the server when it starts, so the rep's phone needs the internet at that
@@ -56,6 +56,20 @@ moment. Students can already check in offline (ADR 0008).
   also get `lecture_cancelled`. Never a lost check-in, never a hard reject.
 - **Tier**: an offline start is always Lecture. Choosing Test needs the internet to start,
   because a Test's rules must be known to the server before the first check-in arrives.
+
+## As built on the phone (2026-12-06)
+
+- Downloaded on opening the rep's screens and by a background job twice a day while online
+  (the job is scheduled once a person is known to run a class). Stored in the app's database
+  with the secret encrypted by a Keystore key (no fingerprint), and removed at sign-out.
+- With no internet, the rep's screen lists the downloaded lectures with **Start (no
+  internet)** inside the same time rule as the server (15 minutes before until the end;
+  `LectureWindow` in `:core`). Pressing a lecture's normal Start with no internet falls back to
+  the same thing.
+- The broadcast service runs a session this phone started offline from the stored details
+  (same 15 s tokens; it stops 4 hours after the start, as an online one). Starting and ending
+  are remembered and sent to the server by a background job as soon as there is a network.
+- A report the server refuses (409, the session was replaced) drops the stored copy.
 
 ## Risks (threat model)
 

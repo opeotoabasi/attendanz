@@ -73,7 +73,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Tiers: Lecture and Tutorial need one proven signal (Tutorial's selfie sample waits for Phase 4); Test needs proven Bluetooth and sound. Score: 100 for Bluetooth or sound, 60 for QR only (so review), −20 offline; accepted only with no flags and ≥ 70. (0015)
 - Sound token: our own modem in `:core` (near-ultrasound 18–19.5 kHz, audible setting as fallback, Reed–Solomon), no native code. (0016)
 - QR: ZXing core + CameraX; Show QR on the rep's phone, Scan QR for students. (0017)
-- Offline start: planned lectures in the next 24 h are prepared on the server and downloaded by reps' phones; unscheduled sessions need the internet. BLE relay stays out of Phase 3. (0018)
+- Offline start: planned lectures in the next 24 h are prepared on the server and downloaded by reps' phones; unscheduled sessions need the internet. An offline start is always Lecture tier. Prepared sessions are retired (not deleted) when the timetable changes, a lecture is cancelled or an assistant is removed. BLE relay stays out of Phase 3. (0018)
 - Microphone and camera only during check-in, nothing kept; consent asked again for the new text. (0019)
 
 ## Privacy and security rules
@@ -84,7 +84,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 ## Phases
 1. Backend core: users, courses, sessions, token generation and verification, check-in endpoint, scoring stub. Done when unit tests cover token freshness, replay, and wrong-device cases.
 2. Android app: login, lecturer session start with BLE broadcast, student scan, biometric-bound signing, offline queue. Code done 2026-12-05; hardware behaviour awaits docs/manual-tests/phase-2-two-phones.md on real phones.
-3. Tiers, audio token, QR fallback, confidence scoring.
+3. Tiers, audio token, QR fallback, confidence scoring, offline start. Code done 2026-12-06; sound range, camera scanning and offline start on real phones await docs/manual-tests/phase-3-sound-qr-offline.md.
 4. Selfie capture, face enrolment, review queue.
 5. Reports, export, hardening, pilot.
 

@@ -8,8 +8,8 @@ needs the camera. CLAUDE.md says to ask before any new personal data collection
 
 ## Decision
 
-- **What is used:** the student's microphone, only while Find my class is searching (at
-  most about 20 seconds), and the camera, only while Scan QR is open. On the rep's phone,
+- **What is used:** the student's microphone, only after the student taps Listen for sound
+  (at most a minute), and the camera, only while Scan QR code is open. On the rep's phone,
   the speaker plays the sound; no microphone or camera.
 - **What is kept:** nothing. Sound and camera frames stay in the phone's memory and are
   thrown away as soon as the token is read. Only the token goes into the signed check-in,

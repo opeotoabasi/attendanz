@@ -59,10 +59,11 @@ work, and its reliability on cheap phones is unknown until the Phase 3 tests.
   Android 14+ needs the service to declare media playback too. The app warns when the
   media volume is low. For a big hall, the rep can connect the phone to the hall's
   loudspeakers (cable or Bluetooth speaker); the audible setting may carry better there.
-- **Student:** the microphone listens only while **Find my class** is searching, at most
-  about 20 seconds, and only if the session needs sound or Bluetooth was not heard. The
-  sound stays in memory, is never saved or sent, and only the decoded frame becomes a
-  proof. Microphone permission is asked at that moment (ADR 0019).
+- **Student (as built):** the microphone listens only after the student taps **Listen for
+  sound**, for at most a minute or until they tap Stop. It is a separate button, not part of
+  Find my class, so the microphone never starts by itself; a Test session reminds the student
+  to use it. The sound stays in memory, is never saved or sent, and only the decoded frame
+  becomes a proof. Microphone permission is asked at that moment (ADR 0019).
 
 ## Risks to measure in the Phase 3 phone tests
 
