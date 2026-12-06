@@ -26,6 +26,7 @@ import dev.attendanz.app.ui.CourseViewModel
 import dev.attendanz.app.ui.HomeScreen
 import dev.attendanz.app.ui.HomeViewModel
 import dev.attendanz.app.ui.MainViewModel
+import dev.attendanz.app.ui.QrShowScreen
 import dev.attendanz.app.ui.RunnerViewModel
 import dev.attendanz.app.ui.Screen
 import dev.attendanz.app.ui.SignInScreen
@@ -68,7 +69,7 @@ class MainActivity : FragmentActivity() {
                                     onQueued = { SyncWorker.request(container.app) },
                                 )
                             }
-                            // Pages: "home", "class", or "course:<id>". No navigation library.
+                            // Pages: "home", "class", "course:<id>", "qr-show" or "qr-scan". No navigation library.
                             var page by rememberSaveable { mutableStateOf("home") }
                             // Leaving a page reloads what it may have changed: the class's
                             // lectures, and the courses the home screen can start sessions for.
@@ -83,6 +84,7 @@ class MainActivity : FragmentActivity() {
                             }
                             BackHandler(enabled = page != "home", onBack = back)
                             when {
+                                page == "qr-show" -> QrShowScreen(container.broadcast, onBack = back)
                                 page == "class" -> ClassScreen(klass, onOpenCourse = { page = "course:$it" }, onBack = back)
                                 page.startsWith("course:") -> {
                                     val id = page.removePrefix("course:")
@@ -95,6 +97,7 @@ class MainActivity : FragmentActivity() {
                                     checkin,
                                     klass,
                                     onManageClass = { page = "class" },
+                                    onShowQr = { page = "qr-show" },
                                     onSignOut = vm::signOut,
                                 )
                             }

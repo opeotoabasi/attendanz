@@ -9,6 +9,7 @@ import dev.attendanz.app.checkin.RoomCheckinQueue
 import dev.attendanz.app.checkin.isOnline
 import dev.attendanz.app.data.Store
 import dev.attendanz.app.device.DeviceRepository
+import dev.attendanz.app.sound.SoundMode
 import dev.attendanz.app.security.BiometricSigner
 import dev.attendanz.app.security.DeviceKeyManager
 import dev.attendanz.app.security.ForegroundActivity
@@ -62,6 +63,14 @@ class AppContainer(val app: Application) {
     /** What this phone is broadcasting (BroadcastService writes, screens read). */
     val broadcast = MutableStateFlow<BroadcastStatus>(BroadcastStatus.Idle)
 
+    /** Whether this phone plays the sound token while broadcasting; kept across restarts. */
+    val soundMode = MutableStateFlow(SoundMode.OFF)
+
+    fun setSoundMode(mode: SoundMode) {
+        soundMode.value = mode
+        scope.launch { store.setSoundMode(mode.wire) }
+    }
+
     val keys = DeviceKeyManager(app)
     val foreground = ForegroundActivity()
     val devices = DeviceRepository(api, keys, store)
@@ -83,5 +92,6 @@ class AppContainer(val app: Application) {
         savedOffset = store.clockOffset()
         clock.restore(savedOffset)
         tokens.refresh = store.refreshToken()
+        soundMode.value = SoundMode.fromWire(store.soundMode())
     }
 }

@@ -20,10 +20,18 @@ import dev.attendanz.app.ble.AndroidAdvertiser
 import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.BroadcastDto
 import dev.attendanz.app.net.api
+import dev.attendanz.app.sound.AndroidSoundOut
+import dev.attendanz.app.sound.SoundMode
+import dev.attendanz.app.sound.Tier
+import dev.attendanz.app.sound.effectiveSound
 import dev.attendanz.core.BroadcastSchedule
 import dev.attendanz.core.ShortId
+import dev.attendanz.core.SoundBroadcaster
+import dev.attendanz.core.SoundModem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.OffsetDateTime
@@ -42,6 +50,13 @@ sealed interface BroadcastStatus {
         val shortId: String,
         val window: Long,
         val nextChangeAtMillis: Long,
+        val tier: Tier = Tier.LECTURE,
+        /** What is playing now: the chosen mode, but never off for a Test. */
+        val sound: SoundMode = SoundMode.OFF,
+        /** Set if the speaker failed; Bluetooth carries on. */
+        val soundProblem: String? = null,
+        /** The text of this window's QR code, for the Show QR page. */
+        val qrText: String = "",
         /** Set while the radio cannot broadcast (e.g. Bluetooth switched off); resumes by itself. */
         val problem: String? = null,
     ) : BroadcastStatus
@@ -92,35 +107,59 @@ class BroadcastService : LifecycleService() {
             container.clock,
         )
         val expiresAt = OffsetDateTime.parse(details.expiresAt).toInstant().toEpochMilli()
+        val tier = Tier.fromWire(details.tier)
+        var soundProblem: String? = null // written by the sound coroutine, read by the loop below (both on the main thread)
+        // The sound token (ADR 0016): follows the rep's choice while the session runs.
+        val sound = lifecycleScope.launch {
+            container.soundMode.collectLatest { chosen ->
+                val profile = effectiveSound(tier, chosen).profile ?: return@collectLatest
+                soundProblem = null
+                try {
+                    SoundBroadcaster(schedule, AndroidSoundOut(), SoundModem(SOUND_SAMPLE_RATE, profile)).run()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    soundProblem = "The speaker could not play the sound token."
+                }
+            }
+        }
         var advertising = false
         var lastWindow: Long? = null
-        while (lifecycleScope.isActive) {
-            if (container.clock.nowMillis() >= expiresAt) {
-                return finish(BroadcastStatus.Stopped(label, "The session reached its time limit."))
+        try {
+            while (lifecycleScope.isActive) {
+                if (container.clock.nowMillis() >= expiresAt) {
+                    return finish(BroadcastStatus.Stopped(label, "The session reached its time limit."))
+                }
+                val frame = schedule.current()
+                // Bluetooth can be switched off mid-session: pause, say so, resume when it is back.
+                val problem = advertiser.problem()
+                if (problem == null && !advertising) {
+                    advertiser.start(frame.payload) { error -> finish(BroadcastStatus.Stopped(label, error)) }
+                    advertising = true
+                } else if (problem == null && frame.window != lastWindow) {
+                    advertiser.update(frame.payload)
+                } else if (problem != null && advertising) {
+                    advertiser.stop()
+                    advertising = false
+                }
+                status.value = BroadcastStatus.Live(
+                    sessionId = details.sessionId,
+                    label = label,
+                    shortId = details.shortId,
+                    window = frame.window,
+                    nextChangeAtMillis = frame.validUntilMillis,
+                    tier = tier,
+                    sound = effectiveSound(tier, container.soundMode.value),
+                    soundProblem = soundProblem,
+                    qrText = frame.qr.text(),
+                    problem = problem?.let { "Not broadcasting: ${it.message}" },
+                )
+                lastWindow = frame.window
+                // Wake at the next window, and at least every 2 s to notice Bluetooth changes.
+                delay(minOf(schedule.millisUntilNextFrame() + 30, 2_000))
             }
-            val frame = schedule.current()
-            // Bluetooth can be switched off mid-session: pause, say so, resume when it is back.
-            val problem = advertiser.problem()
-            if (problem == null && !advertising) {
-                advertiser.start(frame.payload) { error -> finish(BroadcastStatus.Stopped(label, error)) }
-                advertising = true
-            } else if (problem == null && frame.window != lastWindow) {
-                advertiser.update(frame.payload)
-            } else if (problem != null && advertising) {
-                advertiser.stop()
-                advertising = false
-            }
-            status.value = BroadcastStatus.Live(
-                sessionId = details.sessionId,
-                label = label,
-                shortId = details.shortId,
-                window = frame.window,
-                nextChangeAtMillis = frame.validUntilMillis,
-                problem = problem?.let { "Not broadcasting: ${it.message}" },
-            )
-            lastWindow = frame.window
-            // Wake at the next window, and at least every 2 s to notice Bluetooth changes.
-            delay(minOf(schedule.millisUntilNextFrame() + 30, 2_000))
+        } finally {
+            sound.cancel()
         }
     }
 
@@ -175,7 +214,11 @@ class BroadcastService : LifecycleService() {
             .setContentIntent(open)
             .setOngoing(true)
             .build()
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        } else {
+            0
+        }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
     }
 
@@ -186,6 +229,7 @@ class BroadcastService : LifecycleService() {
         private const val EXTRA_LABEL = "label"
         private const val CHANNEL = "broadcast"
         private const val NOTIFICATION_ID = 1
+        private const val SOUND_SAMPLE_RATE = 48_000
 
         fun start(context: Context, sessionId: String, label: String) {
             val intent = Intent(context, BroadcastService::class.java)

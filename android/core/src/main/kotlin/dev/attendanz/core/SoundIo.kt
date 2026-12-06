@@ -50,13 +50,33 @@ class SoundListener(private val modem: SoundModem) {
 }
 
 /**
+ * Listens in every band at once, because the student's phone does not know which one the
+ * rep chose. Each band keeps its own short memory of the sound; nothing is saved.
+ */
+class SoundEars(
+    private val sampleRate: Int,
+    profiles: List<SoundProfile> = listOf(SoundProfile.NEAR_ULTRASOUND, SoundProfile.AUDIBLE),
+) {
+    private val listeners = profiles.map { SoundListener(SoundModem(sampleRate, it)) }
+
+    val secondsHeard: Double get() = listeners.maxOf { it.secondsHeard }
+
+    /** A frame from any band, once enough sound has arrived to find one; else null. */
+    fun feed(chunk: FloatArray): SoundFrame? = listeners.mapNotNull { it.feed(chunk) }.firstOrNull()
+}
+
+/**
  * Listens on [source] until a sound frame is heard or [maxSeconds] of sound have gone by
  * (counted in samples, not by the clock). Null if nothing was heard.
  */
-suspend fun listenForSoundFrame(source: SoundIn, profile: SoundProfile, maxSeconds: Double = 20.0): SoundFrame? {
-    val listener = SoundListener(SoundModem(source.sampleRate, profile))
+suspend fun listenForSoundFrame(
+    source: SoundIn,
+    profiles: List<SoundProfile> = listOf(SoundProfile.NEAR_ULTRASOUND, SoundProfile.AUDIBLE),
+    maxSeconds: Double = 20.0,
+): SoundFrame? {
+    val ears = SoundEars(source.sampleRate, profiles)
     return source.chunks().mapNotNull { chunk ->
-        listener.feed(chunk) ?: if (listener.secondsHeard >= maxSeconds) NOTHING else null
+        ears.feed(chunk) ?: if (ears.secondsHeard >= maxSeconds) NOTHING else null
     }.firstOrNull()?.takeIf { it !== NOTHING }
 }
 

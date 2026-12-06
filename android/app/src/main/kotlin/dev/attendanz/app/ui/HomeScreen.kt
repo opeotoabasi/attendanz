@@ -31,6 +31,7 @@ fun HomeScreen(
     checkin: CheckinViewModel,
     klass: ClassViewModel,
     onManageClass: () -> Unit,
+    onShowQr: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val me = vm.me
@@ -47,7 +48,7 @@ fun HomeScreen(
     ) {
         Text("Attendanz", style = MaterialTheme.typography.headlineMedium)
         if (klass.klass?.runs == true) {
-            RunnerSection(runner, klass.week) {
+            RunnerSection(runner, klass.week, onShowQr) {
                 klass.refreshSchedule()
                 runner.refresh()
             }

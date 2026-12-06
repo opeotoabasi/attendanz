@@ -22,8 +22,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The sound token is played from the same service (ADR 0016). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <!-- Asked only at the moment of use, and only during a check-in: the microphone to hear
+         the sound token, the camera to scan the QR code. Nothing is recorded (ADR 0019). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- allowBackup="false" turns backup off on every Android version, so the
          Android 12+ rules file is the only one needed. -->
@@ -50,6 +59,6 @@
         <service
             android:name=".broadcast.BroadcastService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|mediaPlayback" />
     </application>
 </manifest>

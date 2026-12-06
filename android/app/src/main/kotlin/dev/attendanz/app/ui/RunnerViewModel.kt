@@ -15,6 +15,8 @@ import dev.attendanz.app.net.CourseDto
 import dev.attendanz.app.net.SessionDto
 import dev.attendanz.app.net.StartSessionBody
 import dev.attendanz.app.net.api
+import dev.attendanz.app.sound.SoundMode
+import dev.attendanz.app.sound.Tier
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -34,6 +36,20 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
         private set
 
     val broadcast = c.broadcast
+
+    /** What the next session is started as (ADR 0015). */
+    var tier by mutableStateOf(Tier.LECTURE)
+        private set
+
+    val soundMode = c.soundMode
+
+    fun chooseTier(t: Tier) {
+        tier = t
+    }
+
+    /** Takes effect at once on a live session too (the service follows this setting). */
+    fun chooseSound(mode: SoundMode) = c.setSoundMode(mode)
+
     private var poll: Job? = null
 
     init {
@@ -80,7 +96,7 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
     /** Start a session for a planned lecture, or unscheduled if [lectureId] is null. */
     fun start(context: Context, courseId: String, courseCode: String, lectureId: String?, onStarted: () -> Unit = {}) = act {
         val label = courseCode.uppercase()
-        val session = api { c.api.startSession(StartSessionBody(courseId = courseId, lectureId = lectureId)) }
+        val session = api { c.api.startSession(StartSessionBody(courseId = courseId, lectureId = lectureId, tier = tier.wire)) }
         c.store.setBroadcast(session.sessionId, label)
         BroadcastService.start(context.applicationContext, session.sessionId, label)
         running = api { c.api.runningSessions() }

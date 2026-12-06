@@ -26,6 +26,7 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         val CLOCK_OFFSET = longPreferencesKey("clock_offset_ms")
         val BROADCAST_SESSION = stringPreferencesKey("broadcast_session_id")
         val BROADCAST_LABEL = stringPreferencesKey("broadcast_label")
+        val SOUND_MODE = stringPreferencesKey("sound_mode")
     }
 
     suspend fun refreshToken(): String? {
@@ -93,4 +94,9 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         p.remove(K.BROADCAST_SESSION)
         p.remove(K.BROADCAST_LABEL)
     }
+
+    /** Whether this phone plays the sound token while broadcasting: "off", "near" or "audible". */
+    suspend fun soundMode(): String? = ds.data.first()[K.SOUND_MODE]
+
+    suspend fun setSoundMode(mode: String) = ds.edit { p -> p[K.SOUND_MODE] = mode }
 }

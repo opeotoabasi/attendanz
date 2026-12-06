@@ -5,6 +5,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import dev.attendanz.app.sound.SoundMode
+import dev.attendanz.app.sound.Tier
+import dev.attendanz.app.sound.effectiveSound
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -31,7 +39,7 @@ import kotlinx.coroutines.delay
 
 /** Sessions for courses this user runs: start, broadcast, watch attendance, end. */
 @Composable
-fun RunnerSection(vm: RunnerViewModel, lectures: List<LectureDto>?, onScheduleChanged: () -> Unit) {
+fun RunnerSection(vm: RunnerViewModel, lectures: List<LectureDto>?, onShowQr: () -> Unit, onScheduleChanged: () -> Unit) {
     val context = LocalContext.current
     val status by vm.broadcast.collectAsState()
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -56,7 +64,7 @@ fun RunnerSection(vm: RunnerViewModel, lectures: List<LectureDto>?, onScheduleCh
     }
 
     when (val s = status) {
-        is BroadcastStatus.Live -> LiveCard(s, vm)
+        is BroadcastStatus.Live -> LiveCard(s, vm, onShowQr)
         is BroadcastStatus.Starting -> Section("Starting ${s.label}") {
             Text(s.note ?: "Getting the session from the server…")
             CircularProgressIndicator()
@@ -69,6 +77,7 @@ fun RunnerSection(vm: RunnerViewModel, lectures: List<LectureDto>?, onScheduleCh
         BroadcastStatus.Idle -> Unit
     }
 
+    if (status !is BroadcastStatus.Live) SessionOptions(vm)
     if (lectures != null) {
         TodayForRunner(vm, lectures, status, ::withBluetooth, onScheduleChanged)
     }
@@ -212,8 +221,56 @@ fun LectureLine(lec: LectureDto) {
 
 private const val EARLY_START_MILLIS = 15 * 60 * 1000L
 
+/** How the next session is run: its tier (ADR 0015) and whether this phone plays the sound token. */
 @Composable
-private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel) {
+private fun SessionOptions(vm: RunnerViewModel) {
+    val sound by vm.soundMode.collectAsState()
+    Section("Next session") {
+        Text("Kind of session", style = MaterialTheme.typography.labelLarge)
+        Tier.entries.forEach { t ->
+            ChoiceRow(selected = vm.tier == t, onSelect = { vm.chooseTier(t) }, title = t.label, detail = t.help)
+        }
+        SoundChoice(vm, vm.tier, sound)
+    }
+}
+
+/** Off / near-ultrasound / audible. A Test cannot be run without sound. */
+@Composable
+private fun SoundChoice(vm: RunnerViewModel, tier: Tier, chosen: SoundMode) {
+    Text("Sound token from this phone's speaker", style = MaterialTheme.typography.labelLarge)
+    SoundMode.entries.forEach { m ->
+        val locked = tier == Tier.TEST && m == SoundMode.OFF
+        ChoiceRow(
+            selected = effectiveSound(tier, chosen) == m,
+            onSelect = { vm.chooseSound(m) },
+            title = m.label,
+            detail = if (locked) "Not for a Test: it needs sound." else null,
+            enabled = !locked,
+        )
+    }
+    Text(
+        "Sound helps when Bluetooth reaches the next room. Near-ultrasound is barely audible; " +
+            "if students cannot hear it on their phones, try the audible one. Keep the media volume up.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun ChoiceRow(selected: Boolean, onSelect: () -> Unit, title: String, detail: String?, enabled: Boolean = true) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel, onShowQr: () -> Unit) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(s.window) {
@@ -228,6 +285,11 @@ private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel) {
         val secondsLeft = ((s.nextChangeAtMillis - vm.serverNowFrom(now)) / 1000).coerceAtLeast(0)
         Text("Session code ${s.shortId} · next code in $secondsLeft s")
         Text("Checked in so far: ${vm.checkedIn?.toString() ?: "…"}")
+        Text("Kind: ${s.tier.label}" + if (s.sound != SoundMode.OFF) " · sound: ${s.sound.label.lowercase()}" else " · no sound")
+        ErrorText(s.soundProblem)
+        val chosen by vm.soundMode.collectAsState()
+        SoundChoice(vm, s.tier, chosen)
+        OutlinedButton(onClick = onShowQr) { Text("Show QR code (last resort)") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { vm.end(context, s.sessionId) }, enabled = !vm.busy) { Text("End session") }
             OutlinedButton(onClick = { vm.stopHere(context) }) { Text("Stop on this phone") }

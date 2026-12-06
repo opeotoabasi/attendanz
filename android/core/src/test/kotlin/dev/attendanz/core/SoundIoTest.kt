@@ -46,7 +46,7 @@ class SoundIoTest {
         val f = frame(117_650_161L)
         val recording = FloatArray(48_000 * 2) + modem.modulate(f.encode()) + FloatArray(48_000 * 20)
         val mic = FakeMic(recording)
-        val heard = listenForSoundFrame(mic, SoundProfile.NEAR_ULTRASOUND)
+        val heard = listenForSoundFrame(mic)
         assertNotNull(heard)
         assertEquals(shortId, heard!!.shortId)
         assertArrayEquals(f.token, heard.token)
@@ -54,9 +54,21 @@ class SoundIoTest {
     }
 
     @Test
+    fun earsHearEitherBandWithoutBeingTold() = runTest {
+        val f = frame(117_650_161L)
+        for (profile in listOf(SoundProfile.NEAR_ULTRASOUND, SoundProfile.AUDIBLE)) {
+            val tone = SoundModem(profile = profile).modulate(f.encode())
+            val mic = FakeMic(FloatArray(20_000) + tone + FloatArray(48_000 * 3))
+            val heard = listenForSoundFrame(mic)
+            assertNotNull(profile.name, heard)
+            assertArrayEquals(f.token, heard!!.token)
+        }
+    }
+
+    @Test
     fun listenerGivesUpAfterTheTimeLimitInSamples() = runTest {
         val mic = FakeMic(FloatArray(48_000 * 60))
-        assertNull(listenForSoundFrame(mic, SoundProfile.NEAR_ULTRASOUND, maxSeconds = 10.0))
+        assertNull(listenForSoundFrame(mic, maxSeconds = 10.0))
         assertTrue("read about 10 s of sound, not 60", mic.chunksRead in 100..110)
     }
 
@@ -64,7 +76,7 @@ class SoundIoTest {
     fun listenerIgnoresAFrameFromAnotherVersion() = runTest {
         val other = ByteArray(SoundFrame.BYTES) { 5 } // version byte 5: not ours
         val mic = FakeMic(FloatArray(2_000) + modem.modulate(other) + FloatArray(48_000))
-        assertNull(listenForSoundFrame(mic, SoundProfile.NEAR_ULTRASOUND, maxSeconds = 6.0))
+        assertNull(listenForSoundFrame(mic, maxSeconds = 6.0))
     }
 
     @Test
