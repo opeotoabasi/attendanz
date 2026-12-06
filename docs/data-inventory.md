@@ -36,6 +36,7 @@ Every item the system collects is listed here with its reason and how long it is
 | Queued check-ins (signed, waiting for the network) | Offline check-in | Until the server has judged them |
 | Own check-in history (class, time, result) | Let the student see their record | **30 days** |
 | Server clock offset | Correct a wrong phone clock | Ongoing |
+| Sessions prepared for planned lectures, with their secrets encrypted by a Keystore key (class reps and assistants only, ADR 0018) | Start a lecture with no internet | Until the lecture and its longest session are over and the server has been told of any start made with no internet; removed at sign-out |
 
 Backups and device-to-device transfer of app data are turned off.
 
@@ -44,5 +45,16 @@ or running a session; on Android 12+ it is declared as never used for location. 
 11 and older, Android requires the **location permission** (and Location switched on) for
 any Bluetooth scan; the app never reads location. Notifications, to show that a session is
 broadcasting. Biometric, to unlock the check-in key; the fingerprint never leaves the phone.
+
+**Microphone and camera (Phase 3, ADR 0016, 0017, 0019).** The microphone listens for the
+lecturer phone's sound code only while a student searches for their class (up to a minute),
+and the camera is on only while the student scans the QR code. **Nothing is recorded, saved
+or sent**: sound and camera pictures stay in the phone's memory just long enough to read the
+code, and only the decoded token goes into the signed check-in (like the Bluetooth one). The
+permissions are asked at that moment, never at install. A student who refuses can still
+check in by Bluetooth. The consent text says this, and a student who agreed to an older
+version is asked again before the microphone or camera is used (`consent_current`).
+
+The rep's phone plays the sound code and shows the QR code: no microphone or camera.
 
 Never logged: tokens, session secrets, keys, signatures, nonces, one-time codes, selfies.

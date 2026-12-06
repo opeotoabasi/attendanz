@@ -7,6 +7,7 @@ with steps on real phones.
 | Guide | Phase | Phones |
 |---|---|---|
 | [phase-2-two-phones.md](phase-2-two-phones.md) | 2: sign-in, class and timetable setup, phone setup, broadcast, check-in, offline queue | 2 Android |
+| [phase-3-sound-qr-offline.md](phase-3-sound-qr-offline.md) | 3: sound token, QR code, Test tier, consent asked again, starting with no internet | 2 Android (3 helps) |
 
 When you run a guide, copy its results table into a new file
 `results/YYYY-MM-DD-<phones>.md` (for example `results/2026-12-10-tecno-spark-samsung-a14.md`)
