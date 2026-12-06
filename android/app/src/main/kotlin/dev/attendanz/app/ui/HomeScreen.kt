@@ -34,6 +34,7 @@ fun HomeScreen(
     onShowQr: () -> Unit,
     onScanQr: () -> Unit,
     onSignOut: () -> Unit,
+    extra: @Composable () -> Unit = {},
 ) {
     val me = vm.me
     LifecycleResumeEffect(Unit) {
@@ -66,6 +67,7 @@ fun HomeScreen(
             me.matricNo?.let { Text("Matric number: $it") }
             TextButton(onClick = onSignOut) { Text("Sign out") }
         }
+        extra()
     }
 }
 

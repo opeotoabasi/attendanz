@@ -86,7 +86,7 @@ class SignInState(
 }
 
 @Composable
-fun SignInScreen(vm: SignInState) {
+fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -125,6 +125,7 @@ fun SignInScreen(vm: SignInState) {
         }
         if (vm.busy) CircularProgressIndicator()
         ErrorText(vm.error)
+        extra()
     }
 }
 

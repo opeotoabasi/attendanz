@@ -3,6 +3,7 @@ package dev.attendanz.app
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +32,7 @@ import dev.attendanz.app.ui.QrScanScreen
 import dev.attendanz.app.ui.QrShowScreen
 import dev.attendanz.app.ui.RunnerViewModel
 import dev.attendanz.app.ui.Screen
+import dev.attendanz.app.ui.ServerAddressCard
 import dev.attendanz.app.ui.SignInScreen
 
 // FragmentActivity, because BiometricPrompt needs one.
@@ -50,6 +52,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = container
+        val serverCard: @Composable () -> Unit = { ServerAddressCard(container.serverAddress, container::changeServerAddress) }
         setContent {
             AttendanzTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -58,7 +61,7 @@ class MainActivity : FragmentActivity() {
                         Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
                         }
-                        Screen.SignIn -> SignInScreen(vm.signIn)
+                        Screen.SignIn -> SignInScreen(vm.signIn, extra = serverCard)
                         is Screen.Home -> {
                             val home = viewModel(key = s.me.id) { HomeViewModel(container, s.me) }
                             val runner = viewModel(key = "runner-" + s.me.id) { RunnerViewModel(container) }
@@ -108,6 +111,7 @@ class MainActivity : FragmentActivity() {
                                     onShowQr = { page = "qr-show" },
                                     onScanQr = { page = "qr-scan" },
                                     onSignOut = vm::signOut,
+                                    extra = serverCard,
                                 )
                             }
                         }

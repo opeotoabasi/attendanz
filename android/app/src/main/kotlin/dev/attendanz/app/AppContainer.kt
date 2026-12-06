@@ -16,6 +16,7 @@ import dev.attendanz.app.security.ForegroundActivity
 import dev.attendanz.app.security.KeyMode
 import dev.attendanz.app.net.Tokens
 import dev.attendanz.app.net.ReportBody
+import dev.attendanz.app.net.ServerAddress
 import dev.attendanz.app.net.api
 import dev.attendanz.app.net.buildApi
 import dev.attendanz.app.prepared.PreparedRemote
@@ -54,7 +55,10 @@ class AppContainer(val app: Application) {
     @Volatile
     private var savedOffset = 0L
 
-    val api = buildApi(BuildConfig.API_BASE_URL, tokens, clock) { offset ->
+    /** Fixed in release builds; a debug build can be pointed elsewhere (ServerAddress). */
+    val serverAddress = ServerAddress(BuildConfig.API_BASE_URL, editable = BuildConfig.DEBUG)
+
+    val api = buildApi(BuildConfig.API_BASE_URL, tokens, clock, serverAddress) { offset ->
         if (abs(offset - savedOffset) > 250) {
             savedOffset = offset
             scope.launch { store.setClockOffset(offset) }
@@ -117,8 +121,16 @@ class AppContainer(val app: Application) {
         clock = clock,
     )
 
+    /** Change the server address (debug builds). Null if done, else why not. */
+    fun changeServerAddress(input: String): String? {
+        val problem = serverAddress.change(input)
+        if (problem == null) scope.launch { store.setServerUrl(serverAddress.text) }
+        return problem
+    }
+
     /** Restore persisted state. Call once before showing anything. */
     suspend fun load() {
+        if (serverAddress.editable) store.serverUrl()?.let { serverAddress.change(it) }
         savedOffset = store.clockOffset()
         clock.restore(savedOffset)
         tokens.refresh = store.refreshToken()
