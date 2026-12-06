@@ -68,6 +68,14 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Refresh tokens: an old token works for 60 s after a swap if the new one was never used (lost reply on a weak network).
 - Offline roadmap (2026-12-05): now, a student waits at most 8 s for the server, then the check-in is saved and sent later. Phase 3: lecturers/reps can start a session with no internet from session details downloaded in advance. After the two-phone tests: decide on Bluetooth receipts (the student's phone hands its check-in to the session phone). 24 h offline limit and offline scoring unchanged.
 
+## Decisions for Phase 3 (2026-12-06, details in docs/adr/)
+- Token spec v3: one token per signal (Bluetooth unchanged, sound 6 bytes, QR); a check-in carries a proof per signal, and only proven signals count. (0015)
+- Tiers: Lecture and Tutorial need one proven signal (Tutorial's selfie sample waits for Phase 4); Test needs proven Bluetooth and sound. Score: 100 for Bluetooth or sound, 60 for QR only (so review), −20 offline; accepted only with no flags and ≥ 70. (0015)
+- Sound token: our own modem in `:core` (near-ultrasound 18–19.6 kHz, audible setting as fallback, Reed–Solomon), no native code. (0016)
+- QR: ZXing core + CameraX; Show QR on the rep's phone, Scan QR for students. (0017)
+- Offline start: planned lectures in the next 24 h are prepared on the server and downloaded by reps' phones; unscheduled sessions need the internet. BLE relay stays out of Phase 3. (0018)
+- Microphone and camera only during check-in, nothing kept; consent asked again for the new text. (0019)
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.
