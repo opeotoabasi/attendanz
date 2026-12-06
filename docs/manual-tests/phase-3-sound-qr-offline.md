@@ -55,7 +55,8 @@ Phone B was signed in before this version, so it agreed to the old text.
    psql "$ATTENDANZ_DATABASE_URL" -c \
      "update users set consent_version='old' where email='a.bello.csc2021045@student.oauife.edu.ng'"
    ```
-2. On phone B, open the app, pull to refresh by leaving and reopening it.
+2. On phone B, close the app completely (swipe it away from recent apps) and open it again.
+   The app asks the server for the consent state each time it starts.
 
 Expect: under Check in, a box "The consent text changed" with the sound and camera
 paragraph and an **Agree** button (disabled until the box is ticked). The **Listen for
