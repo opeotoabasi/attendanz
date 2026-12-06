@@ -195,6 +195,30 @@ data class BroadcastDto(
     override fun toString(): String = "BroadcastDto(session=$sessionId, short=$shortId, secret=<hidden>)"
 }
 
+/** A session made ahead for a planned lecture, with its secret (ADR 0018). Never log it. */
+@Serializable
+data class PreparedDto(
+    @SerialName("session_id") val sessionId: String,
+    @SerialName("short_id") val shortId: String,
+    val secret: String,
+    @SerialName("course_id") val courseId: String,
+    @SerialName("course_code") val courseCode: String,
+    @SerialName("course_title") val courseTitle: String,
+    @SerialName("lecture_id") val lectureId: String,
+    @SerialName("lecture_starts_at") val lectureStartsAt: String,
+    @SerialName("lecture_ends_at") val lectureEndsAt: String,
+    val venue: String? = null,
+    @SerialName("max_session_seconds") val maxSessionSeconds: Long,
+) {
+    override fun toString(): String = "PreparedDto(session=$sessionId, course=$courseCode, secret=<hidden>)"
+}
+
+@Serializable
+data class ReportBody(
+    @SerialName("started_at") val startedAt: String,
+    @SerialName("ended_at") val endedAt: String? = null,
+)
+
 @Serializable
 data class SessionDto(
     @SerialName("session_id") val sessionId: String,

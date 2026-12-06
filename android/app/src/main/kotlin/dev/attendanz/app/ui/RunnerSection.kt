@@ -78,11 +78,68 @@ fun RunnerSection(vm: RunnerViewModel, lectures: List<LectureDto>?, onShowQr: ()
     }
 
     if (status !is BroadcastStatus.Live) SessionOptions(vm)
+    OfflineReady(vm, status, ::withBluetooth)
     if (lectures != null) {
         TodayForRunner(vm, lectures, status, ::withBluetooth, onScheduleChanged)
     }
     UnscheduledSection(vm, lectures.orEmpty(), status, ::withBluetooth, onScheduleChanged)
     ErrorText(problem)
+}
+
+/**
+ * Lectures downloaded for the next 24 hours (ADR 0018). With no internet they are how a
+ * lecture is started; with it, they are only listed, so the rep knows the phone is ready.
+ */
+@Composable
+private fun OfflineReady(vm: RunnerViewModel, status: BroadcastStatus, withBluetooth: (() -> Unit) -> Unit) {
+    val records by vm.prepared.collectAsState()
+    val context = LocalContext.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val serverNow = vm.serverNowFrom(now)
+    val upcoming = records.filter { serverNow <= it.lectureEndsAtMillis || it.startedHere }
+    if (upcoming.isEmpty()) return
+    Section(if (vm.offline) "No internet: start from what was downloaded" else "Ready to start with no internet") {
+        if (!vm.offline) {
+            Text(
+                "These lectures are saved on this phone, so you can start them even if the internet fails. " +
+                    "A session started that way is always a Lecture.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        upcoming.forEachIndexed { i, r ->
+            if (i > 0) HorizontalDivider()
+            val times = "${clockTime(java.time.Instant.ofEpochMilli(r.lectureStartsAtMillis).toString())}–" +
+                clockTime(java.time.Instant.ofEpochMilli(r.lectureEndsAtMillis).toString())
+            Text(listOfNotNull(times, r.courseCode, r.venue).joinToString(" · "), style = MaterialTheme.typography.titleSmall)
+            val expires = r.expiresAtMillis()
+            val runningHere = r.startedHere && r.endedAtMillis == null && expires != null && serverNow < expires
+            when {
+                r.reportPending -> Text("Started on this phone; the server will be told when you are online.", style = MaterialTheme.typography.bodySmall)
+                else -> Text(r.courseTitle, style = MaterialTheme.typography.bodySmall)
+            }
+            if (vm.offline && status !is BroadcastStatus.Live) {
+                val problem = if (runningHere) null else vm.problemFor(r, serverNow)
+                if (runningHere) {
+                    Button(onClick = { withBluetooth { vm.resumePrepared(context, r) } }, enabled = !vm.busy) {
+                        Text("Broadcast here")
+                    }
+                } else if (problem != null) {
+                    Text(problem, style = MaterialTheme.typography.bodySmall)
+                } else if (!r.startedHere) {
+                    Button(onClick = { withBluetooth { vm.startPrepared(context, r) } }, enabled = !vm.busy) {
+                        Text("Start (no internet)")
+                    }
+                }
+            }
+        }
+        ErrorText(vm.message)
+    }
 }
 
 /** Today's lectures of the courses this person runs, each with what can be done now. */

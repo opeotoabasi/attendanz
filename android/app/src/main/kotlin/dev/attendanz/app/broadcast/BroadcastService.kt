@@ -34,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.Base64
 import java.util.UUID
@@ -97,7 +98,8 @@ class BroadcastService : LifecycleService() {
     private suspend fun run(sessionId: String, label: String) {
         val status = container.broadcast
         status.value = BroadcastStatus.Starting(sessionId, label)
-        val details = fetchDetails(sessionId, label) ?: return
+        // A session this phone started with no internet (ADR 0018) runs from what is stored.
+        val details = localDetails(sessionId) ?: fetchDetails(sessionId, label) ?: return
         advertiser.problem()?.let { return finish(BroadcastStatus.Stopped(label, it.message)) }
 
         val schedule = BroadcastSchedule(
@@ -161,6 +163,24 @@ class BroadcastService : LifecycleService() {
         } finally {
             sound.cancel()
         }
+    }
+
+    private suspend fun localDetails(sessionId: String): BroadcastDto? {
+        val local = container.prepared.local(sessionId) ?: return null
+        val now = container.clock.nowMillis()
+        if (now >= local.expiresAtMillis) return null
+        return BroadcastDto(
+            sessionId = local.sessionId,
+            shortId = local.shortId,
+            secret = Base64.getEncoder().encodeToString(local.secret),
+            windowSeconds = 15,
+            serverTimeMs = now,
+            startedAt = Instant.ofEpochMilli(now).toString(),
+            expiresAt = Instant.ofEpochMilli(local.expiresAtMillis).toString(),
+            tier = Tier.LECTURE.wire,
+            relayEnabled = false,
+            lectureId = local.lectureId,
+        )
     }
 
     /** The secret and server time. Retries while offline; stops if the server says no. */

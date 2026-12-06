@@ -17,7 +17,13 @@ import dev.attendanz.app.net.StartSessionBody
 import dev.attendanz.app.net.api
 import dev.attendanz.app.sound.SoundMode
 import dev.attendanz.app.sound.Tier
+import dev.attendanz.app.prepared.PreparedRecord
+import dev.attendanz.core.LectureWindow
+import dev.attendanz.app.prepared.PreparedWorker
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -36,6 +42,14 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
         private set
 
     val broadcast = c.broadcast
+
+    /** Sessions downloaded for starting with no internet (ADR 0018). */
+    val prepared: StateFlow<List<PreparedRecord>> =
+        c.prepared.records.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** True when the last refresh could not reach the server. */
+    var offline by mutableStateOf(false)
+        private set
 
     /** What the next session is started as (ADR 0015). */
     var tier by mutableStateOf(Tier.LECTURE)
@@ -71,10 +85,19 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
     fun refresh() {
         viewModelScope.launch {
             try {
+                // Tell the server about sessions started with no internet, and fetch the next 24 hours.
+                try {
+                    c.prepared.sync()
+                } catch (e: ApiException) {
+                    if (e.offline) throw e // the real calls below say so; other problems must not block them
+                }
                 courses = api { c.api.courses() }.filter { it.runs }
                 running = api { c.api.runningSessions() }
+                offline = false
                 message = null
+                if (courses?.isNotEmpty() == true) PreparedWorker.schedule(c.app)
             } catch (e: ApiException) {
+                offline = e.offline
                 message = e.message
             }
             // Resume a broadcast this phone was running before the app restarted.
@@ -96,12 +119,53 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
     /** Start a session for a planned lecture, or unscheduled if [lectureId] is null. */
     fun start(context: Context, courseId: String, courseCode: String, lectureId: String?, onStarted: () -> Unit = {}) = act {
         val label = courseCode.uppercase()
-        val session = api { c.api.startSession(StartSessionBody(courseId = courseId, lectureId = lectureId, tier = tier.wire)) }
+        val session = try {
+            api { c.api.startSession(StartSessionBody(courseId = courseId, lectureId = lectureId, tier = tier.wire)) }
+        } catch (e: ApiException) {
+            // No internet: a planned lecture downloaded earlier can still be started (ADR 0018).
+            val ready = if (e.offline && lectureId != null) c.prepared.startable(lectureId) else null
+            if (ready == null) {
+                throw if (e.offline && lectureId != null) {
+                    ApiException(null, "No internet, and this lecture was not downloaded earlier. Connect and try again.")
+                } else {
+                    e
+                }
+            }
+            startOffline(context, ready)
+            onStarted()
+            return@act
+        }
         c.store.setBroadcast(session.sessionId, label)
         BroadcastService.start(context.applicationContext, session.sessionId, label)
         running = api { c.api.runningSessions() }
         onStarted()
     }
+
+    /** Start a downloaded lecture with no internet. Always a Lecture session (ADR 0018). */
+    fun startPrepared(context: Context, record: PreparedRecord) = act {
+        c.prepared.problem(record)?.let { throw ApiException(null, it) }
+        startOffline(context, record)
+    }
+
+    /** Carry on broadcasting a session this phone started with no internet (after a restart). */
+    fun resumePrepared(context: Context, record: PreparedRecord) = act {
+        c.store.setBroadcast(record.sessionId, record.courseCode.uppercase())
+        BroadcastService.start(context.applicationContext, record.sessionId, record.courseCode.uppercase())
+    }
+
+    private suspend fun startOffline(context: Context, record: PreparedRecord) {
+        val started = c.prepared.start(record)
+        val label = started.courseCode.uppercase()
+        c.store.setBroadcast(started.sessionId, label)
+        BroadcastService.start(context.applicationContext, started.sessionId, label)
+        PreparedWorker.syncSoon(c.app) // tells the server as soon as there is a network
+        message = "Started with no internet, as a Lecture. The server is told when you are back online." +
+            if (tier != Tier.LECTURE) " A Test needs the internet to start." else ""
+    }
+
+    /** Why a downloaded lecture cannot be started at [serverNow], or null. */
+    fun problemFor(record: PreparedRecord, serverNow: Long): String? =
+        LectureWindow.problem(serverNow, record.lectureStartsAtMillis, record.lectureEndsAtMillis)
 
     fun resume(context: Context, session: SessionDto) = act {
         val label = session.courseCode.uppercase()
@@ -111,11 +175,22 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
 
     /** End the session for everyone (server), then stop broadcasting here. */
     fun end(context: Context, sessionId: String, onEnded: () -> Unit = {}) = act {
-        api { c.api.endSession(sessionId) }
+        try {
+            api { c.api.endSession(sessionId) }
+        } catch (e: ApiException) {
+            // A session this phone started with no internet can be ended with none too.
+            if (!e.offline || c.prepared.local(sessionId) == null) throw e
+        }
+        c.prepared.end(sessionId)
+        PreparedWorker.syncSoon(c.app)
         if ((c.broadcast.value as? BroadcastStatus.Live)?.sessionId == sessionId) {
             BroadcastService.stop(context.applicationContext)
         }
-        running = api { c.api.runningSessions() }
+        running = try {
+            api { c.api.runningSessions() }
+        } catch (e: ApiException) {
+            running.filter { it.sessionId != sessionId }
+        }
         onEnded()
     }
 

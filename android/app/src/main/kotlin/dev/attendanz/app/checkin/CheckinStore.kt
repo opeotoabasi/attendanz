@@ -10,7 +10,11 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.attendanz.app.net.apiJson
+import dev.attendanz.app.prepared.PreparedDao
+import dev.attendanz.app.prepared.PreparedRecord
 import dev.attendanz.core.CheckinPayload
 import dev.attendanz.core.CheckinQueue
 import dev.attendanz.core.CheckinResult
@@ -65,13 +69,33 @@ interface CheckinDao {
     suspend fun pruneDone(before: Long)
 }
 
-@Database(entities = [CheckinRecord::class], version = 1, exportSchema = true)
+/** Must equal the `createSql` Room puts in schemas/.../2.json (a unit test checks). */
+const val CREATE_PREPARED_SQL =
+    "CREATE TABLE IF NOT EXISTS `prepared_sessions` (`sessionId` TEXT NOT NULL, `courseId` TEXT NOT NULL, " +
+        "`courseCode` TEXT NOT NULL, `courseTitle` TEXT NOT NULL, `lectureId` TEXT NOT NULL, `venue` TEXT, " +
+        "`shortId` TEXT NOT NULL, `secretEnc` BLOB NOT NULL, `lectureStartsAtMillis` INTEGER NOT NULL, " +
+        "`lectureEndsAtMillis` INTEGER NOT NULL, `maxSessionMillis` INTEGER NOT NULL, `startedAtMillis` INTEGER, " +
+        "`endedAtMillis` INTEGER, `startReported` INTEGER NOT NULL, `endReported` INTEGER NOT NULL, " +
+        "PRIMARY KEY(`sessionId`))"
+
+/** Version 2 adds the prepared sessions (ADR 0018); the check-in queue is untouched. */
+val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(CREATE_PREPARED_SQL)
+    }
+}
+
+@Database(entities = [CheckinRecord::class, PreparedRecord::class], version = 2, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun checkins(): CheckinDao
 
+    abstract fun prepared(): PreparedDao
+
     companion object {
         fun open(context: Context): AppDatabase =
-            Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "attendanz.db").build()
+            Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "attendanz.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }
 

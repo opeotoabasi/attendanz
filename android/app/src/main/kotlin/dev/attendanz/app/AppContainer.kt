@@ -15,7 +15,14 @@ import dev.attendanz.app.security.DeviceKeyManager
 import dev.attendanz.app.security.ForegroundActivity
 import dev.attendanz.app.security.KeyMode
 import dev.attendanz.app.net.Tokens
+import dev.attendanz.app.net.ReportBody
+import dev.attendanz.app.net.api
 import dev.attendanz.app.net.buildApi
+import dev.attendanz.app.prepared.PreparedRemote
+import dev.attendanz.app.prepared.PreparedWorker
+import dev.attendanz.app.prepared.PreparedSessions
+import dev.attendanz.app.prepared.Sealer
+import dev.attendanz.app.security.KeystoreCipher
 import dev.attendanz.core.CheckinService
 import dev.attendanz.core.ServerClock
 import kotlinx.coroutines.CoroutineScope
@@ -54,7 +61,10 @@ class AppContainer(val app: Application) {
         }
     }
 
-    val auth = AuthRepository(api, tokens, store)
+    val auth = AuthRepository(api, tokens, store, onSignOut = {
+        prepared.clear()
+        PreparedWorker.cancelAll(app)
+    })
 
     /** The signed-in user's id, set when the home screen opens. */
     @Volatile
@@ -77,6 +87,26 @@ class AppContainer(val app: Application) {
     val signer = BiometricSigner(keys, foreground) { userId?.let { devices.keyMode(it) } ?: KeyMode.BIOMETRIC }
 
     val db = AppDatabase.open(app)
+
+    /** Sessions made ahead for planned lectures, for starting with no internet (ADR 0018). */
+    val prepared = PreparedSessions(
+        dao = db.prepared(),
+        remote = object : PreparedRemote {
+            override suspend fun list() = api { api.preparedSessions() }
+
+            override suspend fun report(sessionId: String, body: ReportBody) {
+                api { api.reportSession(sessionId, body) }
+            }
+        },
+        sealer = KeystoreCipher("attendanz-prepared-v1").let { cipher ->
+            object : Sealer {
+                override fun encrypt(plain: ByteArray) = cipher.encrypt(plain)
+
+                override fun decrypt(data: ByteArray) = cipher.decrypt(data)
+            }
+        },
+        nowMillis = clock::nowMillis,
+    )
     val queue = RoomCheckinQueue(db.checkins())
     val checkins = CheckinService(
         deviceId = { userId?.let { devices.deviceId(it) } },

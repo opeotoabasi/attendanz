@@ -21,7 +21,13 @@ sealed interface VerifyOutcome {
 }
 
 /** Sign-in with a one-time code sent to the school email (ADR 0002). */
-class AuthRepository(private val api: AttendanzApi, private val tokens: Tokens, private val store: Store) {
+class AuthRepository(
+    private val api: AttendanzApi,
+    private val tokens: Tokens,
+    private val store: Store,
+    /** Clears what else is stored for the account (prepared sessions, ADR 0018). */
+    private val onSignOut: suspend () -> Unit = {},
+) {
     suspend fun requestCode(email: String) {
         val r = api { api.requestCode(EmailBody(email.trim().lowercase())) }
         if (!r.isSuccessful) throw ApiException(r.code(), r.errorMessage())
@@ -62,5 +68,6 @@ class AuthRepository(private val api: AttendanzApi, private val tokens: Tokens, 
     suspend fun signOut() {
         tokens.clear()
         store.clearAccount()
+        onSignOut()
     }
 }

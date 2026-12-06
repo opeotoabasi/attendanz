@@ -7,6 +7,7 @@ import dev.attendanz.app.net.ClaimBody
 import dev.attendanz.app.net.CourseBody
 import dev.attendanz.app.net.EmailBody
 import dev.attendanz.app.net.ExtraLectureBody
+import dev.attendanz.app.net.ReportBody
 import dev.attendanz.app.net.StartSessionBody
 import dev.attendanz.app.net.StudentEmail
 import dev.attendanz.app.net.StudentsBody
@@ -171,10 +172,19 @@ class EndToEndTest {
             assertEquals(false, seen.runs)
         }
 
+        // The rep's phone has downloaded the session made ahead for this lecture (ADR 0018);
+        // starting the lecture online then uses that same session.
+        val prepared = lecture?.let { l -> rep.api.preparedSessions().single { it.lectureId == l.id } }
+
         // Class rep's phone: start, then broadcast by server time, as BroadcastService does.
         val sent = rep.clock.wallMillis()
         val b = rep.api.startSession(StartSessionBody(course.id, lectureId = lecture?.id, tier = "test"))
         assertEquals(lecture?.id, b.lectureId)
+        if (prepared != null) {
+            assertEquals(prepared.sessionId, b.sessionId)
+            assertEquals(prepared.secret, b.secret)
+            assertEquals(prepared.shortId, b.shortId)
+        }
         rep.clock.observe(b.serverTimeMs, sent, rep.clock.wallMillis())
         val schedule = BroadcastSchedule(UUID.fromString(b.sessionId), ShortId.parse(b.shortId), Base64.getDecoder().decode(b.secret), rep.clock)
         val broadcast = schedule.current()
@@ -226,6 +236,12 @@ class EndToEndTest {
         )
         assertEquals(listOf(false, true), rows.map { it.offline })
 
+        if (prepared != null) {
+            // A phone that had started it with no internet reports now: already started, so only the end is new.
+            val ended = java.time.Instant.now().toString()
+            rep.api.reportSession(b.sessionId, ReportBody(startedAt = b.startedAt, endedAt = ended))
+            assertEquals(emptyList<Any>(), rep.api.runningSessions().filter { it.sessionId == b.sessionId })
+        }
         rep.api.endSession(b.sessionId)
         assertEquals(emptyList<Any>(), rep.api.runningSessions().filter { it.sessionId == b.sessionId })
     }
