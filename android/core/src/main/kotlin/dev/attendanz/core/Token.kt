@@ -6,9 +6,10 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Rotating session token (docs/token-spec.md, section 2).
+ * Rotating session tokens, one per signal (docs/token-spec.md, section 2).
  *
- * token = HMAC-SHA256(session_secret, session_id (16 bytes) || window (uint64 BE))[0:10]
+ * token = HMAC-SHA256(session_secret, label || session_id (16 bytes) || window (uint64 BE))
+ *         truncated to the signal's size; the label is empty for Bluetooth, "audio" or "qr".
  */
 object Token {
     const val WINDOW_SECONDS = 15L
@@ -22,16 +23,17 @@ object Token {
     /** Unix milliseconds at which [window] starts. */
     fun windowStartMillis(window: Long): Long = window * WINDOW_MILLIS
 
-    fun derive(secret: ByteArray, sessionId: UUID, window: Long): ByteArray {
+    fun derive(secret: ByteArray, sessionId: UUID, window: Long, signal: Signal = Signal.BLE): ByteArray {
         require(secret.size == SECRET_BYTES) { "session secret must be 32 bytes" }
         require(window >= 0) { "window must be non-negative" }
-        val msg = ByteBuffer.allocate(24)
+        val msg = ByteBuffer.allocate(signal.label.size + 24)
+            .put(signal.label)
             .putLong(sessionId.mostSignificantBits)
             .putLong(sessionId.leastSignificantBits)
             .putLong(window)
             .array()
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(secret, "HmacSHA256"))
-        return mac.doFinal(msg).copyOf(TOKEN_BYTES)
+        return mac.doFinal(msg).copyOf(signal.tokenBytes)
     }
 }

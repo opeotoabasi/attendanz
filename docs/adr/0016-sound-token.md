@@ -1,7 +1,8 @@
 # 0016: The sound token, with our own modem
 
-Date: 2026-12-05. Status: accepted (Phase 3 plan). The numbers below are a starting point,
-to be tuned with the Phase 3 tests on real phones.
+Date: 2026-12-05. Status: accepted; built 2026-12-06 (`SoundModem`, `ReedSolomon` in
+`:core`). The numbers below are a starting point, to be tuned with the Phase 3 tests on real
+phones.
 
 **Context:** Bluetooth passes through walls, so it can reach the room next door. Sound
 mostly stays in the room. CLAUDE.md makes a sound token the fallback when Bluetooth bleeds,
@@ -22,25 +23,35 @@ work, and its reliability on cheap phones is unknown until the Phase 3 tests.
 ## Initial design
 
 - **What is sent:** the 13-byte frame of token-spec section 4 (version, short id, window
-  low bits, 6-byte sound token), plus 8 Reed–Solomon bytes, which repair up to 4 damaged
-  bytes. Reed–Solomon is written in `:core` (a few hundred lines, tested).
-- **Band:** near-ultrasound, **18.0–19.6 kHz**, barely audible to most adults. An
+  low bits, 6-byte sound token), plus 8 Reed–Solomon bytes (GF(256), polynomial 0x11D),
+  which repair up to 4 damaged bytes. A damaged tone costs one nibble, so up to 4 wrecked
+  tones in different bytes are repaired.
+- **Band:** near-ultrasound, **18.0–19.5 kHz**, barely audible to most adults. An
   **audible** setting (about 1.5–4.5 kHz, a soft chirping) for phones or halls where
   near-ultrasound does not carry; the rep switches it on the session card.
 - **Tones:** 16 tones, 100 Hz apart, each tone carrying 4 bits. A tone lasts 40 ms plus a
   10 ms gap, faded in and out to avoid clicks. That is about 80 bits a second: a frame
-  (rising chirp to sync, then 21 bytes) lasts about 2.4 seconds, so each 15-second window
-  plays its frame about 5 times.
+  (8 preamble tones, then 21 bytes as 42 tones) lasts 2.5 seconds, followed by a half-second
+  pause, so each 15-second window plays its frame about 5 times.
 - **Hearing it:** the student's phone records at 48 kHz (44.1 kHz where that is all it
   has) using the microphone source with the least processing (`UNPROCESSED` where
-  supported, else `VOICE_RECOGNITION`), finds the chirp, measures each tone (Goertzel
-  filters), repairs with Reed–Solomon and checks the version byte.
+  supported, else `VOICE_RECOGNITION`). Finding the start: for every position (about every
+  2 ms), it measures how much of the energy sits in the expected tone for each of the 8
+  preamble symbols; a score above 0.5 (chance is 0.06) marks a candidate. Measuring uses
+  running sums of the signal times each tone's rotation, so the whole search is about 16
+  multiplications per sample. Each candidate is read tone by tone (the loudest of 16
+  wins), repaired with Reed–Solomon, and kept only if the version byte is ours. The
+  loudness does not matter, only which tone is loudest. Sample-rate error of up to 0.2 %
+  (39 Hz at the top tone, under half the tone spacing) is tolerated.
 - **Interfaces:** `SoundOut` (rep's phone) and `SoundIn` (student's phone) in `:core`;
   `AudioTrack` and `AudioRecord` behind them in `:app` (CLAUDE.md: hardware behind
   interfaces).
-- **Tests without phones:** frames go through synthesised rooms: background noise,
-  quietness, a speaker or microphone a little off frequency (±0.2 % sample rate), echoes,
-  clipping, and a frame cut off halfway.
+- **Tests without phones** (`SoundModemTest`, `SoundIoTest`): frames go through synthesised
+  rooms: noise louder than the sound, a very quiet speaker, a clock off by ±0.2 %, echoes
+  up to 35 ms, clipping, 16-bit samples, 44.1 kHz, steady whistles at a tone's frequency,
+  speech-band sounds, four tones wiped out, a frame cut off halfway, two frames in one
+  recording, silence and noise (nothing found). A listener keeps only the last 6 seconds
+  of sound in memory.
 
 ## On the phones
 

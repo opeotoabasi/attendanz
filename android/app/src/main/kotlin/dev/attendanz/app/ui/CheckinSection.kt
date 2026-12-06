@@ -99,5 +99,6 @@ private fun statusWords(r: CheckinRecord): String = when {
     r.status == "accepted" -> "checked in"
     r.status == "pending_review" -> "recorded, to be reviewed"
     r.reason == "replayed_nonce" -> "received earlier; the reply was lost"
+    r.reason == "outdated_format" -> "not sent: saved by an older version of the app"
     else -> "not recorded" + (r.reason?.let { " ($it)" } ?: "")
 }

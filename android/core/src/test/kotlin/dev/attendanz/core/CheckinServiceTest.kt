@@ -86,14 +86,32 @@ class CheckinServiceTest {
     }
 
     @Test
+    fun everySignalHeardBecomesAProofInOneSignedCheckin() = runTest {
+        val sound = HeardSignal(Signal.AUDIO, ShortId(0x1A2B3C4DL), 117_650_161, ByteArray(6) { 2 }, 0)
+        val attempt = service().checkIn(listOf(heard.toSignal(), sound))
+        assertTrue(attempt is CheckinAttempt.Done)
+        val sent = server.received.single().single()
+        assertEquals(listOf("audio", "ble"), sent.proofs.map { it.signal })
+        assertEquals(listOf(117_650_161L, 117_650_160L), sent.proofs.map { it.window })
+        assertTrue(verifies(sent))
+    }
+
+    @Test
+    fun signalsFromDifferentSessionsAreRefused() = runTest {
+        val other = HeardSignal(Signal.QR, ShortId(5), 117_650_160, ByteArray(10), 0)
+        val e = runCatching { service().checkIn(listOf(heard.toSignal(), other)) }.exceptionOrNull()
+        assertTrue(e is IllegalArgumentException)
+        assertTrue(server.received.isEmpty())
+    }
+
+    @Test
     fun onlineCheckinIsSignedAndSent() = runTest {
         val attempt = service().checkIn(heard)
         assertTrue(attempt is CheckinAttempt.Done)
         val sent = server.received.single().single()
         assertFalse(sent.queued)
         assertEquals("1a2b3c4d", sent.shortId)
-        assertEquals(117_650_160L, sent.window)
-        assertEquals(listOf("ble"), sent.signals)
+        assertEquals(listOf(ProofPayload("ble", 117_650_160L, "AQEBAQEBAQEBAQ==")), sent.proofs)
         assertEquals(1_764_752_403_250L, sent.clientTimestamp)
         assertTrue(verifies(sent))
         assertEquals("kept for the student's history", sent, queue.sent.single().payload)

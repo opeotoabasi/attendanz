@@ -1,5 +1,32 @@
 package dev.attendanz.core
 
+/** One signal's proof as heard: which signal, for which session, in which window. */
+class HeardSignal(
+    val signal: Signal,
+    val shortId: ShortId,
+    val window: Long,
+    token: ByteArray,
+    /** Server-time estimate of when it was heard. */
+    val heardAtMillis: Long,
+) {
+    private val tokenBytes = token.copyOf()
+    val token: ByteArray get() = tokenBytes.copyOf()
+
+    fun proof(): Proof = Proof(signal, window, tokenBytes)
+
+    companion object {
+        /** A decoded sound frame: its window is recovered from the phone's clock, as for adverts. */
+        fun fromSound(frame: SoundFrame, clock: ServerClock): HeardSignal {
+            val now = clock.nowMillis()
+            val window = Advert.recoverWindow(frame.windowLow, Token.windowAt(now))
+            return HeardSignal(Signal.AUDIO, frame.shortId, window, frame.token, now)
+        }
+
+        fun fromQr(qr: QrContent, clock: ServerClock): HeardSignal =
+            HeardSignal(Signal.QR, qr.shortId, qr.window, qr.token, clock.nowMillis())
+    }
+}
+
 /** One Attendanz advert heard by the scanner, with its full window recovered. */
 class HeardAdvert(
     val shortId: ShortId,
@@ -11,6 +38,8 @@ class HeardAdvert(
 ) {
     private val tokenBytes = token.copyOf()
     val token: ByteArray get() = tokenBytes.copyOf()
+
+    fun toSignal(): HeardSignal = HeardSignal(Signal.BLE, shortId, window, tokenBytes, heardAtMillis)
 
     companion object {
         /** Decode a Manufacturer Specific Data payload; null if it is not ours. */

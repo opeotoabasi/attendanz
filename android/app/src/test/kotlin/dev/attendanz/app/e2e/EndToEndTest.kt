@@ -22,6 +22,7 @@ import dev.attendanz.core.CheckinResult
 import dev.attendanz.core.CheckinService
 import dev.attendanz.core.CheckinSigner
 import dev.attendanz.core.HeardAdvert
+import dev.attendanz.core.HeardSignal
 import dev.attendanz.core.QueuedCheckin
 import dev.attendanz.core.ServerClock
 import dev.attendanz.core.ShortId
@@ -172,11 +173,12 @@ class EndToEndTest {
 
         // Class rep's phone: start, then broadcast by server time, as BroadcastService does.
         val sent = rep.clock.wallMillis()
-        val b = rep.api.startSession(StartSessionBody(course.id, lectureId = lecture?.id))
+        val b = rep.api.startSession(StartSessionBody(course.id, lectureId = lecture?.id, tier = "test"))
         assertEquals(lecture?.id, b.lectureId)
         rep.clock.observe(b.serverTimeMs, sent, rep.clock.wallMillis())
         val schedule = BroadcastSchedule(UUID.fromString(b.sessionId), ShortId.parse(b.shortId), Base64.getDecoder().decode(b.secret), rep.clock)
-        val payload = schedule.current().payload
+        val broadcast = schedule.current()
+        val payload = broadcast.payload
         if (lecture != null) {
             val live = online.api.lectures().single { it.id == lecture.id }
             assertEquals(b.sessionId, live.sessionId)
@@ -185,7 +187,11 @@ class EndToEndTest {
 
         // Student online. Its wrong clock was corrected by the Date headers of its calls.
         val (signer1, device1) = bindStudent(online)
-        val heard1 = HeardAdvert.from(payload, -60, online.clock)!!
+        // A Test session needs Bluetooth and sound, each with its own proof.
+        val heard1 = listOf(
+            HeardAdvert.from(payload, -60, online.clock)!!.toSignal(),
+            HeardSignal.fromSound(broadcast.sound, online.clock),
+        )
         val service1 = CheckinService({ device1 }, signer1, ApiTransport(online.api), MemoryQueue(), { true }, online.clock)
         val attempt = service1.checkIn(heard1, "E2E") as CheckinAttempt.Done
         assertEquals(b.sessionId, attempt.result.sessionId)
@@ -193,7 +199,11 @@ class EndToEndTest {
 
         // Carry-over student offline: signed as queued, synced later.
         val (signer2, device2) = bindStudent(offline)
-        val heard2 = HeardAdvert.from(payload, -70, offline.clock)!!
+        // Bluetooth and the QR code: the QR does not count for a Test, so this one is flagged.
+        val heard2 = listOf(
+            HeardAdvert.from(payload, -70, offline.clock)!!.toSignal(),
+            HeardSignal.fromQr(broadcast.qr, offline.clock),
+        )
         val queue = MemoryQueue()
         val service2 = CheckinService({ device2 }, signer2, ApiTransport(offline.api), queue, { false }, offline.clock)
         assertEquals(CheckinAttempt.Queued::class, service2.checkIn(heard2, "E2E")::class)
@@ -203,12 +213,17 @@ class EndToEndTest {
         assertEquals(b.sessionId, synced.sessionId)
         assertEquals("pending_review", synced.status)
 
-        // The class rep sees both, each flagged for the software key and nothing else: no
-        // stale token, no token mismatch, and no phone-clock mismatch for the late offline
-        // one, although its phone clock is 3 days off (client_timestamp is corrected).
+        // The class rep sees both. The online one is flagged for the software key and nothing
+        // else: every proof checked out. The offline one also lacks the sound a Test needs,
+        // but has no stale token, no token mismatch, and no phone-clock mismatch although its
+        // phone clock is 3 days off (client_timestamp is corrected).
         val rows = rep.api.sessionCheckins(b.sessionId).sortedBy { it.email }
         assertEquals(listOf(online.email, offline.email).sorted(), rows.map { it.email })
-        rows.forEach { assertEquals(it.email, listOf("device_attestation_missing"), it.flags) }
+        assertEquals(listOf("device_attestation_missing"), rows.single { it.email == online.email }.flags)
+        assertEquals(
+            setOf("device_attestation_missing", "missing_required_signal"),
+            rows.single { it.email == offline.email }.flags.toSet(),
+        )
         assertEquals(listOf(false, true), rows.map { it.offline })
 
         rep.api.endSession(b.sessionId)

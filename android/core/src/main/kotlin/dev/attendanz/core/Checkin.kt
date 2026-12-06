@@ -5,63 +5,58 @@ import kotlinx.serialization.Serializable
 import java.util.Base64
 import java.util.UUID
 
-/** Room signals a check-in can carry. Wire names are the spec's. */
-enum class Signal(val wire: String) {
-    AUDIO("audio"),
-    BLE("ble"),
-    GPS("gps"),
-    QR("qr"),
-    ;
+/** One room signal heard: its token for the window it was heard in (token-spec v3). */
+class Proof(val signal: Signal, val window: Long, token: ByteArray) {
+    private val tokenBytes = token.copyOf()
+    val token: ByteArray get() = tokenBytes.copyOf()
 
-    companion object {
-        fun fromWire(name: String): Signal =
-            entries.firstOrNull { it.wire == name } ?: throw IllegalArgumentException("unknown signal $name")
+    init {
+        require(window >= 0) { "window must be non-negative" }
+        require(tokenBytes.size == signal.tokenBytes) { "${signal.wire} token must be ${signal.tokenBytes} bytes" }
     }
+
+    internal fun line(): String = "proof=${signal.wire},$window,${CheckinFields.b64(tokenBytes)}"
 }
 
-/** Everything the device key signs (docs/token-spec.md, section 4). */
+/** Everything the device key signs (docs/token-spec.md, section 6). */
 class CheckinFields(
     val shortId: ShortId,
-    val window: Long,
-    token: ByteArray,
+    proofs: List<Proof>,
     val deviceId: UUID,
     val clientTimestampMillis: Long,
-    val signals: Set<Signal>,
     val gps: String?,
     val queued: Boolean,
     nonce: ByteArray,
 ) {
-    private val tokenBytes = token.copyOf()
+    /** Sorted by signal name, one per signal, as signed. */
+    val proofs: List<Proof> = proofs.sortedBy { it.signal.wire }
     private val nonceBytes = nonce.copyOf()
 
     init {
-        require(tokenBytes.size == Token.TOKEN_BYTES) { "token must be 10 bytes" }
+        require(this.proofs.isNotEmpty()) { "at least one proof is needed" }
+        require(this.proofs.map { it.signal }.toSet().size == this.proofs.size) { "one proof per signal" }
         require(nonceBytes.size == NONCE_BYTES) { "nonce must be 16 bytes" }
-        require((Signal.GPS in signals) == (gps != null)) { "gps given exactly when GPS is a signal" }
-        require(window >= 0 && clientTimestampMillis >= 0)
+        require(clientTimestampMillis >= 0)
     }
 
     /** The exact UTF-8 bytes that are signed. Must match the backend byte for byte. */
-    fun canonicalMessage(): ByteArray = listOf(
-        HEADER,
-        "short_id=${shortId.hex}",
-        "window=$window",
-        "token=${b64(tokenBytes)}",
-        "device_id=${deviceId.toString().lowercase()}",
-        "client_timestamp=$clientTimestampMillis",
-        "signals=${signals.map { it.wire }.sorted().joinToString(",")}",
-        "gps=${gps ?: ""}",
-        "queued=${if (queued) 1 else 0}",
-        "nonce=${b64(nonceBytes)}",
-    ).joinToString("\n").toByteArray(Charsets.UTF_8)
+    fun canonicalMessage(): ByteArray = (
+        listOf(HEADER, "short_id=${shortId.hex}") +
+            proofs.map(Proof::line) +
+            listOf(
+                "device_id=${deviceId.toString().lowercase()}",
+                "client_timestamp=$clientTimestampMillis",
+                "gps=${gps ?: ""}",
+                "queued=${if (queued) 1 else 0}",
+                "nonce=${b64(nonceBytes)}",
+            )
+        ).joinToString("\n").toByteArray(Charsets.UTF_8)
 
     fun toPayload(signature: ByteArray): CheckinPayload = CheckinPayload(
         shortId = shortId.hex,
-        window = window,
-        token = b64(tokenBytes),
+        proofs = proofs.map { ProofPayload(it.signal.wire, it.window, b64(it.token)) },
         deviceId = deviceId.toString().lowercase(),
         clientTimestamp = clientTimestampMillis,
-        signals = signals.map { it.wire }.sorted(),
         gps = gps,
         queued = queued,
         nonce = b64(nonceBytes),
@@ -69,22 +64,23 @@ class CheckinFields(
     )
 
     companion object {
-        const val HEADER = "attendanz-checkin-v2"
+        const val HEADER = "attendanz-checkin-v3"
         const val NONCE_BYTES = 16
 
         fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
     }
 }
 
+@Serializable
+data class ProofPayload(val signal: String, val window: Long, val token: String)
+
 /** One check-in as sent in POST /checkins. */
 @Serializable
 data class CheckinPayload(
     @SerialName("short_id") val shortId: String,
-    val window: Long,
-    val token: String,
+    val proofs: List<ProofPayload>,
     @SerialName("device_id") val deviceId: String,
     @SerialName("client_timestamp") val clientTimestamp: Long,
-    val signals: List<String>,
     val gps: String? = null,
     val queued: Boolean,
     val nonce: String,
@@ -95,11 +91,9 @@ data class CheckinPayload(
         val d = Base64.getDecoder()
         return CheckinFields(
             shortId = ShortId.parse(shortId),
-            window = window,
-            token = d.decode(token),
+            proofs = proofs.map { Proof(Signal.fromWire(it.signal), it.window, d.decode(it.token)) },
             deviceId = UUID.fromString(deviceId),
             clientTimestampMillis = clientTimestamp,
-            signals = signals.map(Signal::fromWire).toSet(),
             gps = gps,
             queued = queued,
             nonce = d.decode(nonce),

@@ -19,13 +19,13 @@ import java.util.Base64
 import java.util.UUID
 
 /**
- * The shared test vectors (docs/test-vectors/checkin-v2.json) must match this code, exactly
+ * The shared test vectors (docs/test-vectors/checkin-v3.json) must match this code, exactly
  * as they match the backend. A single byte of difference makes every check-in fail.
  */
 class VectorsTest {
     private val v: JsonObject = run {
         val dir = System.getProperty("attendanz.vectors") ?: error("attendanz.vectors not set")
-        Json.parseToJsonElement(File(dir, "checkin-v2.json").readText()).jsonObject
+        Json.parseToJsonElement(File(dir, "checkin-v3.json").readText()).jsonObject
     }
     private val json = Json { ignoreUnknownKeys = false }
 
@@ -42,6 +42,8 @@ class VectorsTest {
             val window = t.getValue("window").jsonPrimitive.long
             assertEquals(window, Token.windowAt(t.getValue("unix_time").jsonPrimitive.long * 1000))
             assertArrayEquals(hex(str(t, "token_hex")), Token.derive(secret, sid, window))
+            assertArrayEquals(hex(str(t, "audio_token_hex")), Token.derive(secret, sid, window, Signal.AUDIO))
+            assertArrayEquals(hex(str(t, "qr_token_hex")), Token.derive(secret, sid, window, Signal.QR))
         }
     }
 
@@ -58,6 +60,37 @@ class VectorsTest {
         assertEquals(a.getValue("window_low").jsonPrimitive.int, decoded.windowLow)
         assertEquals(ShortId.parse(str(a, "short_id_hex")), decoded.shortId)
         assertArrayEquals(token, decoded.token)
+    }
+
+    @Test
+    fun soundFrame() {
+        val f = v.getValue("sound_frame").jsonObject
+        val window = f.getValue("window").jsonPrimitive.long
+        val token = Token.derive(
+            hex(str(v, "session_secret_hex")), UUID.fromString(str(v, "session_id")), window, Signal.AUDIO,
+        )
+        assertArrayEquals(hex(str(f, "audio_token_hex")), token)
+        val frame = SoundFrame.forWindow(ShortId.parse(str(f, "short_id_hex")), window, token)
+        assertArrayEquals(hex(str(f, "frame_hex")), frame.encode())
+        assertEquals(f.getValue("window_low").jsonPrimitive.int, frame.windowLow)
+        val decoded = SoundFrame.decode(hex(str(f, "frame_hex")))!!
+        assertEquals(frame.shortId, decoded.shortId)
+        assertArrayEquals(token, decoded.token)
+    }
+
+    @Test
+    fun qrText() {
+        val q = v.getValue("qr").jsonObject
+        val window = q.getValue("window").jsonPrimitive.long
+        val token = Token.derive(
+            hex(str(v, "session_secret_hex")), UUID.fromString(str(v, "session_id")), window, Signal.QR,
+        )
+        assertArrayEquals(hex(str(q, "qr_token_hex")), token)
+        val shortId = ShortId.parse(str(v.getValue("advert").jsonObject, "short_id_hex"))
+        assertEquals(str(q, "text"), QrContent(shortId, window, token).text())
+        val parsed = QrContent.parse(str(q, "text"))!!
+        assertEquals(window, parsed.window)
+        assertArrayEquals(token, parsed.token)
     }
 
     @Test

@@ -59,7 +59,7 @@ data class SyncSummary(val sent: Int, val remaining: Int, val error: String? = n
 
 /**
  * The student's check-in, start to finish, with no Android code:
- * heard advert -> signed fields -> sign (biometric) -> send, or queue if offline.
+ * heard signals -> signed fields -> sign (biometric) -> send, or queue if offline.
  */
 class CheckinService(
     private val deviceId: suspend () -> UUID?,
@@ -77,20 +77,25 @@ class CheckinService(
      */
     private val answerTimeoutMillis: Long = ANSWER_TIMEOUT_MILLIS,
 ) {
+    /** Check in with a Bluetooth advert alone. */
+    suspend fun checkIn(heard: HeardAdvert, label: String? = null): CheckinAttempt =
+        checkIn(listOf(heard.toSignal()), label)
+
     /**
-     * Check in to the session behind [heard]. `queued` is decided before signing, because
+     * Check in to the session behind [heard], with a proof for every signal heard (at most
+     * one per signal, all for the same session). `queued` is decided before signing, because
      * it is signed: offline now means queued.
      */
-    suspend fun checkIn(heard: HeardAdvert, label: String? = null): CheckinAttempt {
+    suspend fun checkIn(heard: List<HeardSignal>, label: String? = null): CheckinAttempt {
+        require(heard.isNotEmpty()) { "nothing was heard" }
+        require(heard.map { it.shortId }.toSet().size == 1) { "signals from different sessions" }
         val device = deviceId() ?: return CheckinAttempt.NotBound
         val online = isOnline()
         val fields = CheckinFields(
-            shortId = heard.shortId,
-            window = heard.window,
-            token = heard.token,
+            shortId = heard.first().shortId,
+            proofs = heard.map(HeardSignal::proof),
             deviceId = device,
             clientTimestampMillis = clock.nowMillis(),
-            signals = setOf(Signal.BLE),
             gps = null,
             queued = !online,
             nonce = ByteArray(CheckinFields.NONCE_BYTES).also(random::nextBytes),

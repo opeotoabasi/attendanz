@@ -2,13 +2,19 @@ package dev.attendanz.core
 
 import java.util.UUID
 
-/** What the broadcasting phone advertises right now, and until when. */
-class BroadcastFrame(val window: Long, val advert: Advert, val validUntilMillis: Long) {
+/** What the broadcasting phone advertises, plays and shows right now, and until when. */
+class BroadcastFrame(
+    val window: Long,
+    val advert: Advert,
+    val sound: SoundFrame,
+    val qr: QrContent,
+    val validUntilMillis: Long,
+) {
     val payload: ByteArray get() = advert.encode()
 }
 
 /**
- * Turns a session's secret into the advert for each 15-second window, by server time.
+ * Turns a session's secret into the advert, sound and QR for each 15-second window, by server time.
  * Never logs or exposes the secret.
  */
 class BroadcastSchedule(
@@ -25,8 +31,13 @@ class BroadcastSchedule(
 
     fun frameAt(serverMillis: Long): BroadcastFrame {
         val window = Token.windowAt(serverMillis)
-        val token = Token.derive(secret, sessionId, window)
-        return BroadcastFrame(window, Advert.forWindow(shortId, window, token), Token.windowStartMillis(window + 1))
+        return BroadcastFrame(
+            window,
+            Advert.forWindow(shortId, window, Token.derive(secret, sessionId, window)),
+            SoundFrame.forWindow(shortId, window, Token.derive(secret, sessionId, window, Signal.AUDIO)),
+            QrContent(shortId, window, Token.derive(secret, sessionId, window, Signal.QR)),
+            Token.windowStartMillis(window + 1),
+        )
     }
 
     fun current(): BroadcastFrame = frameAt(clock.nowMillis())

@@ -44,6 +44,7 @@ fun describe(result: CheckinResult): String = when {
         "unknown_device", "bad_signature" -> "this phone's key was not accepted. Set up this phone again."
         "replayed_nonce" -> "the server already received this check-in earlier (the reply was lost). Ask your class rep to confirm."
         "offline_too_late" -> "it was sent more than 24 hours after the session ended."
+        "outdated_format" -> "it was saved by an older version of the app. Check in again."
         "malformed" -> "the app sent something the server could not read. Please report this."
         else -> result.reason ?: "unknown reason."
     }

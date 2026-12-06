@@ -16,6 +16,10 @@ import dev.attendanz.core.CheckinQueue
 import dev.attendanz.core.CheckinResult
 import dev.attendanz.core.QueuedCheckin
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.SerializationException
+
+/** The reason shown for a waiting check-in left by an older version of the app. */
+const val OUTDATED_FORMAT = "outdated_format"
 
 /**
  * One check-in on this phone: waiting in the offline queue (payload set) or done (status
@@ -85,7 +89,15 @@ class RoomCheckinQueue(private val dao: CheckinDao, private val now: () -> Long 
 
     override suspend fun pending(): List<QueuedCheckin> = dao.waiting().mapNotNull { r ->
         val json = r.payloadJson ?: return@mapNotNull null
-        QueuedCheckin(r.id, apiJson.decodeFromString(CheckinPayload.serializer(), json), r.label, r.createdAtMillis)
+        val payload = try {
+            apiJson.decodeFromString(CheckinPayload.serializer(), json)
+        } catch (e: SerializationException) {
+            // Saved by an older version of the app (a different signed format, token-spec v2):
+            // the server would refuse it, and it must not block the check-ins behind it.
+            dao.complete(r.id, "rejected", OUTDATED_FORMAT, null, now())
+            return@mapNotNull null
+        }
+        QueuedCheckin(r.id, payload, r.label, r.createdAtMillis)
     }
 
     override suspend fun complete(id: String, result: CheckinResult) {
