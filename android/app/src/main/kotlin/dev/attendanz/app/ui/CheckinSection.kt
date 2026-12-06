@@ -1,11 +1,17 @@
 package dev.attendanz.app.ui
 
+import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import dev.attendanz.app.sound.SoundPermissions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,10 +33,17 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-fun CheckinSection(vm: CheckinViewModel, ready: Boolean) {
+fun CheckinSection(vm: CheckinViewModel, home: HomeViewModel, ready: Boolean, onScanQr: () -> Unit) {
     val context = LocalContext.current
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         vm.startScan()
+    }
+    // Microphone and camera are asked for at the moment of use, never at install (ADR 0019).
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.listenForSound() else vm.say("Without the microphone permission only Bluetooth and QR work.")
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) onScanQr() else vm.say("Without the camera permission you cannot scan the QR code.")
     }
     Section("Check in") {
         if (!ready) {
@@ -47,16 +60,49 @@ fun CheckinSection(vm: CheckinViewModel, ready: Boolean) {
             LinearProgressIndicator()
             OutlinedButton(onClick = vm::stopScan) { Text("Stop") }
         }
+        if (home.consentCurrent) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (vm.listeningForSound) {
+                    OutlinedButton(onClick = vm::stopListening) { Text("Stop listening") }
+                } else {
+                    OutlinedButton(onClick = {
+                        if (SoundPermissions.hasMicrophone(context)) vm.listenForSound()
+                        else microphone.launch(Manifest.permission.RECORD_AUDIO)
+                    }, enabled = !vm.busy) { Text("Listen for sound") }
+                }
+                OutlinedButton(onClick = {
+                    if (SoundPermissions.hasCamera(context)) onScanQr()
+                    else camera.launch(Manifest.permission.CAMERA)
+                }, enabled = !vm.busy) { Text("Scan QR code") }
+            }
+            if (vm.listeningForSound) {
+                Text("Listening for the lecturer's sound code (nothing is recorded)…", style = MaterialTheme.typography.bodySmall)
+            }
+            if (vm.soundNeeded) {
+                Text("A test session needs both Bluetooth and sound. Tap Listen for sound.", style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            Reconsent(home)
+        }
         vm.nearby.forEach { n ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(n.label, style = MaterialTheme.typography.titleSmall)
                     Text(n.signal, style = MaterialTheme.typography.bodySmall)
+                    if (n.missingForTest) {
+                        Text(
+                            "A test needs Bluetooth and sound both heard. Checking in with less goes to a person to review.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
-                Button(onClick = { vm.checkIn(n) }, enabled = !vm.busy) { Text("Check in") }
+                Button(onClick = { vm.checkIn(n) }, enabled = !vm.busy) {
+                    Text(if (n.missingForTest) "Check in anyway" else "Check in")
+                }
             }
         }
-        if (vm.scanning && vm.nearby.isEmpty()) {
+        if ((vm.scanning || vm.listeningForSound) && vm.nearby.isEmpty()) {
             Text("Nothing heard yet. Stay in the room; the lecturer's phone must be broadcasting.", style = MaterialTheme.typography.bodySmall)
         }
         val waiting by vm.waiting.collectAsState()
@@ -73,6 +119,21 @@ fun CheckinSection(vm: CheckinViewModel, ready: Boolean) {
         ErrorText(vm.error)
     }
     History(vm)
+}
+
+/** The consent text changed (microphone and camera): read and agree before using them. */
+@Composable
+private fun Reconsent(home: HomeViewModel) {
+    var checked by remember { mutableStateOf(false) }
+    Text("The consent text changed", style = MaterialTheme.typography.titleSmall)
+    Text(CONSENT_SOUND_QR_TEXT, style = MaterialTheme.typography.bodySmall)
+    Text("Bluetooth check-ins keep working meanwhile.", style = MaterialTheme.typography.bodySmall)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = { checked = it })
+        Text("I agree to Attendanz using the microphone and camera like this")
+    }
+    Button(onClick = home::agreeToConsent, enabled = checked) { Text("Agree") }
+    ErrorText(home.consentError)
 }
 
 @Composable

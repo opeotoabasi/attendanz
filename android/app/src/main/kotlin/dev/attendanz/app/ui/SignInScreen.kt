@@ -128,21 +128,30 @@ fun SignInScreen(vm: SignInState) {
     }
 }
 
-/** First sign-in only. Summarises docs/data-inventory.md; the server records the consent. */
+/** The consent text. Summarises docs/data-inventory.md; the server records the consent. */
+internal const val CONSENT_TEXT =
+    "Attendanz records your attendance. To do that it keeps:\n" +
+        "• your school email, and the matric number in it;\n" +
+        "• your phone's check-in key and what its hardware reports about that key " +
+        "(security level, whether the bootloader is locked, the Android patch level);\n" +
+        "• each check-in: session, time, how it was made, its score and status;\n" +
+        "• the IP address and app version of each check-in, deleted after 90 days.\n\n" +
+        "Your fingerprint never leaves your phone. Bluetooth is used only while you " +
+        "check in or run a session. Location is never tracked."
+
+/** Added in the 2026-12-sound-qr version (ADR 0019). */
+internal const val CONSENT_SOUND_QR_TEXT =
+    "Sound and camera: to prove you are in the room, the microphone listens for the lecturer " +
+        "phone's sound code only while you search for your class (up to a minute), and the camera " +
+        "is on only while you scan a QR code. Nothing is recorded, saved or sent: the phone " +
+        "keeps the sound and pictures in memory just long enough to read the code, then drops " +
+        "them. You can still check in by Bluetooth without either."
+
+/** First sign-in only. */
 @Composable
 private fun ConsentCard(checked: Boolean, onChecked: (Boolean) -> Unit) {
     Section("Before you start") {
-        Text(
-            "Attendanz records your attendance. To do that it keeps:\n" +
-                "• your school email, and the matric number in it;\n" +
-                "• your phone's check-in key and what its hardware reports about that key " +
-                "(security level, whether the bootloader is locked, the Android patch level);\n" +
-                "• each check-in: session, time, how it was made, its score and status;\n" +
-                "• the IP address and app version of each check-in, deleted after 90 days.\n\n" +
-                "Your fingerprint never leaves your phone. Bluetooth is used only while you " +
-                "check in or run a session. Location is never tracked.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Text(CONSENT_TEXT + "\n\n" + CONSENT_SOUND_QR_TEXT, style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = checked, onCheckedChange = onChecked)
             Text("I agree to Attendanz keeping this data")

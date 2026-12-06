@@ -27,12 +27,21 @@ data class TokensDto(
 )
 
 @Serializable
+data class ConsentBody(
+    val accept: Boolean,
+    @SerialName("policy_version") val policyVersion: String,
+)
+
+@Serializable
 data class MeDto(
     val id: String,
     val email: String,
     @SerialName("matric_no") val matricNo: String? = null,
     val name: String? = null,
     val role: String,
+    /** False when the consent text changed since this person agreed (ADR 0019). */
+    @SerialName("consent_current") val consentCurrent: Boolean = true,
+    @SerialName("consent_policy_version") val consentPolicyVersion: String? = null,
 ) {
     val isStudent: Boolean get() = role == "student"
 }

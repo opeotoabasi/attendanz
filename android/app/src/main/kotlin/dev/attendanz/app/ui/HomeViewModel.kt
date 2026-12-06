@@ -25,6 +25,11 @@ class HomeViewModel(private val c: AppContainer, val me: MeDto) : ViewModel() {
         private set
     var name by mutableStateOf(me.name)
         private set
+    /** False when the consent text changed: sound and camera wait until it is agreed (ADR 0019). */
+    var consentCurrent by mutableStateOf(me.consentCurrent)
+        private set
+    var consentError by mutableStateOf<String?>(null)
+        private set
     var nameError by mutableStateOf<String?>(null)
         private set
 
@@ -37,6 +42,18 @@ class HomeViewModel(private val c: AppContainer, val me: MeDto) : ViewModel() {
         biometric = c.keys.biometricStatus()
         if (!me.isStudent) return
         viewModelScope.launch { device = c.devices.state(me.id) }
+    }
+
+    fun agreeToConsent() {
+        val version = me.consentPolicyVersion ?: return
+        viewModelScope.launch {
+            try {
+                consentCurrent = c.auth.giveConsent(version).consentCurrent
+                consentError = null
+            } catch (e: ApiException) {
+                consentError = e.message
+            }
+        }
     }
 
     /** Returns through [onDone] with true once the server has the new name. */

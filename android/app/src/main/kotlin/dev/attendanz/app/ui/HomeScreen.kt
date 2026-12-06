@@ -32,6 +32,7 @@ fun HomeScreen(
     klass: ClassViewModel,
     onManageClass: () -> Unit,
     onShowQr: () -> Unit,
+    onScanQr: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val me = vm.me
@@ -55,7 +56,7 @@ fun HomeScreen(
         }
         if (me.isStudent) {
             ClassCard(klass, onManageClass)
-            CheckinSection(checkin, ready = vm.device is DeviceState.Bound)
+            CheckinSection(checkin, home = vm, ready = vm.device is DeviceState.Bound, onScanQr = onScanQr)
             WeekSection(klass)
             DeviceSection(vm)
         }

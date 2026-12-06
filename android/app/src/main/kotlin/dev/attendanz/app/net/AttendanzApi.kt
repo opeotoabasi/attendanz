@@ -25,6 +25,9 @@ interface AttendanzApi {
     @GET("auth/me")
     suspend fun me(): MeDto
 
+    @POST("auth/consent")
+    suspend fun giveConsent(@Body body: ConsentBody): MeDto
+
     @PATCH("auth/me")
     suspend fun updateMe(@Body body: NameBody): MeDto
 

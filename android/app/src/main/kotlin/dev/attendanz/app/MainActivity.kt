@@ -17,6 +17,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.attendanz.app.ble.AndroidScanner
 import dev.attendanz.app.checkin.SyncWorker
+import dev.attendanz.app.sound.AndroidSoundIn
 import dev.attendanz.app.ui.AttendanzTheme
 import dev.attendanz.app.ui.CheckinViewModel
 import dev.attendanz.app.ui.ClassScreen
@@ -26,6 +27,7 @@ import dev.attendanz.app.ui.CourseViewModel
 import dev.attendanz.app.ui.HomeScreen
 import dev.attendanz.app.ui.HomeViewModel
 import dev.attendanz.app.ui.MainViewModel
+import dev.attendanz.app.ui.QrScanScreen
 import dev.attendanz.app.ui.QrShowScreen
 import dev.attendanz.app.ui.RunnerViewModel
 import dev.attendanz.app.ui.Screen
@@ -65,6 +67,7 @@ class MainActivity : FragmentActivity() {
                                 CheckinViewModel(
                                     container,
                                     AndroidScanner(container.app),
+                                    soundIn = { AndroidSoundIn(container.app) },
                                     onKeyLost = home::refresh,
                                     onQueued = { SyncWorker.request(container.app) },
                                 )
@@ -84,6 +87,11 @@ class MainActivity : FragmentActivity() {
                             }
                             BackHandler(enabled = page != "home", onBack = back)
                             when {
+                                page == "qr-scan" -> QrScanScreen(
+                                    onText = checkin::onQrText,
+                                    onDone = { page = "home" },
+                                    onBack = back,
+                                )
                                 page == "qr-show" -> QrShowScreen(container.broadcast, onBack = back)
                                 page == "class" -> ClassScreen(klass, onOpenCourse = { page = "course:$it" }, onBack = back)
                                 page.startsWith("course:") -> {
@@ -98,6 +106,7 @@ class MainActivity : FragmentActivity() {
                                     klass,
                                     onManageClass = { page = "class" },
                                     onShowQr = { page = "qr-show" },
+                                    onScanQr = { page = "qr-scan" },
                                     onSignOut = vm::signOut,
                                 )
                             }

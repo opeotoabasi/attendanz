@@ -3,6 +3,7 @@ package dev.attendanz.app.auth
 import dev.attendanz.app.data.Store
 import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.AttendanzApi
+import dev.attendanz.app.net.ConsentBody
 import dev.attendanz.app.net.EmailBody
 import dev.attendanz.app.net.MeDto
 import dev.attendanz.app.net.NameBody
@@ -44,6 +45,13 @@ class AuthRepository(private val api: AttendanzApi, private val tokens: Tokens, 
     /** The name is first suggested from the school email; the person can change it. */
     suspend fun rename(name: String): MeDto {
         val me = api { api.updateMe(NameBody(name.trim())) }
+        store.setProfileJson(apiJson.encodeToString(MeDto.serializer(), me))
+        return me
+    }
+
+    /** Agree to the current consent text, shown after it changed (ADR 0019). */
+    suspend fun giveConsent(policyVersion: String): MeDto {
+        val me = api { api.giveConsent(ConsentBody(accept = true, policyVersion = policyVersion)) }
         store.setProfileJson(apiJson.encodeToString(MeDto.serializer(), me))
         return me
     }
