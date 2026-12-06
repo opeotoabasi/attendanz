@@ -68,7 +68,9 @@ class Settings(BaseSettings):
     otp_minutes: int = 10
     otp_max_attempts: int = 5
     otp_max_per_15_minutes: int = 5
-    consent_policy_version: str = "2026-12-draft"
+    # Changes whenever the consent text changes; people agree again (ADR 0019).
+    # 2026-12-sound-qr: the microphone and camera, used only during a check-in.
+    consent_policy_version: str = "2026-12-sound-qr"
 
     # --- Sessions and check-ins ------------------------------------------------------------
     session_max_hours: int = 4

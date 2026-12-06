@@ -1,3 +1,4 @@
+import logging
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
@@ -7,6 +8,8 @@ from attendanz.auth import service
 from attendanz.deps import DB, AppClock, AppMailer, AppSettings, CurrentUser
 from attendanz.identity import UnrecognisedEmail
 from attendanz.mailer import MailerError
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -38,6 +41,10 @@ class MeOut(BaseModel):
     matric_no: str | None
     name: str | None
     role: str
+    # False if they agreed to an older text: the app asks again before using the
+    # microphone or camera (ADR 0019).
+    consent_current: bool
+    consent_policy_version: str
 
 
 def _tokens(pair: service.TokenPair) -> TokensOut:
@@ -100,26 +107,53 @@ class UpdateMeIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
-def _me(user: CurrentUser) -> MeOut:
+def _me(user: CurrentUser, settings: AppSettings) -> MeOut:
     return MeOut(
         id=str(user.id),
         email=user.email,
         matric_no=user.matric_no,
         name=user.name,
         role=user.role.value,
+        consent_current=user.consent_version == settings.consent_policy_version,
+        consent_policy_version=settings.consent_policy_version,
     )
 
 
 @router.get("/me")
-def me(user: CurrentUser) -> MeOut:
-    return _me(user)
+def me(user: CurrentUser, settings: AppSettings) -> MeOut:
+    return _me(user, settings)
+
+
+class ConsentIn(BaseModel):
+    accept: bool
+    # The version of the text the person was shown; refused if it is not the current one.
+    policy_version: str = Field(max_length=64)
+
+
+@router.post("/consent")
+def give_consent(
+    body: ConsentIn, user: CurrentUser, db: DB, settings: AppSettings, clock: AppClock
+) -> MeOut:
+    """Agree to the current consent text after it changed (the first agreement is given at
+    sign-in). Saying no is not recorded: the app just does not use the new features."""
+    if not body.accept:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "consent was not given")
+    if body.policy_version != settings.consent_policy_version:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "the consent text changed; reload and read it"
+        )
+    user.consent_at = clock.now()
+    user.consent_version = settings.consent_policy_version
+    db.commit()
+    log.info("consent given user_id=%s version=%s", user.id, user.consent_version)
+    return _me(user, settings)
 
 
 @router.patch("/me")
-def update_me(body: UpdateMeIn, user: CurrentUser, db: DB) -> MeOut:
+def update_me(body: UpdateMeIn, user: CurrentUser, db: DB, settings: AppSettings) -> MeOut:
     name = " ".join(body.name.split())
     if not name:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "name must not be blank")
     user.name = name
     db.commit()
-    return _me(user)
+    return _me(user, settings)

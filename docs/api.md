@@ -11,6 +11,7 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | POST | `/auth/request-code` | anyone | Email a 6-digit code to a school address |
 | POST | `/auth/verify-code` | anyone | Code → access + refresh tokens. First sign-in needs `consent: true` (else 428) |
 | POST | `/auth/refresh` | anyone with a refresh token | Rotate the refresh token. Reusing an old one signs the user out everywhere |
+| POST | `/auth/consent` | any signed-in user | Agree again after the consent text changed (`{"accept": true, "policy_version": "..."}`); `GET /auth/me` says whether the recorded consent is current (`consent_current`) |
 | GET | `/auth/me` | signed in | Own profile (matric number derived from email) |
 | PATCH | `/auth/me` | signed in | Change own display name (`{"name": ...}`, 1–100 characters). First suggested from the email |
 | POST | `/devices/challenge` | student | A 10-minute key attestation challenge |

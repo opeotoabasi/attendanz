@@ -207,3 +207,59 @@ def test_email_provider_failure_is_503(api: Api) -> None:
     r = api.client.post("/auth/request-code", json={"email": STUDENT})
     assert r.status_code == 503
     assert "try again" in r.json()["detail"]
+
+
+# --- agreeing again when the consent text changes (ADR 0019) -------------------------------
+
+
+def test_consent_is_current_after_signing_in(api: Api) -> None:
+    headers = api.sign_in(STUDENT)
+    me = api.client.get("/auth/me", headers=headers).json()
+    assert me["consent_current"] is True
+    assert me["consent_policy_version"] == api.settings.consent_policy_version
+
+
+def test_older_consent_is_not_current_until_given_again(api: Api) -> None:
+    headers = api.sign_in(STUDENT)
+    with Session(api.engine) as db:
+        user = db.scalar(select(User).where(User.email == STUDENT))
+        assert user is not None
+        user.consent_version = "2026-12-draft"
+        db.commit()
+    assert api.client.get("/auth/me", headers=headers).json()["consent_current"] is False
+
+    version = api.settings.consent_policy_version
+    api.clock.advance(60)
+    r = api.client.post(
+        "/auth/consent", json={"accept": True, "policy_version": version}, headers=headers
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["consent_current"] is True
+    with Session(api.engine) as db:
+        user = db.scalar(select(User).where(User.email == STUDENT))
+        assert user is not None
+        assert user.consent_version == version
+        assert user.consent_at == api.clock.now()
+
+
+def test_consent_refused_or_for_another_text_is_not_recorded(api: Api) -> None:
+    headers = api.sign_in(STUDENT)
+    with Session(api.engine) as db:
+        user = db.scalar(select(User).where(User.email == STUDENT))
+        assert user is not None
+        user.consent_version = "2026-12-draft"
+        db.commit()
+    version = api.settings.consent_policy_version
+    no = api.client.post(
+        "/auth/consent", json={"accept": False, "policy_version": version}, headers=headers
+    )
+    stale = api.client.post(
+        "/auth/consent", json={"accept": True, "policy_version": "old"}, headers=headers
+    )
+    assert (no.status_code, stale.status_code) == (400, 409)
+    assert api.client.get("/auth/me", headers=headers).json()["consent_current"] is False
+
+
+def test_consent_needs_sign_in(api: Api) -> None:
+    r = api.client.post("/auth/consent", json={"accept": True, "policy_version": "x"})
+    assert r.status_code == 401
