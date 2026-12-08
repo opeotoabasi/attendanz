@@ -1,5 +1,23 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,11 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,37 +71,101 @@ fun HomeScreen(
         }
     }
     LaunchedEffect(Unit) { if (me.isStudent) photo.load() }
+    AppBackground {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Attendanz", style = MaterialTheme.typography.headlineMedium)
+        Greeting(vm.name, me.matricNo ?: me.email, klass.klass?.name)
         if (klass.klass?.runs == true) {
             RunnerSection(runner, klass.week, onShowQr) {
                 klass.refreshSchedule()
                 runner.refresh()
             }
-            Section("Attendance and review") {
-                Button(onClick = onRegister) { Text("Attendance register") }
-                Button(onClick = onReview) {
-                    Text(if (review.waiting > 0) "Review (${review.waiting} waiting)" else "Review")
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Tile("Attendance", "Who came, and CSV files", Modifier.weight(1f), onRegister)
+                Tile(
+                    "Review",
+                    if (review.waiting > 0) "${review.waiting} waiting for you" else "Nothing waiting",
+                    Modifier.weight(1f),
+                    onReview,
+                    badge = review.waiting,
+                )
             }
         }
         if (me.isStudent) {
-            ClassCard(klass, onManageClass)
             CheckinSection(checkin, home = vm, ready = vm.device is DeviceState.Bound, onScanQr = onScanQr)
             WeekSection(klass)
+            ClassCard(klass, onManageClass)
             DeviceSection(vm)
             PhotoSection(photo, consented = vm.consentCurrent, onTake = onTakePhoto)
         }
-        Section("Signed in") {
+        QuietSection("Your account") {
             NameRow(vm)
-            Text(me.email)
-            me.matricNo?.let { Text("Matric number: $it") }
-            TextButton(onClick = onSignOut) { Text("Sign out") }
+            Hint(me.email)
+            me.matricNo?.let { Hint("Matric number $it") }
+            QuietButton(onClick = onSignOut) { Text("Sign out") }
         }
         extra()
+        Spacer(Modifier.height(24.dp))
+    }
+    }
+}
+
+/** "Good morning, Ada", the class, and a round initial: who is signed in, at a glance. */
+@Composable
+private fun Greeting(name: String?, detail: String, className: String?) {
+    val hour = java.time.LocalTime.now(LAGOS).hour
+    val part = when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        else -> "Good evening"
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                (name?.firstOrNull() ?: '?').uppercase(),
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.titleLarge,
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(if (name != null) "$part, $name" else part, style = MaterialTheme.typography.headlineSmall)
+            Hint(listOfNotNull(className, detail).joinToString("  ·  "))
+        }
+    }
+}
+
+/** A big tap target for the rep's two daily jobs. */
+@Composable
+private fun Tile(title: String, detail: String, modifier: Modifier, onClick: () -> Unit, badge: Int = 0) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed && !LocalReducedMotion.current) 0.96f else 1f, spring(dampingRatio = 0.5f), label = "tile")
+    Surface(
+        onClick = onClick,
+        modifier = modifier.scale(scale),
+        shape = MaterialTheme.shapes.large,
+        color = if (badge > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (badge > 0) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        border = if (badge > 0) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        interactionSource = source,
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = 0.8f))
+        }
     }
 }
 
@@ -98,7 +178,7 @@ private fun NameRow(vm: HomeViewModel) {
     if (!editing) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(vm.name ?: "No name yet", style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { draft = vm.name.orEmpty(); editing = true }) { Text("Change name") }
+            QuietButton(onClick = { draft = vm.name.orEmpty(); editing = true }) { Text("Change name") }
         }
         return
     }
@@ -110,11 +190,11 @@ private fun NameRow(vm: HomeViewModel) {
         enabled = !saving,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = {
+        PrimaryButton(onClick = {
             saving = true
             vm.rename(draft) { ok -> saving = false; if (ok) editing = false }
         }, enabled = !saving) { Text("Save") }
-        TextButton(onClick = { editing = false }, enabled = !saving) { Text("Cancel") }
+        QuietButton(onClick = { editing = false }, enabled = !saving) { Text("Cancel") }
     }
     ErrorText(vm.nameError)
 }

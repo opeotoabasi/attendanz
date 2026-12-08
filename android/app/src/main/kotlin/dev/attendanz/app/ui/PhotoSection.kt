@@ -2,9 +2,7 @@ package dev.attendanz.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +35,7 @@ class PhotoViewModel(private val c: AppContainer) : ActionViewModel() {
 
 @Composable
 fun PhotoSection(vm: PhotoViewModel, consented: Boolean, onTake: () -> Unit) {
-    Section("Your photo") {
+    QuietSection("Your photo") {
         Text(
             when (vm.status) {
                 "approved" -> "Approved. Your selfies are compared with it."
@@ -52,12 +50,12 @@ fun PhotoSection(vm: PhotoViewModel, consented: Boolean, onTake: () -> Unit) {
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (vm.status != null && vm.status != "approved") {
-                    Button(onClick = onTake, enabled = !vm.busy) {
+                    PrimaryButton(onClick = onTake, enabled = !vm.busy) {
                         Text(if (vm.status == "none") "Take photo" else "Take a new one")
                     }
                 }
                 if (vm.status == "approved" || vm.status == "pending") {
-                    TextButton(onClick = vm::delete, enabled = !vm.busy) { Text("Delete my photo") }
+                    QuietButton(onClick = vm::delete, enabled = !vm.busy) { Text("Delete my photo") }
                 }
             }
         }

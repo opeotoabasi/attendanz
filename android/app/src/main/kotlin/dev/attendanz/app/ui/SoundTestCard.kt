@@ -3,7 +3,6 @@ package dev.attendanz.app.ui
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,9 +55,9 @@ fun SoundTestCard(soundIn: () -> SoundIn) {
         running = false
     }
 
-    Section("Sound test (testing build)") {
+    QuietSection("Sound test (testing build)") {
         Text("Run a session with sound on the other phone, then listen here.")
-        OutlinedButton(onClick = {
+        SecondaryButton(onClick = {
             problem = null
             if (running) {
                 running = false

@@ -1,12 +1,30 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,7 +34,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -45,80 +62,146 @@ fun CheckinSection(vm: CheckinViewModel, home: HomeViewModel, ready: Boolean, on
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) onScanQr() else vm.say("Without the camera permission you cannot scan the QR code.")
     }
-    Section("Check in") {
+    val listening = vm.scanning || vm.listeningForSound
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+      Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Check in", style = MaterialTheme.typography.titleMedium)
         if (!ready) {
-            Text("Set up this phone first (above).")
-            return@Section
+            Hint("Set up this phone first (below, under This phone).")
+            return@Column
         }
-        if (!vm.scanning) {
-            Button(onClick = {
-                val missing = BlePermissions.missing(context, BlePermissions.forScan())
-                if (missing.isEmpty()) vm.startScan() else permissions.launch(missing.toTypedArray())
-            }, enabled = !vm.busy) { Text("Find my class") }
-        } else {
-            Text("Looking for your class over Bluetooth…")
-            LinearProgressIndicator()
-            OutlinedButton(onClick = vm::stopScan) { Text("Stop") }
+        // The radar: one big button that sends out rings while the phone listens.
+        Box(Modifier.fillMaxWidth().height(232.dp), contentAlignment = Alignment.Center) {
+            SignalRings(active = listening, modifier = Modifier.matchParentSize())
+            RadarButton(
+                label = if (vm.scanning) "Stop" else "Find my class",
+                active = vm.scanning,
+                enabled = !vm.busy,
+                onClick = {
+                    if (vm.scanning) {
+                        vm.stopScan()
+                    } else {
+                        val missing = BlePermissions.missing(context, BlePermissions.forScan())
+                        if (missing.isEmpty()) vm.startScan() else permissions.launch(missing.toTypedArray())
+                    }
+                },
+            )
         }
+        Text(
+            when {
+                vm.scanning && vm.listeningForSound -> "Listening over Bluetooth and for sound…"
+                vm.scanning -> "Looking for your class over Bluetooth…"
+                vm.listeningForSound -> "Listening for the sound code. Nothing is recorded."
+                else -> "Tap when you are in the lecture room."
+            },
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (home.consentCurrent) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (vm.listeningForSound) {
-                    OutlinedButton(onClick = vm::stopListening) { Text("Stop listening") }
+                    SecondaryButton(onClick = vm::stopListening, modifier = Modifier.weight(1f)) { Text("Stop sound") }
                 } else {
-                    OutlinedButton(onClick = {
+                    SecondaryButton(onClick = {
                         if (SoundPermissions.hasMicrophone(context)) vm.listenForSound()
                         else microphone.launch(Manifest.permission.RECORD_AUDIO)
-                    }, enabled = !vm.busy) { Text("Listen for sound") }
+                    }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { Text("Listen for sound") }
                 }
-                OutlinedButton(onClick = {
+                SecondaryButton(onClick = {
                     if (SoundPermissions.hasCamera(context)) onScanQr()
                     else camera.launch(Manifest.permission.CAMERA)
-                }, enabled = !vm.busy) { Text("Scan QR code") }
+                }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { Text("Scan QR") }
             }
-            if (vm.listeningForSound) {
-                Text("Listening for the lecturer's sound code (nothing is recorded)…", style = MaterialTheme.typography.bodySmall)
-            }
-            if (vm.soundNeeded) {
-                Text("A test session needs both Bluetooth and sound. Tap Listen for sound.", style = MaterialTheme.typography.bodySmall)
-            }
+            if (vm.soundNeeded) Hint("A test needs both Bluetooth and sound. Tap Listen for sound too.")
         } else {
             Reconsent(home)
         }
-        vm.nearby.forEach { n ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(n.label, style = MaterialTheme.typography.titleSmall)
-                    Text(n.signal, style = MaterialTheme.typography.bodySmall)
-                    if (n.missingForTest) {
-                        Text(
-                            "A test needs Bluetooth and sound both heard. Checking in with less goes to a person to review.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-                Button(onClick = { vm.checkIn(n, home.consentCurrent) }, enabled = !vm.busy) {
-                    Text(if (n.missingForTest) "Check in anyway" else "Check in")
-                }
-            }
-        }
-        if ((vm.scanning || vm.listeningForSound) && vm.nearby.isEmpty()) {
-            Text("Nothing heard yet. Stay in the room; the lecturer's phone must be broadcasting.", style = MaterialTheme.typography.bodySmall)
+        vm.nearby.forEach { n -> NearbyRow(n, enabled = !vm.busy) { vm.checkIn(n, home.consentCurrent) } }
+        if (listening && vm.nearby.isEmpty()) {
+            Hint("Nothing heard yet. Stay in the room; the class rep's phone must be taking attendance.")
         }
         val waiting by vm.waiting.collectAsState()
         if (waiting > 0) {
-            Text(
-                "$waiting check-in(s) waiting to send. They go automatically when you are online; " +
-                    "they must reach the server within 24 hours of the class.",
-                style = MaterialTheme.typography.bodySmall,
+            Hint(
+                "$waiting check-in(s) waiting to send. They go by themselves when you are online, " +
+                    "and must reach the server within 24 hours of the class.",
             )
-            OutlinedButton(onClick = vm::syncNow) { Text("Send now") }
+            SecondaryButton(onClick = vm::syncNow) { Text("Send now") }
         }
-        if (vm.busy) CircularProgressIndicator()
-        vm.outcome?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+        if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        vm.outcome?.let { CheckinOutcome(vm.outcomeKind, it, vm.outcomeCount) }
         ErrorText(vm.error)
+      }
     }
     History(vm)
+}
+
+/** The big round button at the heart of the check-in card. */
+@Composable
+private fun RadarButton(label: String, active: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val reduced = LocalReducedMotion.current
+    val scale by animateFloatAsState(
+        when {
+            reduced -> 1f
+            pressed -> 0.92f
+            active -> 0.88f
+            else -> 1f
+        },
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "radar",
+    )
+    val color by animateColorAsState(
+        if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primary,
+        label = "radarColor",
+    )
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = color,
+        contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimary,
+        shadowElevation = if (active) 0.dp else 6.dp,
+        interactionSource = source,
+        modifier = Modifier.size(136.dp).scale(scale),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(12.dp))
+        }
+    }
+}
+
+/** A class heard nearby, with what was heard and the button to check in. */
+@Composable
+private fun NearbyRow(n: Nearby, enabled: Boolean, onCheckIn: () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(n.label, style = MaterialTheme.typography.titleSmall)
+            Hint(n.signal)
+            if (n.missingForTest) {
+                Text(
+                    "A test needs Bluetooth and sound both heard. Checking in with less goes to a person to review.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            PrimaryButton(onClick = onCheckIn, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text(if (n.missingForTest) "Check in anyway" else "Check in")
+            }
+        }
+    }
 }
 
 /** The consent text changed (microphone, camera, photos): read and agree before using them. */
@@ -132,7 +215,7 @@ private fun Reconsent(home: HomeViewModel) {
         Checkbox(checked = checked, onCheckedChange = { checked = it })
         Text("I agree to Attendanz using the microphone, camera and photos like this")
     }
-    Button(onClick = home::agreeToConsent, enabled = checked) { Text("Agree") }
+    PrimaryButton(onClick = home::agreeToConsent, enabled = checked) { Text("Agree") }
     ErrorText(home.consentError)
 }
 
@@ -142,10 +225,13 @@ private fun History(vm: CheckinViewModel) {
     if (records.isEmpty()) return
     Section("Your recent check-ins") {
         records.forEachIndexed { i, r ->
-            if (i > 0) HorizontalDivider()
-            Column {
-                Text(r.label ?: "Session ${r.shortId}", style = MaterialTheme.typography.titleSmall)
-                Text("${time(r.createdAtMillis)} · ${statusWords(r)}", style = MaterialTheme.typography.bodySmall)
+            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(dotColor(r)))
+                Column(Modifier.weight(1f)) {
+                    Text(r.label ?: "Session ${r.shortId}", style = MaterialTheme.typography.titleSmall)
+                    Hint("${time(r.createdAtMillis)}: ${statusWords(r)}")
+                }
             }
         }
     }
@@ -154,6 +240,14 @@ private fun History(vm: CheckinViewModel) {
 private val timeFormat = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
 
 private fun time(millis: Long): String = timeFormat.format(Instant.ofEpochMilli(millis))
+
+@Composable
+private fun dotColor(r: CheckinRecord) = when {
+    r.waiting -> MaterialTheme.colorScheme.primary
+    r.status == "accepted" -> Leaf
+    r.status == "pending_review" -> MaterialTheme.colorScheme.tertiary
+    else -> MaterialTheme.colorScheme.error
+}
 
 private fun statusWords(r: CheckinRecord): String = when {
     r.waiting -> "waiting to send (must reach the server within 24 h of the class)"

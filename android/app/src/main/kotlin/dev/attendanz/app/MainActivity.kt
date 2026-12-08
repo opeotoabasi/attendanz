@@ -3,6 +3,8 @@ package dev.attendanz.app
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import dev.attendanz.app.ui.AppBackground
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,6 +60,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Draw behind the status and navigation bars; every screen pads itself clear of them.
+        enableEdgeToEdge()
         val container = container
         val serverCard: @Composable () -> Unit = { ServerAddressCard(container.serverAddress, container::changeServerAddress) }
         setContent {
@@ -65,8 +69,8 @@ class MainActivity : FragmentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     val vm = viewModel { MainViewModel(container) }
                     when (val s = vm.screen) {
-                        Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
+                        Screen.Loading -> AppBackground {
+                            CircularProgressIndicator(Modifier.align(Alignment.Center))
                         }
                         Screen.SignIn -> SignInScreen(vm.signIn, extra = serverCard)
                         is Screen.Home -> {

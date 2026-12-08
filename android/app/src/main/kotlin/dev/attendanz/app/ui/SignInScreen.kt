@@ -1,5 +1,14 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,13 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,12 +94,19 @@ class SignInState(
 
 @Composable
 fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
+    AppBackground {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding()
+            .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        BrandMark()
         Text("Attendanz", style = MaterialTheme.typography.headlineLarge)
-        Text("Sign in with your school email. We send you a 6-digit code.")
+        Hint("Sign in with your school email. We send you a 6-digit code.")
         OutlinedTextField(
             value = vm.email,
             onValueChange = { vm.email = it },
@@ -103,7 +117,7 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
             modifier = Modifier.fillMaxWidth(),
         )
         if (!vm.codeSent) {
-            Button(onClick = vm::sendCode, enabled = !vm.busy && "@" in vm.email) { Text("Send code") }
+            PrimaryButton(onClick = vm::sendCode, enabled = !vm.busy && "@" in vm.email) { Text("Send code") }
         } else {
             OutlinedTextField(
                 value = vm.code,
@@ -115,17 +129,27 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
             )
             if (vm.consentNeeded) ConsentCard(vm.consentGiven) { vm.consentGiven = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
+                PrimaryButton(
                     onClick = vm::verify,
                     enabled = !vm.busy && vm.code.length == 6 && (!vm.consentNeeded || vm.consentGiven),
                 ) { Text(if (vm.consentNeeded) "Agree and sign in" else "Sign in") }
-                TextButton(onClick = vm::changeEmail, enabled = !vm.busy) { Text("Change email") }
+                QuietButton(onClick = vm::changeEmail, enabled = !vm.busy) { Text("Change email") }
             }
-            TextButton(onClick = vm::sendCode, enabled = !vm.busy) { Text("Send a new code") }
+            QuietButton(onClick = vm::sendCode, enabled = !vm.busy) { Text("Send a new code") }
         }
         if (vm.busy) CircularProgressIndicator()
         ErrorText(vm.error)
         extra()
+    }
+    }
+}
+
+/** The app's mark: a dot sending out rings, as a session phone does in a lecture room. */
+@Composable
+private fun BrandMark() {
+    Box(Modifier.padding(top = 32.dp).size(96.dp), contentAlignment = Alignment.Center) {
+        SignalRings(active = true, modifier = Modifier.matchParentSize())
+        Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
     }
 }
 

@@ -50,6 +50,9 @@ data class Nearby(
     val missingForTest: Boolean get() = isTest && !(Signal.BLE in heard && Signal.AUDIO in heard)
 }
 
+/** How a check-in ended, for the animation shown with it. */
+enum class OutcomeKind { ACCEPTED, REVIEW, SAVED, REFUSED }
+
 /** A selfie wanted for [target], with the gesture to ask for. */
 data class SelfieRequest(val target: Nearby, val gesture: Gesture)
 
@@ -72,6 +75,14 @@ class CheckinViewModel(
     var busy by mutableStateOf(false)
         private set
     var outcome by mutableStateOf<String?>(null)
+        private set
+
+    /** What kind of result [outcome] is, for its animation. */
+    var outcomeKind by mutableStateOf(OutcomeKind.ACCEPTED)
+        private set
+
+    /** Changes with every new outcome, so its animation plays again. */
+    var outcomeCount by mutableStateOf(0)
         private set
     var error by mutableStateOf<String?>(null)
         private set
@@ -347,7 +358,15 @@ class CheckinViewModel(
                     error = "Lost the signal for that class. Move closer and look again."
                     return@launch
                 }
-                outcome = when (val a = c.checkins.checkIn(heard, target.label, selfie)) {
+                val attempt = c.checkins.checkIn(heard, target.label, selfie)
+                outcomeKind = when {
+                    attempt is CheckinAttempt.Done && attempt.result.accepted -> OutcomeKind.ACCEPTED
+                    attempt is CheckinAttempt.Done && attempt.result.pendingReview -> OutcomeKind.REVIEW
+                    attempt is CheckinAttempt.Queued || attempt is CheckinAttempt.QueuedAfterFailure -> OutcomeKind.SAVED
+                    else -> OutcomeKind.REFUSED
+                }
+                outcomeCount++
+                outcome = when (val a = attempt) {
                     is CheckinAttempt.Done -> describe(a.result)
                     is CheckinAttempt.Queued -> {
                         onQueued()

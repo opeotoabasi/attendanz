@@ -21,11 +21,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -86,17 +83,17 @@ fun PhotoCaptureScreen(
             val picture = remember(photo) { BitmapFactory.decodeByteArray(photo, 0, photo.size).asImageBitmap() }
             Image(picture, contentDescription = "Your photo", modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onPhoto(photo) }) { Text("Use this photo") }
-                OutlinedButton(onClick = { taken = null }) { Text("Take again") }
+                PrimaryButton(onClick = { onPhoto(photo) }) { Text("Use this photo") }
+                SecondaryButton(onClick = { taken = null }) { Text("Take again") }
             }
         } else if (allowed) {
             FrontCamera { taken = it }
         } else {
             Text("Attendanz needs the camera permission to take this photo.")
-            Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text("Allow the camera") }
+            PrimaryButton(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text("Allow the camera") }
         }
         if (onSkip != null) {
-            TextButton(onClick = onSkip) { Text("Check in without a photo (a person will review it)") }
+            QuietButton(onClick = onSkip) { Text("Check in without a photo (a person will review it)") }
         }
     }
 }
@@ -142,7 +139,7 @@ private fun FrontCamera(onTaken: (ByteArray) -> Unit) {
     }
 
     AndroidView(factory = { previewView }, modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f))
-    Button(enabled = !busy, onClick = {
+    PrimaryButton(enabled = !busy, onClick = {
         busy = true
         problem = null
         capture.takePicture(

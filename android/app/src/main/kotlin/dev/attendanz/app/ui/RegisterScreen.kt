@@ -4,13 +4,10 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,20 +105,20 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
             course == null -> Section("Courses") {
                 if (vm.courses.isEmpty() && !vm.busy) Text("No courses yet.")
                 vm.courses.forEach { c ->
-                    TextButton(onClick = { vm.open(c) }) { Text("${c.code} · ${c.title}") }
+                    QuietButton(onClick = { vm.open(c) }) { Text("${c.code} · ${c.title}") }
                 }
             }
             session == null -> Section("Sessions") {
                 if (vm.sessions.isEmpty()) {
                     Text("No attendance has been taken for this course yet.")
                 } else {
-                    Button(onClick = { saveCourse.launch("${course.code}-attendance.csv") }, enabled = !vm.busy) {
+                    PrimaryButton(onClick = { saveCourse.launch("${course.code}-attendance.csv") }, enabled = !vm.busy) {
                         Text("Save the whole course as CSV")
                     }
                 }
                 vm.sessions.forEach { s ->
                     HorizontalDivider()
-                    TextButton(onClick = { vm.open(s) }) { Text(dateTimeLabel(s.startedAt)) }
+                    QuietButton(onClick = { vm.open(s) }) { Text(dateTimeLabel(s.startedAt)) }
                     Text(
                         "${s.present} present" +
                             (if (s.toReview > 0) " · ${s.toReview} to review" else "") +
@@ -131,14 +128,22 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                 }
             }
             else -> Section(dateTimeLabel(session.startedAt)) {
-                OutlinedButton(
+                SecondaryButton(
                     onClick = { saveSession.launch("${course.code}-${lagosDate(session.startedAt)}.csv") },
                     enabled = !vm.busy,
                 ) { Text("Save this session as CSV") }
                 vm.rows.forEach { r ->
                     HorizontalDivider()
                     Text("${r.matricNo ?: r.email} · ${r.name.orEmpty()}", style = MaterialTheme.typography.titleSmall)
-                    Text(stateWords(r.state), style = MaterialTheme.typography.bodySmall)
+                    Pill(
+                        stateWords(r.state),
+                        when (r.state) {
+                            "present" -> Leaf
+                            "to_review" -> MaterialTheme.colorScheme.tertiary
+                            "not_accepted" -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
                     if (r.state == "to_review" || r.state == "not_accepted") {
                         Text(r.flags.joinToString("; ") { reasonWords(it) }, style = MaterialTheme.typography.bodySmall)
                     }

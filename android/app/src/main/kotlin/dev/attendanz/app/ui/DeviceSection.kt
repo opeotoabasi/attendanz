@@ -3,9 +3,7 @@ package dev.attendanz.app.ui
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
@@ -17,7 +15,7 @@ import dev.attendanz.app.security.KeyMode
 /** "This phone" card: bind it, or explain why its check-ins are reviewed. */
 @Composable
 fun DeviceSection(vm: HomeViewModel) {
-    Section("This phone") {
+    QuietSection("This phone") {
         when (val d = vm.device) {
             null -> CircularProgressIndicator()
             DeviceState.NotBound -> {
@@ -61,17 +59,17 @@ fun DeviceSection(vm: HomeViewModel) {
 private fun SetUpButton(vm: HomeViewModel, label: String) {
     val context = LocalContext.current
     when (vm.biometric) {
-        BiometricStatus.READY -> Button(onClick = vm::setUpPhone, enabled = !vm.busy) { Text(label) }
+        BiometricStatus.READY -> PrimaryButton(onClick = vm::setUpPhone, enabled = !vm.busy) { Text(label) }
         BiometricStatus.NO_STRONG_BIOMETRIC -> {
             Text(
                 "This phone has no fingerprint sensor that Android trusts to protect the key. " +
                     "You can still check in: each time you take a selfie and a person reviews it.",
             )
-            Button(onClick = vm::setUpPhone, enabled = !vm.busy) { Text(label) }
+            PrimaryButton(onClick = vm::setUpPhone, enabled = !vm.busy) { Text(label) }
         }
         BiometricStatus.NONE_ENROLLED -> {
             Text("Add a fingerprint to this phone first (Settings → Security).")
-            OutlinedButton(onClick = {
+            SecondaryButton(onClick = {
                 val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     Intent(Settings.ACTION_BIOMETRIC_ENROLL)
                 } else {
@@ -79,11 +77,11 @@ private fun SetUpButton(vm: HomeViewModel, label: String) {
                 }
                 context.startActivity(intent)
             }) { Text("Open settings") }
-            OutlinedButton(onClick = vm::refresh) { Text("I've added one") }
+            SecondaryButton(onClick = vm::refresh) { Text("I've added one") }
         }
         BiometricStatus.TEMPORARILY_UNAVAILABLE -> {
             Text("The fingerprint sensor is busy or needs a security update. Try again shortly.")
-            OutlinedButton(onClick = vm::refresh) { Text("Try again") }
+            SecondaryButton(onClick = vm::refresh) { Text("Try again") }
         }
     }
 }

@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -143,8 +141,8 @@ private fun NewPhoto(vm: ReviewViewModel, p: PendingPhotoDto) {
         Picture("Photo", vm.reference, Modifier.fillMaxWidth(), "Loading…")
         Text("Approve only if this is clearly the person named, taken live (not a picture of a picture).")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { vm.decidePhoto(true) }, enabled = !vm.busy && vm.reference != null) { Text("Approve") }
-            OutlinedButton(onClick = { vm.decidePhoto(false) }, enabled = !vm.busy) { Text("Reject") }
+            PrimaryButton(onClick = { vm.decidePhoto(true) }, enabled = !vm.busy && vm.reference != null) { Text("Approve") }
+            SecondaryButton(onClick = { vm.decidePhoto(false) }, enabled = !vm.busy) { Text("Reject") }
         }
     }
 }
@@ -170,9 +168,9 @@ private fun OneCheckin(vm: ReviewViewModel, item: ReviewItemDto) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // No matching a selfie that has not appeared yet.
             val seen = item.gesture == null || vm.selfie != null
-            Button(onClick = { vm.decide("match") }, enabled = !vm.busy && seen) { Text("Match") }
-            OutlinedButton(onClick = { vm.decide("no_match") }, enabled = !vm.busy) { Text("No match") }
-            OutlinedButton(onClick = { vm.decide("unsure") }, enabled = !vm.busy) { Text("Unsure") }
+            PrimaryButton(onClick = { vm.decide("match") }, enabled = !vm.busy && seen) { Text("Match") }
+            SecondaryButton(onClick = { vm.decide("no_match") }, enabled = !vm.busy) { Text("No match") }
+            SecondaryButton(onClick = { vm.decide("unsure") }, enabled = !vm.busy) { Text("Unsure") }
         }
         Text("Match counts them present. No match does not.", style = MaterialTheme.typography.bodySmall)
     }

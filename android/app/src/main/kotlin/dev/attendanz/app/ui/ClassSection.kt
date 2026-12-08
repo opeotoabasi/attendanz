@@ -2,13 +2,11 @@ package dev.attendanz.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,11 +23,11 @@ fun ClassCard(vm: ClassViewModel, onManage: () -> Unit) {
         ClassState.Loading -> Section("Your class") { CircularProgressIndicator() }
         is ClassState.Failed -> Section("Your class") {
             ErrorText(s.message)
-            TextButton(onClick = vm::refresh) { Text("Try again") }
+            QuietButton(onClick = vm::refresh) { Text("Try again") }
         }
         ClassState.NotSetUp -> Section("Your class") {
             Text("Your class rep has not set up your class yet. When they do, your courses and timetable appear here by themselves.")
-            TextButton(onClick = vm::refresh, enabled = !vm.busy) { Text("Refresh") }
+            QuietButton(onClick = vm::refresh, enabled = !vm.busy) { Text("Refresh") }
             ClaimForm(vm)
         }
         is ClassState.Ready -> Section(s.klass.name) {
@@ -41,7 +39,7 @@ fun ClassCard(vm: ClassViewModel, onManage: () -> Unit) {
                     else -> k.repName?.let { "Class rep: $it" } ?: "No class rep at the moment."
                 },
             )
-            if (k.runs) Button(onClick = onManage) { Text("Manage class") } else ClaimForm(vm, compact = true)
+            if (k.runs) PrimaryButton(onClick = onManage) { Text("Manage class") } else ClaimForm(vm, compact = true)
         }
     }
 }
@@ -52,7 +50,7 @@ private fun ClaimForm(vm: ClassViewModel, compact: Boolean = false) {
     var open by remember { mutableStateOf(!compact) }
     var code by remember { mutableStateOf("") }
     if (!open) {
-        TextButton(onClick = { open = true }) { Text("I have a class rep code") }
+        QuietButton(onClick = { open = true }) { Text("I have a class rep code") }
         return
     }
     Text(
@@ -67,8 +65,8 @@ private fun ClaimForm(vm: ClassViewModel, compact: Boolean = false) {
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { vm.claim(code) }, enabled = !vm.busy && code.length >= 8) { Text("Become class rep") }
-        if (compact) TextButton(onClick = { open = false }) { Text("Cancel") }
+        PrimaryButton(onClick = { vm.claim(code) }, enabled = !vm.busy && code.length >= 8) { Text("Become class rep") }
+        if (compact) QuietButton(onClick = { open = false }) { Text("Cancel") }
     }
     if (vm.busy) CircularProgressIndicator()
     ErrorText(vm.message)
@@ -93,6 +91,6 @@ fun WeekSection(vm: ClassViewModel) {
             }
             HorizontalDivider()
         }
-        TextButton(onClick = vm::refresh) { Text("Refresh") }
+        QuietButton(onClick = vm::refresh) { Text("Refresh") }
     }
 }

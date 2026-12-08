@@ -1,5 +1,10 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,13 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,15 +30,20 @@ import androidx.compose.ui.unit.dp
 /** A page with a back button and a title. */
 @Composable
 fun Page(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Back") }
-            Text(title, style = MaterialTheme.typography.headlineSmall)
+    AppBackground {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            QuietButton(onClick = onBack) { Text("← Back") }
+            Text(title, style = PageTitle, modifier = Modifier.padding(horizontal = 4.dp))
+            content()
+            Spacer(Modifier.height(24.dp))
         }
-        content()
     }
 }
 
@@ -51,7 +59,7 @@ fun ClassScreen(vm: ClassViewModel, onOpenCourse: (String) -> Unit, onBack: () -
         Section("Name") {
             var name by remember(k.name) { mutableStateOf(k.name) }
             OutlinedTextField(value = name, onValueChange = { name = it.take(100) }, label = { Text("Class name") }, singleLine = true)
-            Button(onClick = { vm.rename(name) }, enabled = !vm.busy && name.isNotBlank() && name != k.name) { Text("Save name") }
+            PrimaryButton(onClick = { vm.rename(name) }, enabled = !vm.busy && name.isNotBlank() && name != k.name) { Text("Save name") }
         }
 
         Section("Semester") {
@@ -64,7 +72,7 @@ fun ClassScreen(vm: ClassViewModel, onOpenCourse: (String) -> Unit, onBack: () -
             DateButton("Starts", start) { start = it }
             DateButton("Ends", end) { end = it }
             val changed = start != k.semesterStart || end != k.semesterEnd
-            Button(
+            PrimaryButton(
                 onClick = { vm.setSemester(start!!, end!!) },
                 enabled = !vm.busy && start != null && end != null && changed,
             ) { Text("Save semester") }
@@ -76,7 +84,7 @@ fun ClassScreen(vm: ClassViewModel, onOpenCourse: (String) -> Unit, onBack: () -
             courses.forEach { c ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${c.code} · ${c.title}", Modifier.weight(1f))
-                    TextButton(onClick = { onOpenCourse(c.id) }) { Text("Open") }
+                    QuietButton(onClick = { onOpenCourse(c.id) }) { Text("Open") }
                 }
             }
             HorizontalDivider()
@@ -84,7 +92,7 @@ fun ClassScreen(vm: ClassViewModel, onOpenCourse: (String) -> Unit, onBack: () -
             var title by remember { mutableStateOf("") }
             OutlinedTextField(value = code, onValueChange = { code = it.uppercase().take(32) }, label = { Text("Course code, e.g. EEG201") }, singleLine = true)
             OutlinedTextField(value = title, onValueChange = { title = it.take(200) }, label = { Text("Course title") }, singleLine = true)
-            Button(
+            PrimaryButton(
                 onClick = { vm.createCourse(code, title) { code = ""; title = "" } },
                 enabled = !vm.busy && code.trim().length >= 2 && title.isNotBlank(),
             ) { Text("Add course") }
@@ -101,13 +109,13 @@ fun ClassScreen(vm: ClassViewModel, onOpenCourse: (String) -> Unit, onBack: () -
             assistants.forEach { a ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(a.name ?: a.email, Modifier.weight(1f))
-                    if (k.isRep) TextButton(onClick = { vm.removeAssistant(a.userId) }, enabled = !vm.busy) { Text("Remove") }
+                    if (k.isRep) QuietButton(onClick = { vm.removeAssistant(a.userId) }, enabled = !vm.busy) { Text("Remove") }
                 }
             }
             if (k.isRep) {
                 var email by remember { mutableStateOf("") }
                 OutlinedTextField(value = email, onValueChange = { email = it.trim() }, label = { Text("Classmate's school email") }, singleLine = true)
-                Button(onClick = { vm.addAssistant(email) { email = "" } }, enabled = !vm.busy && "@" in email) { Text("Make assistant") }
+                PrimaryButton(onClick = { vm.addAssistant(email) { email = "" } }, enabled = !vm.busy && "@" in email) { Text("Make assistant") }
             }
         }
 

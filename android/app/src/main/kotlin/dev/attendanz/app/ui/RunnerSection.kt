@@ -1,5 +1,22 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.scale
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -13,13 +30,10 @@ import androidx.compose.ui.semantics.Role
 import dev.attendanz.app.sound.SoundMode
 import dev.attendanz.app.sound.Tier
 import dev.attendanz.app.sound.effectiveSound
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,11 +82,11 @@ fun RunnerSection(vm: RunnerViewModel, lectures: List<LectureDto>?, onShowQr: ()
         is BroadcastStatus.Starting -> Section("Starting ${s.label}") {
             Text(s.note ?: "Getting the session from the server…")
             CircularProgressIndicator()
-            OutlinedButton(onClick = { vm.stopHere(context) }) { Text("Cancel") }
+            SecondaryButton(onClick = { vm.stopHere(context) }) { Text("Cancel") }
         }
         is BroadcastStatus.Stopped -> Section("Broadcast stopped: ${s.label}") {
             Text(s.reason)
-            TextButton(onClick = vm::dismissStopped) { Text("OK") }
+            QuietButton(onClick = vm::dismissStopped) { Text("OK") }
         }
         BroadcastStatus.Idle -> Unit
     }
@@ -126,13 +140,13 @@ private fun OfflineReady(vm: RunnerViewModel, status: BroadcastStatus, withBluet
             if (vm.offline && status !is BroadcastStatus.Live) {
                 val problem = if (runningHere) null else vm.problemFor(r, serverNow)
                 if (runningHere) {
-                    Button(onClick = { withBluetooth { vm.resumePrepared(context, r) } }, enabled = !vm.busy) {
+                    PrimaryButton(onClick = { withBluetooth { vm.resumePrepared(context, r) } }, enabled = !vm.busy) {
                         Text("Broadcast here")
                     }
                 } else if (problem != null) {
                     Text(problem, style = MaterialTheme.typography.bodySmall)
                 } else if (!r.startedHere) {
-                    Button(onClick = { withBluetooth { vm.startPrepared(context, r) } }, enabled = !vm.busy) {
+                    PrimaryButton(onClick = { withBluetooth { vm.startPrepared(context, r) } }, enabled = !vm.busy) {
                         Text("Start (no internet)")
                     }
                 }
@@ -177,11 +191,11 @@ private fun TodayForRunner(
                     lec.cancelled -> Text("Cancelled", style = MaterialTheme.typography.bodySmall)
                     broadcastingHere -> Text("Live, broadcasting from this phone")
                     live != null -> {
-                        Button(
+                        PrimaryButton(
                             onClick = { withBluetooth { vm.resume(context, live) } },
                             enabled = !vm.busy && status !is BroadcastStatus.Live,
                         ) { Text("Broadcast here") }
-                        OutlinedButton(onClick = { vm.end(context, live.sessionId, onScheduleChanged) }, enabled = !vm.busy) {
+                        SecondaryButton(onClick = { vm.end(context, live.sessionId, onScheduleChanged) }, enabled = !vm.busy) {
                             Text("End")
                         }
                     }
@@ -191,7 +205,7 @@ private fun TodayForRunner(
                         "You can start from ${clockTime(java.time.Instant.ofEpochMilli(opens).toString())}",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    else -> Button(
+                    else -> PrimaryButton(
                         onClick = { withBluetooth { vm.start(context, lec.courseId, lec.courseCode, lec.id, onScheduleChanged) } },
                         enabled = !vm.busy && status !is BroadcastStatus.Live,
                     ) { Text("Start") }
@@ -226,24 +240,24 @@ private fun UnscheduledSection(
                 if (here) {
                     Text("Broadcasting from this phone")
                 } else {
-                    Button(
+                    PrimaryButton(
                         onClick = { withBluetooth { vm.resume(context, live) } },
                         enabled = !vm.busy && status !is BroadcastStatus.Live,
                     ) { Text("Broadcast here") }
-                    OutlinedButton(onClick = { vm.end(context, live.sessionId, onScheduleChanged) }, enabled = !vm.busy) {
+                    SecondaryButton(onClick = { vm.end(context, live.sessionId, onScheduleChanged) }, enabled = !vm.busy) {
                         Text("End")
                     }
                 }
             }
         }
         if (!open) {
-            OutlinedButton(onClick = { open = true }) { Text("Start a session now, without the timetable") }
+            SecondaryButton(onClick = { open = true }) { Text("Start a session now, without the timetable") }
         } else {
             Text("For a class that is not on the timetable, e.g. a make-up class.", style = MaterialTheme.typography.bodySmall)
             courses.forEach { course ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${course.code} · ${course.title}", Modifier.weight(1f))
-                    Button(
+                    PrimaryButton(
                         onClick = {
                             withBluetooth {
                                 vm.start(context, course.id, course.code, null) {
@@ -256,7 +270,7 @@ private fun UnscheduledSection(
                     ) { Text("Start") }
                 }
             }
-            TextButton(onClick = { open = false }) { Text("Close") }
+            QuietButton(onClick = { open = false }) { Text("Close") }
         }
     }
 }
@@ -336,21 +350,73 @@ private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel, onShowQr: () 
             delay(1_000)
         }
     }
-    Section("Taking attendance: ${s.label}") {
-        if (s.problem == null) Text("Broadcasting. Keep this phone in the room, with Bluetooth on.")
-        ErrorText(s.problem)
-        val secondsLeft = ((s.nextChangeAtMillis - vm.serverNowFrom(now)) / 1000).coerceAtLeast(0)
-        Text("Session code ${s.shortId} · next code in $secondsLeft s")
-        Text("Checked in so far: ${vm.checkedIn?.toString() ?: "…"}")
-        Text("Kind: ${s.tier.label}" + if (s.sound != SoundMode.OFF) " · sound: ${s.sound.label.lowercase()}" else " · no sound")
-        ErrorText(s.soundProblem)
-        ErrorText(s.volumeWarning)
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Taking attendance", style = MaterialTheme.typography.titleSmall, color = LocalContentColor.current.copy(alpha = 0.8f))
+            Text(s.label, style = MaterialTheme.typography.headlineSmall)
+            // The count in the middle of the broadcast's rings; it rolls up as students arrive.
+            Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                SignalRings(active = s.problem == null, modifier = Modifier.matchParentSize(), color = Color.White)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    AnimatedContent(
+                        targetState = vm.checkedIn,
+                        transitionSpec = {
+                            (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
+                        },
+                        label = "count",
+                    ) { n -> Text(n?.toString() ?: "…", style = MaterialTheme.typography.displayMedium) }
+                    Text("checked in", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            val secondsLeft = ((s.nextChangeAtMillis - vm.serverNowFrom(now)) / 1000).coerceAtLeast(0)
+            Text(
+                if (s.problem == null) "Keep this phone in the room with Bluetooth on. Code ${s.shortId}, changes in $secondsLeft s."
+                else "Paused.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                s.tier.label + if (s.sound != SoundMode.OFF) ", with ${s.sound.label.lowercase()} sound" else ", no sound",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            ErrorText(s.problem)
+            ErrorText(s.soundProblem)
+            ErrorText(s.volumeWarning)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LightButton("End session", Modifier.weight(1f), enabled = !vm.busy) { vm.end(context, s.sessionId) }
+                LightButton("Show QR code", Modifier.weight(1f), filled = false, onClick = onShowQr)
+            }
+        }
+    }
+    Section("Session settings") {
         val chosen by vm.soundMode.collectAsState()
         SoundChoice(vm, s.tier, chosen)
-        OutlinedButton(onClick = onShowQr) { Text("Show QR code (last resort)") }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { vm.end(context, s.sessionId) }, enabled = !vm.busy) { Text("End session") }
-            OutlinedButton(onClick = { vm.stopHere(context) }) { Text("Stop on this phone") }
+        QuietButton(onClick = { vm.stopHere(context) }) { Text("Stop broadcasting on this phone only") }
+    }
+}
+
+/** A button on the blue live card: white, or white outline. */
+@Composable
+private fun LightButton(text: String, modifier: Modifier, enabled: Boolean = true, filled: Boolean = true, onClick: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed && !LocalReducedMotion.current) 0.95f else 1f, spring(dampingRatio = 0.5f), label = "light")
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.scale(scale),
+        shape = MaterialTheme.shapes.medium,
+        color = if (filled) Color.White else Color.Transparent,
+        contentColor = if (filled) MaterialTheme.colorScheme.primary else Color.White,
+        border = if (filled) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
+        interactionSource = source,
+    ) {
+        Box(Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
+            Text(text, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

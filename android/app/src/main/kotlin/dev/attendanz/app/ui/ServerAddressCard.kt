@@ -2,7 +2,6 @@ package dev.attendanz.app.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -25,7 +24,7 @@ fun ServerAddressCard(address: ServerAddress, onChange: (String) -> String?) {
     var text by remember { mutableStateOf(address.text) }
     var result by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
-    Section("Server address (testing build)") {
+    QuietSection("Server address (testing build)") {
         OutlinedTextField(
             value = text,
             onValueChange = {
@@ -37,7 +36,7 @@ fun ServerAddressCard(address: ServerAddress, onChange: (String) -> String?) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(onClick = {
+        PrimaryButton(onClick = {
             val problem = onChange(text)
             failed = problem != null
             result = problem ?: "Saved. The app now uses ${address.text}"
