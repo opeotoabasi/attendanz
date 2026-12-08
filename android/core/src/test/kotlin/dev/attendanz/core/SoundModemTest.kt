@@ -39,8 +39,8 @@ class SoundModemTest {
         m.demodulate(heard).any { it.contentEquals(frame) }
 
     @Test
-    fun aFrameIsAboutTwoAndAHalfSeconds() {
-        assertEquals(2.5, modem.frameSeconds, 0.01)
+    fun aFrameIsAboutFiveSeconds() {
+        assertEquals(5.0, modem.frameSeconds, 0.01)
         assertEquals(SoundFrame.BYTES, frame.size)
     }
 
@@ -93,7 +93,7 @@ class SoundModemTest {
     }
 
     /**
-     * A clock that is off by 0.2% shifts the top tone by 39 Hz, still inside half the 100 Hz
+     * A clock that is off by 0.2% shifts the top tone by 37 Hz, still inside half the 100 Hz
      * tone spacing (ADR 0016). Real phone clocks are within about 0.01%.
      */
     @Test
@@ -177,6 +177,36 @@ class SoundModemTest {
         // ...and the two bands do not hear each other.
         assertTrue(modem.demodulate(audible.modulate(frame)).isEmpty())
         assertTrue(audible.demodulate(modem.modulate(frame)).isEmpty())
+    }
+
+    @Test
+    fun theDefaultBandStaysWherePhonesCanPlayIt() {
+        assertEquals(17_000.0, SoundProfile.NEAR_ULTRASOUND.toneHz(0), 0.0)
+        assertEquals(18_500.0, SoundProfile.NEAR_ULTRASOUND.maxHz, 0.0)
+    }
+
+    @Test
+    fun theReadingSaysHowLoudAndHowClearTheSoundWas() {
+        val loud = modem.analyse(modem.modulate(frame))
+        assertTrue("match ${loud.match}", loud.match > 0.9)
+        // Played at 0.95 of full scale; the fades at the edges of each tone take about 1 dB.
+        assertEquals(-1.2, loud.levelDb, 1.0)
+        val quiet = modem.analyse(scaled(modem.modulate(frame), 0.1f))
+        assertEquals(loud.levelDb - 20.0, quiet.levelDb, 0.5)
+    }
+
+    @Test
+    fun theStartOfAFrameIsReportedBeforeTheWholeFrameHasArrived() {
+        val heard = modem.analyse(modem.modulate(frame).copyOf(modem.sampleRate * 2))
+        assertTrue(heard.frames.isEmpty())
+        assertTrue("match ${heard.match}", heard.match > 0.9)
+    }
+
+    @Test
+    fun noiseAndSilenceDoNotLookLikeTheStartOfAFrame() {
+        val noisy = modem.analyse(noise(silence(6.0), 0.3))
+        assertTrue("match ${noisy.match}", noisy.match < SoundModem.PREAMBLE_THRESHOLD)
+        assertEquals(SoundModem.SILENCE_DB, modem.analyse(silence(6.0)).levelDb, 0.0)
     }
 
     @Test

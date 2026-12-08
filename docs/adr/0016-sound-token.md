@@ -26,13 +26,15 @@ work, and its reliability on cheap phones is unknown until the Phase 3 tests.
   low bits, 6-byte sound token), plus 8 Reed–Solomon bytes (GF(256), polynomial 0x11D),
   which repair up to 4 damaged bytes. A damaged tone costs one nibble, so up to 4 wrecked
   tones in different bytes are repaired.
-- **Band:** near-ultrasound, **18.0–19.5 kHz**, barely audible to most adults. An
+- **Band:** near-ultrasound, **17.0–18.5 kHz** (see the change below), faint or silent to
+  most adults. An
   **audible** setting (about 1.5–4.5 kHz, a soft chirping) for phones or halls where
   near-ultrasound does not carry; the rep switches it on the session card.
-- **Tones:** 16 tones, 100 Hz apart, each tone carrying 4 bits. A tone lasts 40 ms plus a
-  10 ms gap, faded in and out to avoid clicks. That is about 80 bits a second: a frame
-  (8 preamble tones, then 21 bytes as 42 tones) lasts 2.5 seconds, followed by a half-second
-  pause, so each 15-second window plays its frame about 5 times.
+- **Tones:** 16 tones, 100 Hz apart, each tone carrying 4 bits. A tone lasts 80 ms plus a
+  20 ms gap, faded in and out to avoid clicks, and is measured as two 40 ms halves whose
+  energies are added. That is about 40 bits a second: a frame (8 preamble tones, then 21
+  bytes as 42 tones) lasts 5 seconds, followed by a half-second pause, so each 15-second
+  window plays its frame about 3 times. Played at 0.95 of full scale.
 - **Hearing it:** the student's phone records at 48 kHz (44.1 kHz where that is all it
   has) using the microphone source with the least processing (`UNPROCESSED` where
   supported, else `VOICE_RECOGNITION`). Finding the start: for every position (about every
@@ -42,7 +44,7 @@ work, and its reliability on cheap phones is unknown until the Phase 3 tests.
   multiplications per sample. Each candidate is read tone by tone (the loudest of 16
   wins), repaired with Reed–Solomon, and kept only if the version byte is ours. The
   loudness does not matter, only which tone is loudest. Sample-rate error of up to 0.2 %
-  (39 Hz at the top tone, under half the tone spacing) is tolerated.
+  (37 Hz at the top tone, under half the tone spacing) is tolerated.
 - **Interfaces:** `SoundOut` (rep's phone) and `SoundIn` (student's phone) in `:core`;
   `AudioTrack` and `AudioRecord` behind them in `:app` (CLAUDE.md: hardware behind
   interfaces).
@@ -50,8 +52,20 @@ work, and its reliability on cheap phones is unknown until the Phase 3 tests.
   rooms: noise louder than the sound, a very quiet speaker, a clock off by ±0.2 %, echoes
   up to 35 ms, clipping, 16-bit samples, 44.1 kHz, steady whistles at a tone's frequency,
   speech-band sounds, four tones wiped out, a frame cut off halfway, two frames in one
-  recording, silence and noise (nothing found). A listener keeps only the last 6 seconds
-  of sound in memory.
+  recording, silence and noise (nothing found), and joining a repeating broadcast at any
+  moment. A listener keeps only the last 6 seconds of sound in memory.
+
+## Changed 2026-12-08: short range on real phones
+
+The first two-phone test heard near-ultrasound only at short range. Changed: the band moved
+down from 18.0–19.5 kHz to 17.0–18.5 kHz, where phone speakers and microphones are stronger;
+tones doubled from 40 ms to 80 ms (a frame from 2.5 s to 5 s); playback raised from 0.8 to
+0.95 of full scale; and a warning when the rep's media volume is low. The 80 ms tone is
+measured in two halves because measuring it in one piece would halve the tolerance to pitch
+error (a moving phone). The 13-byte frame and the server are unchanged, but **phones on the
+old version cannot hear the new one**, and the other way round. How much range this gains is
+not yet measured on phones. Testing builds have a **Sound test** card that shows what a
+phone hears.
 
 ## On the phones
 

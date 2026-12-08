@@ -65,6 +65,19 @@ class SoundIoTest {
         }
     }
 
+    /** The listener keeps only a little more than one frame, so every starting moment matters. */
+    @Test
+    fun aRepeatingFrameIsHeardWhereverListeningStarts() = runTest {
+        val f = frame(117_650_161L)
+        val once = modem.modulate(f.encode()) + FloatArray(24_000) // as broadcast: half a second between
+        val onAir = once + once + once
+        for (skipTenths in 0 until 55 step 3) {
+            val mic = FakeMic(onAir.copyOfRange(skipTenths * 4_800 + 1_234, onAir.size))
+            val heard = listenForSoundFrame(mic)
+            assertNotNull("joined ${skipTenths / 10.0} s in", heard)
+        }
+    }
+
     @Test
     fun listenerGivesUpAfterTheTimeLimitInSamples() = runTest {
         val mic = FakeMic(FloatArray(48_000 * 60))
@@ -92,7 +105,7 @@ class SoundIoTest {
         val start = 117_650_160L * 15_000 + 14_000
         val clock = ServerClock(wallClock = { start + currentTime })
         val job = launch { SoundBroadcaster(BroadcastSchedule(sid, shortId, secret, clock), out, modem).run() }
-        advanceTimeBy(10_000)
+        advanceTimeBy(12_000)
         runCurrent()
         job.cancel()
         assertTrue("played several times: ${played.size}", played.size >= 3)

@@ -24,13 +24,22 @@ interface SoundOut {
 /**
  * Listens to a stream of microphone chunks and says when a sound frame was heard. Keeps the
  * last few seconds of sound in memory, nothing else: sound is never saved or sent (ADR 0019).
+ *
+ * It looks twice a second, so keeping one frame and a second more is enough to catch every
+ * whole frame; keeping more only costs memory and time.
  */
 class SoundListener(private val modem: SoundModem) {
-    private val keep = ((modem.frameSeconds * 2 + 1.0) * modem.sampleRate).toInt()
+    private val keep = ((modem.frameSeconds + 1.0) * modem.sampleRate).toInt()
     private val tryEvery = modem.sampleRate / 2
     private var buffer = FloatArray(0)
     private var sinceTry = 0
     var secondsHeard = 0.0
+        private set
+
+    val profile: SoundProfile get() = modem.profile
+
+    /** How well the band was heard the last time it was looked at; null before the first look. */
+    var last: SoundAnalysis? = null
         private set
 
     /** The first valid frame once enough sound has arrived, else null. */
@@ -40,7 +49,9 @@ class SoundListener(private val modem: SoundModem) {
         secondsHeard += chunk.size.toDouble() / modem.sampleRate
         if (sinceTry < tryEvery) return null
         sinceTry = 0
-        return modem.demodulate(buffer).firstNotNullOfOrNull { SoundFrame.decode(it) }
+        val analysis = modem.analyse(buffer)
+        last = analysis
+        return analysis.frames.firstNotNullOfOrNull { SoundFrame.decode(it) }
     }
 
     fun clear() {
@@ -60,6 +71,10 @@ class SoundEars(
     private val listeners = profiles.map { SoundListener(SoundModem(sampleRate, it)) }
 
     val secondsHeard: Double get() = listeners.maxOf { it.secondsHeard }
+
+    /** The latest [SoundAnalysis] of each band that has been looked at. */
+    fun heardBands(): List<Pair<SoundProfile, SoundAnalysis>> =
+        listeners.mapNotNull { l -> l.last?.let { l.profile to it } }
 
     /** A frame from any band, once enough sound has arrived to find one; else null. */
     fun feed(chunk: FloatArray): SoundFrame? = listeners.mapNotNull { it.feed(chunk) }.firstOrNull()
