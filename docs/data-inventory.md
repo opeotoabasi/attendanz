@@ -56,5 +56,7 @@ check in by Bluetooth. The consent text says this, and a student who agreed to a
 version is asked again before the microphone or camera is used (`consent_current`).
 
 The rep's phone plays the sound code and shows the QR code: no microphone or camera.
+Testing builds only: a **Sound test** card listens between Start and Stop (at most two
+minutes) to measure range; nothing is saved or sent.
 
 Never logged: tokens, session secrets, keys, signatures, nonces, one-time codes, selfies.

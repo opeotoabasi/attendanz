@@ -30,6 +30,15 @@ object SoundPermissions {
         ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 }
 
+/** [volumeWarning] for this phone's media stream, as it is now. */
+fun mediaVolumeWarning(context: Context): String? {
+    val audio = context.getSystemService(AudioManager::class.java) ?: return null
+    return volumeWarning(
+        audio.getStreamVolume(AudioManager.STREAM_MUSIC),
+        audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+    )
+}
+
 /** The broadcasting phone's speaker, through the media stream. */
 class AndroidSoundOut : SoundOut {
     override suspend fun play(samples: FloatArray, sampleRate: Int) {

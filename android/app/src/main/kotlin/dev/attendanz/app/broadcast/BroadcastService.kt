@@ -24,6 +24,7 @@ import dev.attendanz.app.sound.AndroidSoundOut
 import dev.attendanz.app.sound.SoundMode
 import dev.attendanz.app.sound.Tier
 import dev.attendanz.app.sound.effectiveSound
+import dev.attendanz.app.sound.mediaVolumeWarning
 import dev.attendanz.core.BroadcastSchedule
 import dev.attendanz.core.ShortId
 import dev.attendanz.core.SoundBroadcaster
@@ -56,6 +57,8 @@ sealed interface BroadcastStatus {
         val sound: SoundMode = SoundMode.OFF,
         /** Set if the speaker failed; Bluetooth carries on. */
         val soundProblem: String? = null,
+        /** Set while sound plays with the media volume turned down. */
+        val volumeWarning: String? = null,
         /** The text of this window's QR code, for the Show QR page. */
         val qrText: String = "",
         /** Set while the radio cannot broadcast (e.g. Bluetooth switched off); resumes by itself. */
@@ -144,6 +147,7 @@ class BroadcastService : LifecycleService() {
                     advertiser.stop()
                     advertising = false
                 }
+                val playing = effectiveSound(tier, container.soundMode.value)
                 status.value = BroadcastStatus.Live(
                     sessionId = details.sessionId,
                     label = label,
@@ -151,8 +155,9 @@ class BroadcastService : LifecycleService() {
                     window = frame.window,
                     nextChangeAtMillis = frame.validUntilMillis,
                     tier = tier,
-                    sound = effectiveSound(tier, container.soundMode.value),
+                    sound = playing,
                     soundProblem = soundProblem,
+                    volumeWarning = if (playing == SoundMode.OFF) null else mediaVolumeWarning(this),
                     qrText = frame.qr.text(),
                     problem = problem?.let { "Not broadcasting: ${it.message}" },
                 )

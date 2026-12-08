@@ -69,11 +69,11 @@ Also: sign out and in with a brand new account; the first-time consent text incl
 ### 2. Sound at one metre
 
 1. On A: pick **Lecture**, sound **Near-ultrasound**, and start the session for the lecture
-   now. Turn the media volume up to about 75%.
+   now. Turn the media volume all the way up.
 2. Put the phones about 1 m apart, speakers and microphones free (not in a pocket).
 3. On B: **Listen for sound**. Allow the microphone when asked.
 
-Expect: within about 5 to 10 seconds B lists the course with "sound" (and "Bluetooth +
+Expect: within about 5 to 15 seconds B lists the course with "sound" (and "Bluetooth +
 sound" if Bluetooth is also heard). Tap **Check in** → fingerprint → "checked in".
 Write down how many seconds it took.
 
@@ -81,6 +81,12 @@ If nothing is heard after a minute, that is an important result: note both phone
 then do test 4.
 
 ### 3. How far does the sound go
+
+Both phones need the same version of the app. On A, turn the media volume all the way up
+(the session card warns if it is not). On B, use **Sound test** at the bottom of the home
+screen (testing builds): it shows, for each band, whether a message was read, how clearly
+the start of one is heard (needs 50%) and how loud it is (-30 dB is louder than -60 dB). A
+message takes 5 seconds, so give each position at least 15 seconds.
 
 Repeat test 2 at 3 m, 6 m and 10 m (a lecture room is 10 to 20 m). At each distance try:
 

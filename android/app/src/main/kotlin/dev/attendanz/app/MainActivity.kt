@@ -34,6 +34,7 @@ import dev.attendanz.app.ui.RunnerViewModel
 import dev.attendanz.app.ui.Screen
 import dev.attendanz.app.ui.ServerAddressCard
 import dev.attendanz.app.ui.SignInScreen
+import dev.attendanz.app.ui.SoundTestCard
 
 // FragmentActivity, because BiometricPrompt needs one.
 class MainActivity : FragmentActivity() {
@@ -111,7 +112,10 @@ class MainActivity : FragmentActivity() {
                                     onShowQr = { page = "qr-show" },
                                     onScanQr = { page = "qr-scan" },
                                     onSignOut = vm::signOut,
-                                    extra = serverCard,
+                                    extra = {
+                                        serverCard()
+                                        if (home.consentCurrent) SoundTestCard { AndroidSoundIn(container.app) }
+                                    },
                                 )
                             }
                         }

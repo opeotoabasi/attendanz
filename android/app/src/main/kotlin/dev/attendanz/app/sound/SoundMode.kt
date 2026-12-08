@@ -14,6 +14,16 @@ enum class SoundMode(val wire: String, val label: String, val profile: SoundProf
     }
 }
 
+/**
+ * What to tell the rep about the media volume while the sound token plays, or null if it is
+ * high enough. Range depends on it more than on anything else the app controls.
+ */
+fun volumeWarning(volume: Int, maxVolume: Int): String? {
+    if (maxVolume <= 0 || volume * 10 >= maxVolume * 9) return null
+    val percent = volume * 100 / maxVolume
+    return "Media volume is at $percent%. Turn it all the way up, or students further away will not hear the sound."
+}
+
 /** The tiers a session can be started with (ADR 0015). */
 enum class Tier(val wire: String, val label: String, val help: String) {
     LECTURE("lecture", "Lecture", "Bluetooth, sound or QR."),

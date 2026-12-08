@@ -1,6 +1,8 @@
 package dev.attendanz.app.sound
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SoundModeTest {
@@ -22,5 +24,14 @@ class SoundModeTest {
         assertEquals(SoundMode.OFF, SoundMode.fromWire(null))
         assertEquals(SoundMode.OFF, SoundMode.fromWire("loud"))
         assertEquals(Tier.LECTURE, Tier.fromWire("exam"))
+    }
+
+    @Test
+    fun warnsOnlyWhenTheVolumeIsTurnedDown() {
+        assertNull(volumeWarning(15, 15))
+        assertNull(volumeWarning(14, 15))
+        assertTrue(volumeWarning(9, 15)!!.startsWith("Media volume is at 60%"))
+        assertTrue(volumeWarning(0, 15)!!.startsWith("Media volume is at 0%"))
+        assertNull(volumeWarning(0, 0)) // a phone that reports no media volume
     }
 }

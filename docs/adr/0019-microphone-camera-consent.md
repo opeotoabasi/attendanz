@@ -23,3 +23,9 @@ needs the camera. CLAUDE.md says to ask before any new personal data collection
   microphone or camera, and `POST /auth/consent` records the new version and time.
   Bluetooth check-ins keep working meanwhile: no new data reaches the server.
 - `docs/data-inventory.md` lists the microphone and camera use with "not stored".
+
+## Added 2026-12-08: sound test in testing builds
+
+Debug builds show a **Sound test** card (after consent) that listens to another phone's
+sound token to tune its range: only between Start and Stop, at most two minutes, nothing
+saved or sent. Release builds do not have it.

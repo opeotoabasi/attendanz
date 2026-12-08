@@ -344,6 +344,7 @@ private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel, onShowQr: () 
         Text("Checked in so far: ${vm.checkedIn?.toString() ?: "…"}")
         Text("Kind: ${s.tier.label}" + if (s.sound != SoundMode.OFF) " · sound: ${s.sound.label.lowercase()}" else " · no sound")
         ErrorText(s.soundProblem)
+        ErrorText(s.volumeWarning)
         val chosen by vm.soundMode.collectAsState()
         SoundChoice(vm, s.tier, chosen)
         OutlinedButton(onClick = onShowQr) { Text("Show QR code (last resort)") }
