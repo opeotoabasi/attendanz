@@ -15,7 +15,7 @@ import dev.attendanz.app.security.KeyMode
 /** "This phone" card: bind it, or explain why its check-ins are reviewed. */
 @Composable
 fun DeviceSection(vm: HomeViewModel) {
-    QuietSection("This phone") {
+    Section("This phone") {
         when (val d = vm.device) {
             null -> CircularProgressIndicator()
             DeviceState.NotBound -> {

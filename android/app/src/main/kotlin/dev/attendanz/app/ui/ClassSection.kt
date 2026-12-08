@@ -1,5 +1,9 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,20 +81,30 @@ private fun ClaimForm(vm: ClassViewModel, compact: Boolean = false) {
 fun WeekSection(vm: ClassViewModel) {
     val week = vm.week ?: return
     val mine = week.filter { it.takes }
-    Section("Your lectures this week") {
-        if (mine.isEmpty()) {
-            Text("Nothing planned. Your class rep sets the timetable.")
-            return@Section
-        }
-        val today = todayInLagos().toString()
-        mine.groupBy { it.date }.forEach { (date, lectures) ->
-            Text(if (date == today) "Today" else dayLabel(date), style = MaterialTheme.typography.labelLarge)
-            lectures.forEach { lec ->
-                LectureLine(lec)
-                if (lec.live) Text("Attendance is open: use Check in.", color = MaterialTheme.colorScheme.primary)
-            }
-            HorizontalDivider()
-        }
-        QuietButton(onClick = vm::refresh) { Text("Refresh") }
+    if (mine.isEmpty()) {
+        Section("This week") { Hint("Nothing planned. Your class rep sets the timetable.") }
+        return
     }
+    val today = todayInLagos().toString()
+    mine.groupBy { it.date }.forEach { (date, lectures) ->
+        Section(if (date == today) "Today" else dayLabel(date)) {
+            lectures.forEach { lec ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(Modifier.width(56.dp)) {
+                        Text(clockTime(lec.startsAt), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Hint(clockTime(lec.endsAt))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(lec.courseCode, style = MaterialTheme.typography.titleSmall)
+                        Hint(listOfNotNull(lec.courseTitle, lec.venue).joinToString(", "))
+                    }
+                    when {
+                        lec.cancelled -> Pill("Cancelled", MaterialTheme.colorScheme.error)
+                        lec.live -> Pill("Open", Leaf)
+                    }
+                }
+            }
+        }
+    }
+    QuietButton(onClick = vm::refresh) { Text("Refresh") }
 }

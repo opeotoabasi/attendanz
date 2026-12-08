@@ -72,7 +72,7 @@ fun CheckinSection(vm: CheckinViewModel, home: HomeViewModel, ready: Boolean, on
       Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Check in", style = MaterialTheme.typography.titleMedium)
         if (!ready) {
-            Hint("Set up this phone first (below, under This phone).")
+            Hint("Set up this phone first (above).")
             return@Column
         }
         // The radar: one big button that sends out rings while the phone listens.
@@ -140,7 +140,6 @@ fun CheckinSection(vm: CheckinViewModel, home: HomeViewModel, ready: Boolean, on
         ErrorText(vm.error)
       }
     }
-    History(vm)
 }
 
 /** The big round button at the heart of the check-in card. */
@@ -220,10 +219,10 @@ private fun Reconsent(home: HomeViewModel) {
 }
 
 @Composable
-private fun History(vm: CheckinViewModel) {
+fun CheckinHistory(vm: CheckinViewModel) {
     val records by vm.recent.collectAsState()
-    if (records.isEmpty()) return
     Section("Your recent check-ins") {
+        if (records.isEmpty()) Hint("Nothing yet. Each check-in appears here, with whether it was accepted.")
         records.forEachIndexed { i, r ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

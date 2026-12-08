@@ -35,7 +35,7 @@ class PhotoViewModel(private val c: AppContainer) : ActionViewModel() {
 
 @Composable
 fun PhotoSection(vm: PhotoViewModel, consented: Boolean, onTake: () -> Unit) {
-    QuietSection("Your photo") {
+    Section("Your photo") {
         Text(
             when (vm.status) {
                 "approved" -> "Approved. Your selfies are compared with it."

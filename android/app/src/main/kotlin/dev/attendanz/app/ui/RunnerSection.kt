@@ -1,5 +1,6 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
@@ -51,9 +52,31 @@ import dev.attendanz.app.broadcast.BroadcastStatus
 import dev.attendanz.app.net.LectureDto
 import kotlinx.coroutines.delay
 
-/** Sessions for courses this user runs: start, broadcast, watch attendance, end. */
+/** The session this phone is running, if any: live, starting, or just stopped. */
 @Composable
-fun RunnerSection(vm: RunnerViewModel, lectures: List<LectureDto>?, onShowQr: () -> Unit, onScheduleChanged: () -> Unit) {
+fun SessionStatus(vm: RunnerViewModel, onShowQr: () -> Unit) {
+    val context = LocalContext.current
+    when (val s = vm.broadcast.collectAsState().value) {
+        is BroadcastStatus.Live -> LiveCard(s, vm, onShowQr)
+        is BroadcastStatus.Starting -> Section("Starting ${s.label}") {
+            Text(s.note ?: "Getting the session from the server…")
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            SecondaryButton(onClick = { vm.stopHere(context) }) { Text("Cancel") }
+        }
+        is BroadcastStatus.Stopped -> Section("Broadcast stopped: ${s.label}") {
+            Text(s.reason)
+            QuietButton(onClick = vm::dismissStopped) { Text("OK") }
+        }
+        BroadcastStatus.Idle -> Unit
+    }
+}
+
+/**
+ * Everything for starting a session: its kind and sound, today's lectures, lectures ready
+ * with no internet, and a session outside the timetable. Shown in the Start session sheet.
+ */
+@Composable
+fun StartSession(vm: RunnerViewModel, lectures: List<LectureDto>?, onScheduleChanged: () -> Unit) {
     val context = LocalContext.current
     val status by vm.broadcast.collectAsState()
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -77,27 +100,12 @@ fun RunnerSection(vm: RunnerViewModel, lectures: List<LectureDto>?, onShowQr: ()
         if (problem == null) action()
     }
 
-    when (val s = status) {
-        is BroadcastStatus.Live -> LiveCard(s, vm, onShowQr)
-        is BroadcastStatus.Starting -> Section("Starting ${s.label}") {
-            Text(s.note ?: "Getting the session from the server…")
-            CircularProgressIndicator()
-            SecondaryButton(onClick = { vm.stopHere(context) }) { Text("Cancel") }
-        }
-        is BroadcastStatus.Stopped -> Section("Broadcast stopped: ${s.label}") {
-            Text(s.reason)
-            QuietButton(onClick = vm::dismissStopped) { Text("OK") }
-        }
-        BroadcastStatus.Idle -> Unit
-    }
-
-    if (status !is BroadcastStatus.Live) SessionOptions(vm)
-    OfflineReady(vm, status, ::withBluetooth)
-    if (lectures != null) {
-        TodayForRunner(vm, lectures, status, ::withBluetooth, onScheduleChanged)
-    }
-    UnscheduledSection(vm, lectures.orEmpty(), status, ::withBluetooth, onScheduleChanged)
     ErrorText(problem)
+    vm.message?.let { Hint(it) }
+    if (status !is BroadcastStatus.Live) SessionOptions(vm)
+    if (lectures != null) TodayForRunner(vm, lectures, status, ::withBluetooth, onScheduleChanged)
+    OfflineReady(vm, status, ::withBluetooth)
+    UnscheduledSection(vm, lectures.orEmpty(), status, ::withBluetooth, onScheduleChanged)
 }
 
 /**
@@ -251,7 +259,7 @@ private fun UnscheduledSection(
             }
         }
         if (!open) {
-            SecondaryButton(onClick = { open = true }) { Text("Start a session now, without the timetable") }
+            SecondaryButton(onClick = { open = true }) { Text("Start a session not on the timetable") }
         } else {
             Text("For a class that is not on the timetable, e.g. a make-up class.", style = MaterialTheme.typography.bodySmall)
             courses.forEach { course ->

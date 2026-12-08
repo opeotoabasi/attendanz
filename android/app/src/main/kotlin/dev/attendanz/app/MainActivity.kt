@@ -1,6 +1,18 @@
 package dev.attendanz.app
 
 import android.os.Bundle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import dev.attendanz.app.ui.greeting
+import dev.attendanz.app.ui.StartSessionSheet
+import dev.attendanz.app.ui.SettingsScreen
+import dev.attendanz.app.ui.ActivityTab
+import dev.attendanz.app.ui.ClassTab
+import dev.attendanz.app.ui.TimetableTab
+import dev.attendanz.app.ui.HomeTab
+import dev.attendanz.app.ui.Tab
+import dev.attendanz.app.ui.MainShell
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,7 +39,6 @@ import dev.attendanz.app.ui.ClassScreen
 import dev.attendanz.app.ui.ClassViewModel
 import dev.attendanz.app.ui.CourseScreen
 import dev.attendanz.app.ui.CourseViewModel
-import dev.attendanz.app.ui.HomeScreen
 import dev.attendanz.app.ui.HomeViewModel
 import dev.attendanz.app.ui.MainViewModel
 import dev.attendanz.app.ui.PhotoCaptureScreen
@@ -89,8 +100,8 @@ class MainActivity : FragmentActivity() {
                             val photo = viewModel(key = "photo-" + s.me.id) { PhotoViewModel(container) }
                             val review = viewModel(key = "review-" + s.me.id) { ReviewViewModel(container) }
                             val register = viewModel(key = "register-" + s.me.id) { RegisterViewModel(container) }
-                            // Pages: "home", "class", "course:<id>", "qr-show", "qr-scan", "register",
-                            // "review" or "my-photo". No navigation library.
+                            // Pages: "home" (the tabs), "settings", "class", "course:<id>", "qr-show", "qr-scan",
+                            // "register", "review" or "my-photo". No navigation library.
                             var page by rememberSaveable { mutableStateOf("home") }
                             // Leaving a page reloads what it may have changed: the class's
                             // lectures, and the courses the home screen can start sessions for.
@@ -137,25 +148,80 @@ class MainActivity : FragmentActivity() {
                                     val course = viewModel(key = "course-$id") { CourseViewModel(container, id) }
                                     CourseScreen(course, onBack = back)
                                 }
-                                else -> HomeScreen(
+                                page == "settings" -> SettingsScreen(
                                     home,
-                                    runner,
-                                    checkin,
-                                    klass,
-                                    onManageClass = { page = "class" },
-                                    onShowQr = { page = "qr-show" },
-                                    onScanQr = { page = "qr-scan" },
-                                    onSignOut = vm::signOut,
-                                    photo = photo,
-                                    review = review,
-                                    onRegister = { page = "register" },
-                                    onReview = { page = "review" },
+                                    photo,
                                     onTakePhoto = { page = "my-photo" },
+                                    onSignOut = vm::signOut,
+                                    onBack = back,
                                     extra = {
                                         serverCard()
                                         if (home.consentCurrent) SoundTestCard { AndroidSoundIn(container.app) }
                                     },
                                 )
+                                else -> {
+                                    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+                                    var sheet by rememberSaveable { mutableStateOf(false) }
+                                    val runs = klass.klass?.runs == true
+                                    val status by runner.broadcast.collectAsState()
+                                    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
+                                    LifecycleResumeEffect(Unit) {
+                                        klass.refreshIfStale()
+                                        onPauseOrDispose {}
+                                    }
+                                    // Made an assistant rep since the app started: load what they now run.
+                                    LaunchedEffect(runs) {
+                                        if (runs) {
+                                            runner.refresh()
+                                            review.load()
+                                        }
+                                    }
+                                    LaunchedEffect(Unit) { if (s.me.isStudent) photo.load() }
+                                    MainShell(
+                                        tab = tab,
+                                        onTab = { tab = it },
+                                        title = if (tab == Tab.HOME) greeting(home.name) else tab.label,
+                                        subtitle = if (tab == Tab.HOME) listOfNotNull(klass.klass?.name, s.me.matricNo).joinToString("  ·  ").ifEmpty { null } else null,
+                                        onSettings = { page = "settings" },
+                                        runs = runs,
+                                        broadcast = status,
+                                        onStartSession = { sheet = true },
+                                    ) { shown ->
+                                        when (shown) {
+                                            Tab.HOME -> HomeTab(
+                                                home, runner, checkin, klass, photo, review,
+                                                onShowQr = { page = "qr-show" },
+                                                onScanQr = { page = "qr-scan" },
+                                                onReview = { page = "review" },
+                                                onTakePhoto = { page = "my-photo" },
+                                            )
+                                            Tab.TIMETABLE -> TimetableTab(klass)
+                                            Tab.CLASS -> ClassTab(
+                                                klass, runner, review,
+                                                onShowQr = { page = "qr-show" },
+                                                onManageClass = { page = "class" },
+                                                onRegister = { page = "register" },
+                                                onReview = { page = "review" },
+                                            )
+                                            Tab.ACTIVITY -> ActivityTab(checkin)
+                                        }
+                                    }
+                                    if (sheet) {
+                                        StartSessionSheet(
+                                            runner,
+                                            klass.week,
+                                            onShowQr = {
+                                                sheet = false
+                                                page = "qr-show"
+                                            },
+                                            onScheduleChanged = {
+                                                klass.refreshSchedule()
+                                                runner.refresh()
+                                            },
+                                            onDismiss = { sheet = false },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

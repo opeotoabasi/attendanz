@@ -1,165 +1,180 @@
 package dev.attendanz.app.ui
 
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Surface
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.attendanz.app.device.DeviceState
+import dev.attendanz.app.net.LectureDto
 
-@Composable
-fun HomeScreen(
-    vm: HomeViewModel,
-    runner: RunnerViewModel,
-    checkin: CheckinViewModel,
-    klass: ClassViewModel,
-    onManageClass: () -> Unit,
-    onShowQr: () -> Unit,
-    onScanQr: () -> Unit,
-    onSignOut: () -> Unit,
-    photo: PhotoViewModel,
-    review: ReviewViewModel,
-    onRegister: () -> Unit,
-    onReview: () -> Unit,
-    onTakePhoto: () -> Unit,
-    extra: @Composable () -> Unit = {},
-) {
-    val me = vm.me
-    LifecycleResumeEffect(Unit) {
-        klass.refreshIfStale()
-        onPauseOrDispose {}
-    }
-    // Made an assistant rep since the app started: load the courses they now run.
-    val runs = klass.klass?.runs == true
-    LaunchedEffect(runs) {
-        if (runs) {
-            runner.refresh()
-            review.load()
-        }
-    }
-    LaunchedEffect(Unit) { if (me.isStudent) photo.load() }
-    AppBackground {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Greeting(vm.name, me.matricNo ?: me.email, klass.klass?.name)
-        if (klass.klass?.runs == true) {
-            RunnerSection(runner, klass.week, onShowQr) {
-                klass.refreshSchedule()
-                runner.refresh()
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Tile("Attendance", "Who came, and CSV files", Modifier.weight(1f), onRegister)
-                Tile(
-                    "Review",
-                    if (review.waiting > 0) "${review.waiting} waiting for you" else "Nothing waiting",
-                    Modifier.weight(1f),
-                    onReview,
-                    badge = review.waiting,
-                )
-            }
-        }
-        if (me.isStudent) {
-            CheckinSection(checkin, home = vm, ready = vm.device is DeviceState.Bound, onScanQr = onScanQr)
-            WeekSection(klass)
-            ClassCard(klass, onManageClass)
-            DeviceSection(vm)
-            PhotoSection(photo, consented = vm.consentCurrent, onTake = onTakePhoto)
-        }
-        QuietSection("Your account") {
-            NameRow(vm)
-            Hint(me.email)
-            me.matricNo?.let { Hint("Matric number $it") }
-            QuietButton(onClick = onSignOut) { Text("Sign out") }
-        }
-        extra()
-        Spacer(Modifier.height(24.dp))
-    }
-    }
-}
-
-/** "Good morning, Ada", the class, and a round initial: who is signed in, at a glance. */
-@Composable
-private fun Greeting(name: String?, detail: String, className: String?) {
-    val hour = java.time.LocalTime.now(LAGOS).hour
-    val part = when (hour) {
+/** "Good morning, Ada": the Home tab's title. */
+fun greeting(name: String?): String {
+    val part = when (java.time.LocalTime.now(LAGOS).hour) {
         in 5..11 -> "Good morning"
         in 12..16 -> "Good afternoon"
         else -> "Good evening"
     }
-    Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(
-            Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                (name?.firstOrNull() ?: '?').uppercase(),
-                color = MaterialTheme.colorScheme.onPrimary,
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
-        Column(Modifier.weight(1f)) {
-            Text(if (name != null) "$part, $name" else part, style = MaterialTheme.typography.headlineSmall)
-            Hint(listOfNotNull(className, detail).joinToString("  ·  "))
+    return if (name.isNullOrBlank()) part else "$part, ${name.trim().split(" ").first()}"
+}
+
+/** Home: what to do now. The live session (reps), checking in, what is next. */
+@Composable
+fun HomeTab(
+    vm: HomeViewModel,
+    runner: RunnerViewModel,
+    checkin: CheckinViewModel,
+    klass: ClassViewModel,
+    photo: PhotoViewModel,
+    review: ReviewViewModel,
+    onShowQr: () -> Unit,
+    onScanQr: () -> Unit,
+    onReview: () -> Unit,
+    onTakePhoto: () -> Unit,
+) {
+    val runs = klass.klass?.runs == true
+    if (runs) SessionStatus(runner, onShowQr)
+    if (runs && review.waiting > 0) {
+        Tile("Review", "${review.waiting} waiting for you", Modifier, onReview, highlighted = true)
+    }
+    if (!vm.me.isStudent) return
+    val bound = vm.device is DeviceState.Bound
+    if (vm.device != null && !bound) DeviceSection(vm)
+    CheckinSection(checkin, home = vm, ready = bound, onScanQr = onScanQr)
+    UpNext(klass.week)
+    if (vm.consentCurrent && (photo.status == "none" || photo.status == "rejected")) {
+        Tile(
+            "Add your photo",
+            if (photo.status == "rejected") "Your last photo was not accepted. Take another." else "So your class rep can check your selfies.",
+            Modifier,
+            onTakePhoto,
+        )
+    }
+}
+
+/** The lecture happening now, or the next one this week. */
+@Composable
+private fun UpNext(week: List<LectureDto>?) {
+    val now = System.currentTimeMillis()
+    val next = week.orEmpty()
+        .filter { it.takes && !it.cancelled && epochMillis(it.endsAt) > now }
+        .minByOrNull { epochMillis(it.startsAt) } ?: return
+    val happening = epochMillis(next.startsAt) <= now
+    Section(if (happening) "Happening now" else "Next lecture") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(clockTime(next.startsAt), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                Hint(if (next.date == todayInLagos().toString()) "today" else dayLabel(next.date))
+            }
+            Column(Modifier.weight(1f)) {
+                Text("${next.courseCode} · ${next.courseTitle}", style = MaterialTheme.typography.titleSmall)
+                Hint(listOfNotNull("until ${clockTime(next.endsAt)}", next.venue).joinToString(", "))
+            }
+            if (next.live) Pill("Open", Leaf)
         }
     }
 }
 
-/** A big tap target for the rep's two daily jobs. */
+/** Timetable: this week's lectures. */
 @Composable
-private fun Tile(title: String, detail: String, modifier: Modifier, onClick: () -> Unit, badge: Int = 0) {
-    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+fun TimetableTab(klass: ClassViewModel) {
+    if (klass.week == null) {
+        Section("This week") { Hint("Your lectures appear here once your class rep has set the timetable.") }
+    } else {
+        WeekSection(klass)
+    }
+}
+
+/** Class: the class, and for reps the register, review and management. */
+@Composable
+fun ClassTab(
+    klass: ClassViewModel,
+    runner: RunnerViewModel,
+    review: ReviewViewModel,
+    onShowQr: () -> Unit,
+    onManageClass: () -> Unit,
+    onRegister: () -> Unit,
+    onReview: () -> Unit,
+) {
+    val runs = klass.klass?.runs == true
+    if (runs) {
+        SessionStatus(runner, onShowQr)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile("Attendance", "Who came, and CSV files", Modifier.weight(1f), onRegister)
+            Tile(
+                "Review",
+                if (review.waiting > 0) "${review.waiting} waiting" else "Nothing waiting",
+                Modifier.weight(1f),
+                onReview,
+                highlighted = review.waiting > 0,
+            )
+        }
+    }
+    ClassCard(klass, onManageClass)
+}
+
+/** Activity: the student's own check-ins. */
+@Composable
+fun ActivityTab(checkin: CheckinViewModel) {
+    CheckinHistory(checkin)
+}
+
+/** Settings: the account, this phone, the photo, and testing tools. */
+@Composable
+fun SettingsScreen(
+    vm: HomeViewModel,
+    photo: PhotoViewModel,
+    onTakePhoto: () -> Unit,
+    onSignOut: () -> Unit,
+    onBack: () -> Unit,
+    extra: @Composable () -> Unit,
+) {
+    Page("Settings", onBack) {
+        Section("Your account") {
+            NameRow(vm)
+            Hint(vm.me.email)
+            vm.me.matricNo?.let { Hint("Matric number $it") }
+        }
+        if (vm.me.isStudent) {
+            DeviceSection(vm)
+            PhotoSection(photo, consented = vm.consentCurrent, onTake = onTakePhoto)
+        }
+        extra()
+        SecondaryButton(onClick = onSignOut, modifier = Modifier.padding(top = 8.dp)) { Text("Sign out") }
+    }
+}
+
+/** A big tap target: a title and one line of detail. Filled blue when it needs attention. */
+@Composable
+fun Tile(title: String, detail: String, modifier: Modifier, onClick: () -> Unit, highlighted: Boolean = false) {
+    val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed && !LocalReducedMotion.current) 0.96f else 1f, spring(dampingRatio = 0.5f), label = "tile")
     Surface(
         onClick = onClick,
         modifier = modifier.scale(scale),
         shape = MaterialTheme.shapes.large,
-        color = if (badge > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        contentColor = if (badge > 0) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        border = if (badge > 0) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        border = if (highlighted) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         interactionSource = source,
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
