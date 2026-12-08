@@ -131,10 +131,72 @@
       "gps": "6.5244000,3.3792000,25",
       "queued": false,
       "nonce": "AAECAwQFBgcICQoLDA0ODw==",
-      "signature": "MEUCIQDYWNvPuFJZ3zqfDYJ+85DofmWbjp4GcjNmfnr63NnInQIgScnBpu0uo1Jm/vOiUBVPCg22fqDGvgkCyIHX3RHKYJg="
+      "signature": "MEUCICUc8YUhJ61UVHb6ctxCu3ZlWejuRwE6KAp1n81PJJ5BAiEAu/utthxrGcW5OaUrmFX7+p0t+imO/dwTQr8ckfhcrZ4="
     },
     "canonical_message": "attendanz-checkin-v3\nshort_id=1a2b3c4d\nproof=audio,117650161,NUbY8XbP\nproof=ble,117650160,oWBXmP5avWmtcA==\ndevice_id=9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3\nclient_timestamp=1764752415250\ngps=6.5244000,3.3792000,25\nqueued=0\nnonce=AAECAwQFBgcICQoLDA0ODw==",
     "test_private_key_scalar_hex": "ab97132f92855d1edf556639e91d3de1ddf138cf5e7d0bbcea78dcbde73acf29",
     "public_key_spki_b64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKME+wsJ2L/AD01HG7FFqF+D3xnEEOl83EnW0FCplCrmfyiWV/bCeAOnpQY0S6SFI62ePrNEFU0kU3n9uF7+onQ=="
+  },
+  "selfie": {
+    "jpeg_b64": "/9j/4CBURVNUIE9OTFksIG5vdCBhIHJlYWwgcGljdHVyZSD/2Q==",
+    "sha256_hex": "14950096a2722bc2dc27c03ba17d1891ff158c3c72ae880aeecb05fdbf414771",
+    "canonical_message": "attendanz-checkin-v3\nshort_id=1a2b3c4d\nproof=audio,117650161,NUbY8XbP\nproof=ble,117650160,oWBXmP5avWmtcA==\ndevice_id=9c8b7a6f-5e4d-4c3b-9a29-18f7e6d5c4b3\nclient_timestamp=1764752415250\ngps=6.5244000,3.3792000,25\nqueued=0\nnonce=AAECAwQFBgcICQoLDA0ODw==\nselfie=14950096a2722bc2dc27c03ba17d1891ff158c3c72ae880aeecb05fdbf414771",
+    "gestures": [
+      "two_fingers",
+      "thumbs_up",
+      "open_palm",
+      "touch_ear",
+      "touch_nose"
+    ],
+    "choices": [
+      {
+        "short_id_hex": "1a2b3c4d",
+        "user_id": "00000000-0000-4000-8000-000000000001",
+        "tutorial_sampled": false,
+        "gesture": "touch_ear"
+      },
+      {
+        "short_id_hex": "1a2b3c4d",
+        "user_id": "00000000-0000-4000-8000-000000000002",
+        "tutorial_sampled": false,
+        "gesture": "thumbs_up"
+      },
+      {
+        "short_id_hex": "1a2b3c4d",
+        "user_id": "00000000-0000-4000-8000-000000000003",
+        "tutorial_sampled": true,
+        "gesture": "touch_ear"
+      },
+      {
+        "short_id_hex": "1a2b3c4d",
+        "user_id": "00000000-0000-4000-8000-000000000004",
+        "tutorial_sampled": false,
+        "gesture": "thumbs_up"
+      },
+      {
+        "short_id_hex": "1a2b3c4d",
+        "user_id": "00000000-0000-4000-8000-000000000005",
+        "tutorial_sampled": false,
+        "gesture": "touch_nose"
+      },
+      {
+        "short_id_hex": "1a2b3c4d",
+        "user_id": "00000000-0000-4000-8000-000000000006",
+        "tutorial_sampled": false,
+        "gesture": "thumbs_up"
+      },
+      {
+        "short_id_hex": "1a2b3c4d",
+        "user_id": "00000000-0000-4000-8000-000000000007",
+        "tutorial_sampled": false,
+        "gesture": "touch_nose"
+      },
+      {
+        "short_id_hex": "1a2b3c4d",
+        "user_id": "00000000-0000-4000-8000-000000000008",
+        "tutorial_sampled": true,
+        "gesture": "touch_nose"
+      }
+    ]
   }
 }

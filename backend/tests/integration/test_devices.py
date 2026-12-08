@@ -56,7 +56,9 @@ def test_attestation_problems_become_flags_on_checkins(
         flags = conn.execute(
             text("SELECT flags FROM checkins WHERE id = :id"), {"id": res["checkin_id"]}
         ).scalar_one()
-    assert flags == [flag]
+    # A key with no fingerprint also needs a selfie as the second factor (ADR 0010, 0020).
+    selfie = ["selfie_missing"] if flag == TrustFlag.KEY_NOT_BIOMETRIC else []
+    assert flags == [flag, *selfie]
 
 
 def test_challenge_from_another_student_is_invalid(api: Api) -> None:

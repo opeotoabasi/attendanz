@@ -6,10 +6,10 @@ Not scheduled yet: Phase 5 adds a daily job. Run by hand with
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import or_, update
+from sqlalchemy import delete, or_, update
 from sqlalchemy.orm import Session
 
-from attendanz.models import Checkin
+from attendanz.models import Checkin, Selfie
 
 
 def purge_checkin_metadata(db: Session, now: datetime, days: int) -> int:
@@ -26,6 +26,14 @@ def purge_checkin_metadata(db: Session, now: datetime, days: int) -> int:
     return int(result.rowcount)  # type: ignore[attr-defined]
 
 
+def purge_selfies(db: Session, now: datetime, days: int) -> int:
+    """Delete selfies nobody reviewed within `days` (ADR 0020). The check-in stays, still
+    waiting for review."""
+    result = db.execute(delete(Selfie).where(Selfie.created_at < now - timedelta(days=days)))
+    db.commit()
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
 if __name__ == "__main__":
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
@@ -37,4 +45,5 @@ if __name__ == "__main__":
     engine = create_engine(str(settings.database_url))
     with sessionmaker(engine)() as session:
         n = purge_checkin_metadata(session, SystemClock().now(), settings.checkin_metadata_days)
-    print(f"cleared metadata on {n} check-ins")
+        selfies = purge_selfies(session, SystemClock().now(), settings.selfie_days)
+    print(f"cleared metadata on {n} check-ins; deleted {selfies} selfies")

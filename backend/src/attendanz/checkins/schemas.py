@@ -1,5 +1,6 @@
 import base64
 import binascii
+import hashlib
 import uuid
 from typing import Annotated, Literal
 
@@ -7,6 +8,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from attendanz.crypto.signature import Proof, SignedFields
 from attendanz.crypto.token import SIGNAL_TOKEN_BYTES, TOKEN_BYTES
+from attendanz.selfies import decode_jpeg
 
 NONCE_BYTES = 16
 MAX_SIGNATURE_BYTES = 80  # DER ECDSA P-256 signatures are at most 72 bytes
@@ -26,6 +28,11 @@ def _b64(expected: int | None = None, maximum: int | None = None) -> AfterValida
         return value
 
     return AfterValidator(check)
+
+
+def _jpeg(value: str) -> str:
+    decode_jpeg(value)
+    return value
 
 
 RoomSignal = Literal["audio", "ble", "qr"]
@@ -66,6 +73,8 @@ class CheckinIn(BaseModel):
     queued: bool = Field(description="True if this check-in waited in the offline queue")
     nonce: Annotated[str, _b64(NONCE_BYTES)]
     signature: Annotated[str, _b64(maximum=MAX_SIGNATURE_BYTES)]
+    # A JPEG, when the check-in needs one (ADR 0020). Its hash is signed.
+    selfie: Annotated[str, AfterValidator(_jpeg)] | None = None
 
     @model_validator(mode="after")
     def _proofs_in_order(self) -> "CheckinIn":
@@ -83,6 +92,9 @@ class CheckinIn(BaseModel):
     def signature_bytes(self) -> bytes:
         return base64.b64decode(self.signature)
 
+    def selfie_bytes(self) -> bytes | None:
+        return None if self.selfie is None else base64.b64decode(self.selfie)
+
     def newest_window(self) -> int:
         """Names the session (token-spec section 6) and dates an offline check-in."""
         return max(p.window for p in self.proofs)
@@ -96,6 +108,11 @@ class CheckinIn(BaseModel):
             gps=self.gps,
             queued=self.queued,
             nonce=self.nonce_bytes(),
+            selfie_sha256=(
+                None
+                if self.selfie is None
+                else hashlib.sha256(base64.b64decode(self.selfie)).hexdigest()
+            ),
         )
 
 

@@ -76,6 +76,14 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Offline start: planned lectures in the next 24 h are prepared on the server and downloaded by reps' phones; unscheduled sessions need the internet. An offline start is always Lecture tier. Prepared sessions are retired (not deleted) when the timetable changes, a lecture is cancelled or an assistant is removed. BLE relay stays out of Phase 3. (0018)
 - Microphone and camera only during check-in, nothing kept; consent asked again for the new text. (0019)
 
+## Decisions for Phase 4 (2026-12-08, details in docs/adr/0020)
+- Attendance register and CSV export, brought forward from Phase 5.
+- People compare faces; no automatic face matching and no liveness software: the app asks for a random gesture. Wherever this file says "liveness selfie", read "selfie with a gesture, reviewed by a person".
+- The enrolment photo is kept (encrypted), approved by the rep; no student ID photo. This replaces "store a face template, not raw photos".
+- Selfie: every Test, a fifth of Tutorials, new phones until re-verified, phones without a fingerprint key. Its hash is signed. Deleted on review or after 7 days.
+- Review by rep and assistants, never one's own: match / no match / unsure.
+- Next (asked 2026-12-08): point the local server at the PostgreSQL already on this laptop.
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.
@@ -85,7 +93,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 1. Backend core: users, courses, sessions, token generation and verification, check-in endpoint, scoring stub. Done when unit tests cover token freshness, replay, and wrong-device cases.
 2. Android app: login, lecturer session start with BLE broadcast, student scan, biometric-bound signing, offline queue. Code done 2026-12-05; hardware behaviour awaits docs/manual-tests/phase-2-two-phones.md on real phones.
 3. Tiers, audio token, QR fallback, confidence scoring, offline start. Code done 2026-12-06; sound range, camera scanning and offline start on real phones await docs/manual-tests/phase-3-sound-qr-offline.md.
-4. Selfie capture, face enrolment, review queue.
+4. Selfie capture, face enrolment, review queue. Planned and approved 2026-12-08.
 5. Reports, export, hardening, pilot.
 
 ## Working agreements

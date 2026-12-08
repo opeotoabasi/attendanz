@@ -17,8 +17,9 @@ Every item the system collects is listed here with its reason and how long it is
 | Check-in records (session, time, signals claimed and proven, score, status) | Each check-in | The attendance record itself | Per university records policy (to confirm) | 1 |
 | IP address and user agent | Each check-in request | Abuse investigation (e.g. spotting relayed check-ins) | **90 days**, then deleted | 1 |
 | GPS location | At check-in only, optional | Sanity check on the room; never the only proof. No background tracking. | With the check-in record (to confirm) | 3 |
-| Face template or match result | Enrolment, against student ID | Identity check | Life of account | 4 |
-| Raw selfie | Check-in (higher tiers) | Human review | Short-lived encrypted storage, **deleted after review** | 4 |
+| Enrolment photo of the face (encrypted) | The student, in the app (ADR 0020) | So a reviewer can compare selfies with it, by eye. Seen only by the student and the rep and assistants of their class and courses | Until the student deletes it, or at once if rejected (to confirm: when they leave the university) | 4 |
+| Selfie (encrypted), with the gesture asked for | Check-in: every Test, a fifth of a Tutorial, a new phone, a phone without fingerprint unlock | A person checks who was holding the phone | **Deleted when reviewed**, or after 7 days | 4 |
+| Review decisions (who decided what, when) | The class rep or an assistant | Accountability for refusals | With the check-in record | 4 |
 
 ## Shared with service providers
 
@@ -36,6 +37,7 @@ Every item the system collects is listed here with its reason and how long it is
 | Queued check-ins (signed, waiting for the network) | Offline check-in | Until the server has judged them |
 | Own check-in history (class, time, result) | Let the student see their record | **30 days** |
 | Server clock offset | Correct a wrong phone clock | Ongoing |
+| Selfie waiting to be sent, inside its queued check-in (encrypted with a Keystore key) | Offline check-in | Until the server has judged the check-in |
 | Sessions prepared for planned lectures, with their secrets encrypted by a Keystore key (class reps and assistants only, ADR 0018) | Start a lecture with no internet | Until the lecture and its longest session are over and the server has been told of any start made with no internet; removed at sign-out |
 
 Backups and device-to-device transfer of app data are turned off.

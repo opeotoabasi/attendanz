@@ -255,7 +255,8 @@ def test_rebound_phone_goes_to_review_and_old_phone_too(
         new_phone.checkin(session=session, window=now_window(api)),
     )
     assert res["status"] == "pending_review"
-    assert flags_of(api, res) == ["device_pending_reverification"]
+    # A new phone has to be re-verified with a selfie (ADR 0020).
+    assert flags_of(api, res) == ["device_pending_reverification", "selfie_missing"]
 
 
 def test_revoked_phone_goes_to_review(

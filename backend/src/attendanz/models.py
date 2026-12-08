@@ -74,12 +74,19 @@ class Tier(enum.StrEnum):
 class CheckinStatus(enum.StrEnum):
     ACCEPTED = "accepted"
     PENDING_REVIEW = "pending_review"
+    REJECTED = "rejected"  # only ever by a person, in review (never by a score)
 
 
 class Verdict(enum.StrEnum):
     MATCH = "match"
     NO_MATCH = "no_match"
     UNSURE = "unsure"
+
+
+class PhotoStatus(enum.StrEnum):
+    PENDING = "pending"  # waiting for the class rep or an assistant
+    APPROVED = "approved"
+    REJECTED = "rejected"  # the picture is deleted; the student takes another
 
 
 class User(Base):
@@ -322,9 +329,10 @@ class Checkin(Base):
 
 
 class Review(Base):
-    """Human review of a doubtful check-in. Filled in Phase 4."""
+    """One reviewer's decision on a doubtful check-in (ADR 0020)."""
 
     __tablename__ = "reviews"
+    __table_args__ = (UniqueConstraint("checkin_id", "reviewer_id"),)
 
     id: Mapped[uuid.UUID] = _pk()
     checkin_id: Mapped[uuid.UUID] = mapped_column(
@@ -333,6 +341,37 @@ class Review(Base):
     reviewer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     verdict: Mapped[Verdict | None] = mapped_column(_enum(Verdict, "review_verdict"))
     created_at: Mapped[datetime] = _created()
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Selfie(Base):
+    """The photo taken at a check-in. Deleted once a person has decided, or after
+    `selfie_days` (docs/data-inventory.md)."""
+
+    __tablename__ = "selfies"
+
+    checkin_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("checkins.id", ondelete="CASCADE"), primary_key=True
+    )
+    data_enc: Mapped[bytes] = mapped_column(LargeBinary)
+    gesture: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class EnrolmentPhoto(Base):
+    """The face a student's selfies are compared with, by eye (ADR 0020)."""
+
+    __tablename__ = "enrolment_photos"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    data_enc: Mapped[bytes | None] = mapped_column(LargeBinary)  # null once rejected
+    status: Mapped[PhotoStatus] = mapped_column(_enum(PhotoStatus, "photo_status"))
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

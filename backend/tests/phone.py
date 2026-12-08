@@ -6,6 +6,7 @@ only tested on real phones in Phase 2.
 """
 
 import base64
+import hashlib
 import os
 import uuid
 from typing import Any, Protocol
@@ -59,6 +60,7 @@ class FakePhone:
         token: bytes | None = None,
         tokens: dict[str, bytes] | None = None,
         sign_with: ec.EllipticCurvePrivateKey | None = None,
+        selfie: bytes | None = None,
     ) -> dict[str, Any]:
         """A signed check-in for `session` with a proof for each room signal in `signals`,
         heard in `window` (or `windows[signal]`). Keyword overrides build deliberately wrong
@@ -85,9 +87,10 @@ class FakePhone:
             gps=gps,
             queued=queued,
             nonce=nonce if nonce is not None else os.urandom(16),
+            selfie_sha256=None if selfie is None else hashlib.sha256(selfie).hexdigest(),
         )
         sig = (sign_with or self.key).sign(canonical_message(fields), ec.ECDSA(hashes.SHA256()))
-        return {
+        body = {
             "short_id": f"{fields.short_id:08x}",
             "proofs": [
                 {"signal": p.signal, "window": p.window, "token": b64(p.token)}
@@ -100,3 +103,11 @@ class FakePhone:
             "nonce": b64(fields.nonce),
             "signature": b64(sig),
         }
+        if selfie is not None:
+            body["selfie"] = b64(selfie)
+        return body
+
+
+def jpeg(content: bytes = b"a face") -> bytes:
+    """Bytes the server takes for a JPEG (it checks the start and end, not the picture)."""
+    return b"\xff\xd8\xff\xe0" + content + b"\xff\xd9"

@@ -69,14 +69,15 @@ class Settings(BaseSettings):
     otp_max_attempts: int = 5
     otp_max_per_15_minutes: int = 5
     # Changes whenever the consent text changes; people agree again (ADR 0019).
-    # 2026-12-sound-qr: the microphone and camera, used only during a check-in.
-    consent_policy_version: str = "2026-12-sound-qr"
+    # 2026-12-photos: an enrolment photo and, for some check-ins, a selfie (ADR 0020).
+    consent_policy_version: str = "2026-12-photos"
 
     # --- Sessions and check-ins ------------------------------------------------------------
     session_max_hours: int = 4
     offline_grace_hours: int = 24  # ADR 0008
     checkin_metadata_days: int = 90  # ADR 0007
     checkin_batch_max: int = 50
+    selfie_days: int = 7  # a selfie nobody reviews is deleted after this (ADR 0020)
 
     @model_validator(mode="before")
     @classmethod

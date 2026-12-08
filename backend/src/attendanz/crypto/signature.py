@@ -41,6 +41,9 @@ class SignedFields:
     gps: str | None
     queued: bool
     nonce: bytes
+    # SHA-256 (hex) of the selfie sent with the check-in, so it cannot be swapped or added
+    # later. None when there is no selfie: the line is then left out.
+    selfie_sha256: str | None = None
 
     @property
     def signals(self) -> frozenset[str]:
@@ -83,6 +86,8 @@ def canonical_message(f: SignedFields) -> bytes:
         f"queued={int(f.queued)}",
         f"nonce={b64(f.nonce)}",
     ]
+    if f.selfie_sha256 is not None:
+        lines.append(f"selfie={f.selfie_sha256}")
     return "\n".join(lines).encode("utf-8")
 
 

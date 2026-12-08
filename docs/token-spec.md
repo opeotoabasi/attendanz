@@ -175,7 +175,11 @@ client_timestamp=<decimal, milliseconds>
 gps=<the gps string exactly as sent, or empty>
 queued=<1 or 0>
 nonce=<base64>
+selfie=<SHA-256 of the JPEG, 64 lowercase hex characters>
 ```
+
+The `selfie=` line is there **only when the check-in carries a selfie** (`selfie`: a base64
+JPEG of at most 200,000 bytes, section 8). Without one the string ends at `nonce=`.
 
 For example, with sound and Bluetooth heard (made-up tokens; real ones are in the vectors):
 
@@ -204,5 +208,26 @@ Each item gets `accepted`, `pending_review` or `rejected` (ADR 0004):
   started offline, ADR 0018), `device_not_bound_to_user`, `device_revoked`,
   `device_pending_reverification`, `class_rep_self_checkin`, and the device's trust flags
   from key attestation (ADR 0011): `device_attestation_missing`,
-  `device_attestation_invalid`, `device_key_not_biometric`, `device_integrity_doubtful`.
+  `device_attestation_invalid`, `device_key_not_biometric`, `device_integrity_doubtful`,
+  `selfie_missing` (one was needed) and `selfie_to_review` (one was sent and a person must
+  look; this one costs no points).
 - Otherwise scored as in ADR 0015 and accepted at 70 or above.
+
+## 8. When a selfie is needed, and the gesture (ADR 0020)
+
+A check-in needs a selfie when any of these holds:
+
+- the session is a Test;
+- the session is a Tutorial and `sample(short_id, user_id)` is true;
+- the phone is `pending_reverification`;
+- the phone's key is not fingerprint-protected (`device_key_not_biometric`).
+
+```
+n(text)                    = first 4 bytes of SHA-256(UTF-8 text), big-endian unsigned
+sample(short_id, user_id)  = n("attendanz-sample|<short_id>|<user_id>") mod 5 == 0
+gesture(short_id, user_id) = GESTURES[n("attendanz-gesture|<short_id>|<user_id>") mod 5]
+GESTURES = two_fingers, thumbs_up, open_palm, touch_ear, touch_nose
+```
+
+`<short_id>` is 8 lowercase hex characters, `<user_id>` the student's lowercase hyphenated
+UUID. Vectors: `test-vectors/checkin-v3.json`, `selfie`.

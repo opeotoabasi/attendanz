@@ -16,6 +16,7 @@ from attendanz.checkins.schemas import CheckinIn
 from attendanz.crypto.advert import decode_advert, encode_advert, recover_window
 from attendanz.crypto.signature import canonical_message, verify_signature
 from attendanz.crypto.token import derive_token
+from attendanz.selfies import GESTURES, gesture_for, tutorial_sampled
 
 VECTORS = Path(__file__).resolve().parents[3] / "docs" / "test-vectors" / "checkin-v3.json"
 
@@ -82,3 +83,19 @@ def test_checkin_canonical_message_and_signature(v: dict[str, Any]) -> None:
     assert message.decode() == c["canonical_message"]
     spki = base64.b64decode(c["public_key_spki_b64"])
     assert verify_signature(spki, message, item.signature_bytes())
+
+
+def test_selfie(v: dict[str, Any]) -> None:
+    s = v["selfie"]
+    item = CheckinIn.model_validate({**v["checkin"]["json"], "selfie": s["jpeg_b64"]})
+    fields = item.signed_fields()
+    assert fields.selfie_sha256 == s["sha256_hex"]
+    message = canonical_message(fields).decode()
+    assert message == s["canonical_message"]
+    assert message.endswith(f"\nselfie={s['sha256_hex']}")
+    assert s["gestures"] == list(GESTURES)
+    assert {c["tutorial_sampled"] for c in s["choices"]} == {True, False}
+    for c in s["choices"]:
+        short_id, user = int(c["short_id_hex"], 16), uuid.UUID(c["user_id"])
+        assert tutorial_sampled(short_id, user) is c["tutorial_sampled"]
+        assert gesture_for(short_id, user) == c["gesture"]

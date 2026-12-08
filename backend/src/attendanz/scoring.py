@@ -12,6 +12,8 @@ from attendanz.models import CheckinStatus, Tier
 ACCEPT_THRESHOLD = 70
 STRONG_SIGNALS = frozenset({"ble", "audio"})  # hard to carry out of the room
 TEST_SIGNALS = frozenset({"ble", "audio"})  # a Test session needs both (ADR 0015)
+# Reasons for review that say nothing bad about the check-in, so they cost no points.
+NO_PENALTY = frozenset({"selfie_to_review"})
 
 
 class Flag:
@@ -29,6 +31,8 @@ class Flag:
     DEVICE_REVOKED = "device_revoked"
     DEVICE_PENDING_REVERIFICATION = "device_pending_reverification"
     CLASS_REP_SELF_CHECKIN = "class_rep_self_checkin"
+    SELFIE_MISSING = "selfie_missing"  # one was needed (ADR 0020)
+    SELFIE_TO_REVIEW = "selfie_to_review"  # one was sent: a person has to look at it
     # Copied from the device (attestation.TrustFlag), set at binding:
     DEVICE_ATTESTATION_MISSING = "device_attestation_missing"
     DEVICE_ATTESTATION_INVALID = "device_attestation_invalid"
@@ -61,7 +65,7 @@ def score(inp: ScoreInput) -> int:
         value = 0
     if inp.offline:
         value -= 20
-    value -= 40 * len(inp.flags)
+    value -= 40 * len(set(inp.flags) - NO_PENALTY)
     return max(0, min(100, value))
 
 

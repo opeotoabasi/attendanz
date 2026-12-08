@@ -44,7 +44,20 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/sessions/prepared` | rep, assistant | Sessions made ahead for the lectures of my classes in the next 24 hours, **with secrets** and how long a session lasts, so this phone can start one with no internet. Made on first request; the same on every phone. Retired and replaced when the timetable changes, a lecture is cancelled or an assistant is removed (ADR 0018) |
 | POST | `/sessions/{id}/report` | rep, assistant | A phone that started a prepared session offline says so: `started_at`, optional `ended_at`. 409 if the session was replaced meanwhile |
 | GET | `/sessions/running` | rep, assistant | Live sessions of courses I run (no secret), to resume or end them from any phone |
-| GET | `/sessions/{id}/checkins` | rep, assistant | Attendance for a session |
+| GET | `/sessions/{id}/checkins` | rep, assistant | The check-ins of a session |
+| GET | `/courses/{id}/sessions` | rep, assistant | Sessions held for the course, newest first, with counts |
+| GET | `/sessions/{id}/register` | rep, assistant | Everyone on the course: `present`, `to_review`, `not_accepted` or `absent` |
+| GET | `/sessions/{id}/register.csv` | rep, assistant | The same as a CSV file |
+| GET | `/courses/{id}/register.csv` | rep, assistant | One row a student, one column a session, and totals |
+| GET | `/reviews` | rep, assistant | Check-ins waiting for me, oldest first (not my own, nor those I marked unsure) |
+| GET | `/reviews/{checkin_id}/selfie` | rep, assistant | The selfie, if still kept |
+| POST | `/reviews/{checkin_id}` | rep, assistant | `{"verdict": "match" \| "no_match" \| "unsure"}` (ADR 0020) |
+| GET | `/me/photo` | student | My enrolment photo's state: `none`, `pending`, `approved`, `rejected` |
+| PUT | `/me/photo` | student | Send an enrolment photo (`{"photo": base64 JPEG}`); needs current consent; 409 once approved |
+| DELETE | `/me/photo` | student | Delete my enrolment photo |
+| GET | `/photos/pending` | rep, assistant | Enrolment photos waiting in my class |
+| GET | `/photos/{user_id}` | the student, their reviewers | The enrolment photo |
+| POST | `/photos/{user_id}` | rep, assistant of the student's class | `{"approve": true \| false}`; never one's own |
 | POST | `/checkins` | student | 1–50 signed check-ins (payload v3: one proof per room signal heard), each naming its session by short id; each result gives the matched `session_id`. See `token-spec.md` section 6 and ADR 0015 |
 
 Admins pass every rep/assistant check. There is no admin API: rep codes come from

@@ -13,6 +13,9 @@ from attendanz.api import (
     courses,
     devices,
     health,
+    photos,
+    register,
+    reviews,
     sessions,
     timetable,
 )
@@ -81,7 +84,19 @@ def create_app(
     app.state.engine = engine
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
-    for module in (health, auth, devices, classes, courses, timetable, sessions, checkins):
+    for module in (
+        health,
+        auth,
+        devices,
+        classes,
+        courses,
+        timetable,
+        sessions,
+        checkins,
+        register,
+        reviews,
+        photos,
+    ):
         app.include_router(module.router)
     return app
 

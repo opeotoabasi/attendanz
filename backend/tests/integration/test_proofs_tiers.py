@@ -7,7 +7,7 @@ import pytest
 from attendanz.crypto.token import derive_token, window_at
 from tests.integration.conftest import STUDENT, STUDENT2, Api, Course, LiveSession, start_session
 from tests.integration.test_checkins import flags_of, proven_of
-from tests.phone import FakePhone
+from tests.phone import FakePhone, jpeg
 
 
 @pytest.fixture
@@ -116,18 +116,22 @@ def test_test_tier_needs_bluetooth_and_sound(
     session = start_session(api, course, tier="test")
     w = now_window(api)
     [both] = api.checkin(
-        headers, phone.checkin(session=session, window=w, signals=("audio", "ble"))
+        headers,
+        phone.checkin(session=session, window=w, signals=("audio", "ble"), selfie=jpeg()),
     )
-    assert (both["status"], both["score"]) == ("accepted", 100)
+    # Every Test check-in is looked at by a person; the signals still score full marks.
+    assert (both["status"], both["score"]) == ("pending_review", 100)
+    assert flags_of(api, both) == ["selfie_to_review"]
 
     other = api.sign_in(STUDENT2)
     other_phone = FakePhone()
     api.bind(other, other_phone)
     [one] = api.checkin(
-        other, other_phone.checkin(session=session, window=w, signals=("ble", "qr"))
+        other,
+        other_phone.checkin(session=session, window=w, signals=("ble", "qr"), selfie=jpeg()),
     )
     assert one["status"] == "pending_review"
-    assert flags_of(api, one) == ["missing_required_signal"]
+    assert flags_of(api, one) == ["missing_required_signal", "selfie_to_review"]
 
 
 def test_test_tier_counts_only_proven_signals(
@@ -140,18 +144,10 @@ def test_test_tier_counts_only_proven_signals(
         window=now_window(api),
         signals=("audio", "ble"),
         tokens={"audio": os.urandom(6)},
+        selfie=jpeg(),
     )
     [res] = api.checkin(headers, item)
-    assert flags_of(api, res) == ["token_mismatch", "missing_required_signal"]
-
-
-def test_tutorial_behaves_like_lecture_until_phase_4(
-    api: Api, course: Course, ada: tuple[dict[str, str], FakePhone]
-) -> None:
-    headers, phone = ada
-    session = start_session(api, course, tier="tutorial")
-    [res] = api.checkin(headers, phone.checkin(session=session, window=now_window(api)))
-    assert res["status"] == "accepted"
+    assert flags_of(api, res) == ["token_mismatch", "missing_required_signal", "selfie_to_review"]
 
 
 def test_gps_is_claimed_but_never_proven(

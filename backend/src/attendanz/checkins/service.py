@@ -54,10 +54,12 @@ from attendanz.models import (
     Device,
     DeviceStatus,
     Lecture,
+    Selfie,
     User,
     UserRole,
 )
 from attendanz.scoring import Flag, ScoreInput, decide, tier_flags
+from attendanz.selfies import gesture_for, selfie_aad, selfie_needed
 
 log = logging.getLogger(__name__)
 
@@ -220,6 +222,13 @@ def process_checkin(
     # What key attestation showed at binding (ADR 0010, 0011).
     flags.extend(f for f in device.trust_flags if f not in flags)
 
+    # A photo is kept only when one is needed, and only with consent to the current text.
+    selfie = item.selfie_bytes()
+    keep_selfie = False
+    if selfie_needed(session, user.id, device):
+        keep_selfie = selfie is not None and user.consent_version == settings.consent_policy_version
+        flags.append(Flag.SELFIE_TO_REVIEW if keep_selfie else Flag.SELFIE_MISSING)
+
     course = db.get(Course, session.course_id)
     if course is not None and role_in(db, course.class_id, user) is not None:
         flags.append(Flag.CLASS_REP_SELF_CHECKIN)  # rep or assistant: ADR 0003, 0013
@@ -227,6 +236,7 @@ def process_checkin(
     score, status = decide(ScoreInput(proven=proven, offline=offline, flags=flags))
 
     checkin = Checkin(
+        id=uuid.uuid4(),
         session_id=session.id,
         user_id=user.id,
         device_id=device.id,
@@ -247,6 +257,16 @@ def process_checkin(
     try:
         with db.begin_nested():
             db.add(checkin)
+            db.flush()
+            if keep_selfie and selfie is not None:
+                db.add(
+                    Selfie(
+                        checkin_id=checkin.id,
+                        data_enc=box.seal(selfie, selfie_aad(checkin.id)),
+                        gesture=gesture_for(session.short_id, user.id),
+                        created_at=now,
+                    )
+                )
     except IntegrityError as exc:
         # Lost a race with a concurrent request carrying the same nonce or student.
         constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", "") or ""
