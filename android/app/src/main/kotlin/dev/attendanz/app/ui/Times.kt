@@ -19,6 +19,13 @@ fun todayInLagos(): LocalDate = LocalDate.now(LAGOS)
 /** "2026-12-03T09:00:00Z" -> "10:00" (Lagos). */
 fun clockTime(iso: String): String = OffsetDateTime.parse(iso).atZoneSameInstant(LAGOS).format(hhmm)
 
+/** "2026-12-03T09:00:00Z" -> "Thu 3 Dec 10:00" (Lagos). */
+fun dateTimeLabel(iso: String): String =
+    OffsetDateTime.parse(iso).atZoneSameInstant(LAGOS).let { "${it.format(dayFormat)} ${it.format(hhmm)}" }
+
+/** The date in Lagos, "2026-12-03", for a file name. */
+fun lagosDate(iso: String): String = OffsetDateTime.parse(iso).atZoneSameInstant(LAGOS).toLocalDate().toString()
+
 fun epochMillis(iso: String): Long = OffsetDateTime.parse(iso).toInstant().toEpochMilli()
 
 /** "2026-12-03" -> "Thu 3 Dec". */

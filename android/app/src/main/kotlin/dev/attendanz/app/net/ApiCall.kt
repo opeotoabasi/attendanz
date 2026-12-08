@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import okhttp3.ResponseBody
 import retrofit2.HttpException
 import retrofit2.Response
 import java.io.IOException
@@ -33,6 +34,13 @@ fun errorDetail(code: Int, body: String?): String {
 }
 
 fun <T> Response<T>.errorMessage(): String = errorDetail(code(), errorBody()?.string())
+
+/** The body of a file or picture download, with failures as [ApiException]. */
+suspend fun download(call: suspend () -> Response<ResponseBody>): ByteArray = api {
+    val r = call()
+    if (!r.isSuccessful) throw ApiException(r.code(), r.errorMessage())
+    r.body()?.bytes() ?: ByteArray(0)
+}
 
 /** Run an API call, turning network and HTTP failures into [ApiException]. */
 suspend fun <T> api(block: suspend () -> T): T = try {

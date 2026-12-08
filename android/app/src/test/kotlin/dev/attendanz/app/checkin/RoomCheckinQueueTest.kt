@@ -1,12 +1,14 @@
 package dev.attendanz.app.checkin
 
 import dev.attendanz.app.net.apiJson
+import dev.attendanz.app.prepared.Sealer
 import dev.attendanz.core.CheckinPayload
 import dev.attendanz.core.ProofPayload
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The queue's handling of check-ins saved by an older version of the app. */
@@ -67,5 +69,35 @@ class RoomCheckinQueueTest {
         queue.add(dev.attendanz.core.QueuedCheckin("a", v3, null, 1))
         assertEquals(v3, queue.pending().single().payload)
         assertEquals(apiJson.encodeToString(CheckinPayload.serializer(), v3), dao.rows.getValue("a").payloadJson)
+    }
+
+    private class Reverse(var broken: Boolean = false) : Sealer {
+        override fun encrypt(plain: ByteArray) = plain.reversedArray()
+
+        override fun decrypt(data: ByteArray): ByteArray {
+            check(!broken) { "key gone" }
+            return data.reversedArray()
+        }
+    }
+
+    @Test
+    fun aWaitingSelfieIsEncryptedAndComesBackAsItWas() = runBlocking {
+        val dao = FakeDao()
+        val queue = RoomCheckinQueue(dao, Reverse())
+        val withPhoto = v3.copy(selfie = "/9j/photoBytes/9k=")
+        queue.add(dev.attendanz.core.QueuedCheckin("a", withPhoto, null, 1))
+        assertTrue("photoBytes" !in dao.rows.getValue("a").payloadJson!!)
+        assertEquals(withPhoto, queue.pending().single().payload)
+    }
+
+    @Test
+    fun aSelfieThatCannotBeReadIsReportedNotSent() = runBlocking {
+        val dao = FakeDao()
+        val sealer = Reverse()
+        val queue = RoomCheckinQueue(dao, sealer)
+        queue.add(dev.attendanz.core.QueuedCheckin("a", v3.copy(selfie = "/9j/x/9k="), null, 1))
+        sealer.broken = true
+        assertTrue(queue.pending().isEmpty())
+        assertEquals(PHOTO_LOST, dao.rows.getValue("a").reason)
     }
 }

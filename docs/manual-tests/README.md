@@ -12,3 +12,4 @@ with steps on real phones.
 When you run a guide, copy its results table into a new file
 `results/YYYY-MM-DD-<phones>.md` (for example `results/2026-12-10-tecno-spark-samsung-a14.md`)
 and fill it in. Note anything surprising, even if the test "passed".
+- [Phase 4: photos, selfies, review and the register](phase-4-photos-review.md)

@@ -93,7 +93,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 1. Backend core: users, courses, sessions, token generation and verification, check-in endpoint, scoring stub. Done when unit tests cover token freshness, replay, and wrong-device cases.
 2. Android app: login, lecturer session start with BLE broadcast, student scan, biometric-bound signing, offline queue. Code done 2026-12-05; hardware behaviour awaits docs/manual-tests/phase-2-two-phones.md on real phones.
 3. Tiers, audio token, QR fallback, confidence scoring, offline start. Code done 2026-12-06; sound range, camera scanning and offline start on real phones await docs/manual-tests/phase-3-sound-qr-offline.md.
-4. Selfie capture, face enrolment, review queue. Planned and approved 2026-12-08.
+4. Selfie capture, face enrolment, review queue. Code done 2026-12-08; camera, picture quality and CSV saving on real phones await docs/manual-tests/phase-4-photos-review.md.
 5. Reports, export, hardening, pilot.
 
 ## Working agreements

@@ -47,6 +47,7 @@ class DeviceRepository(private val api: AttendanzApi, private val keys: DeviceKe
             null // offline: trust the local binding
         }
         if (server != null && server.deviceId != id) return DeviceState.Replaced
+        if (server != null) store.setDeviceNeedsSelfie(server.needsSelfie())
         return DeviceState.Bound(UUID.fromString(id), KeyMode.from(mode), server)
     }
 
@@ -68,8 +69,16 @@ class DeviceRepository(private val api: AttendanzApi, private val keys: DeviceKe
             throw e
         }
         store.setDevice(userId, device.deviceId, mode.stored)
+        store.setDeviceNeedsSelfie(device.needsSelfie())
         return device
     }
+
+    /** A new or replaced phone, or one with no fingerprint key: every check-in needs a selfie. */
+    suspend fun needsSelfie(userId: String): Boolean =
+        keyMode(userId) == KeyMode.PLAIN || store.deviceNeedsSelfie(userId)
+
+    private fun DeviceDto.needsSelfie() =
+        status == "pending_reverification" || "device_key_not_biometric" in trustFlags
 
     suspend fun forgetLocal(userId: String) {
         keys.deleteKey()

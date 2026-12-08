@@ -86,7 +86,11 @@ class CheckinService(
      * one per signal, all for the same session). `queued` is decided before signing, because
      * it is signed: offline now means queued.
      */
-    suspend fun checkIn(heard: List<HeardSignal>, label: String? = null): CheckinAttempt {
+    suspend fun checkIn(
+        heard: List<HeardSignal>,
+        label: String? = null,
+        selfie: ByteArray? = null,
+    ): CheckinAttempt {
         require(heard.isNotEmpty()) { "nothing was heard" }
         require(heard.map { it.shortId }.toSet().size == 1) { "signals from different sessions" }
         val device = deviceId() ?: return CheckinAttempt.NotBound
@@ -99,6 +103,7 @@ class CheckinService(
             gps = null,
             queued = !online,
             nonce = ByteArray(CheckinFields.NONCE_BYTES).also(random::nextBytes),
+            selfie = selfie,
         )
         val payload = fields.toPayload(signer.sign(fields.canonicalMessage()))
         val item = QueuedCheckin(newId(), payload, label, clock.nowMillis())
@@ -123,8 +128,11 @@ class CheckinService(
         }
     }
 
-    /** Send everything in the queue, in batches. Stops at the first network failure. */
-    suspend fun sync(batchSize: Int = 50): SyncSummary {
+    /**
+     * Send everything in the queue, in batches (small, as a selfie is a couple of hundred
+     * kilobytes). Stops at the first network failure.
+     */
+    suspend fun sync(batchSize: Int = 10): SyncSummary {
         val pending = queue.pending()
         var sent = 0
         for (batch in pending.chunked(batchSize)) {

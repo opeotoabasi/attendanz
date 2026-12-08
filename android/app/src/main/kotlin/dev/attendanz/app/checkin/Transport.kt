@@ -45,6 +45,7 @@ fun describe(result: CheckinResult): String = when {
         "replayed_nonce" -> "the server already received this check-in earlier (the reply was lost). Ask your class rep to confirm."
         "offline_too_late" -> "it was sent more than 24 hours after the session ended."
         "outdated_format" -> "it was saved by an older version of the app. Check in again."
+        "photo_lost" -> "the saved photo could not be read. Check in again."
         "malformed" -> "the app sent something the server could not read. Please report this."
         else -> result.reason ?: "unknown reason."
     }

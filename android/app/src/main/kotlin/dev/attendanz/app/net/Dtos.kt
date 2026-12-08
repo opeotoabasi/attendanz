@@ -250,3 +250,71 @@ data class CheckinBatchBody(val checkins: List<CheckinPayload>)
 
 @Serializable
 data class CheckinBatchDto(val results: List<CheckinResult>)
+
+// --- attendance register, review and photos (ADR 0020) --------------------------------------
+
+@Serializable
+data class HeldSessionDto(
+    @SerialName("session_id") val sessionId: String,
+    @SerialName("started_at") val startedAt: String,
+    val tier: String,
+    val present: Int,
+    @SerialName("to_review") val toReview: Int,
+    @SerialName("not_accepted") val notAccepted: Int,
+)
+
+@Serializable
+data class RegisterRowDto(
+    @SerialName("user_id") val userId: String,
+    @SerialName("matric_no") val matricNo: String? = null,
+    val name: String? = null,
+    val email: String,
+    /** "present", "to_review", "not_accepted" or "absent". */
+    val state: String,
+    val flags: List<String> = emptyList(),
+)
+
+@Serializable
+data class ReviewItemDto(
+    @SerialName("checkin_id") val checkinId: String,
+    @SerialName("course_code") val courseCode: String,
+    @SerialName("course_title") val courseTitle: String,
+    @SerialName("session_started_at") val sessionStartedAt: String,
+    val tier: String,
+    @SerialName("user_id") val userId: String,
+    val name: String? = null,
+    @SerialName("matric_no") val matricNo: String? = null,
+    val email: String,
+    val offline: Boolean,
+    val flags: List<String>,
+    /** Set when there is a selfie to look at. */
+    val gesture: String? = null,
+    @SerialName("has_enrolment_photo") val hasEnrolmentPhoto: Boolean,
+    @SerialName("unsure_count") val unsureCount: Int,
+)
+
+@Serializable
+data class VerdictBody(val verdict: String)
+
+@Serializable
+data class VerdictDto(val status: String, @SerialName("device_reverified") val deviceReverified: Boolean)
+
+/** "none", "pending", "approved" or "rejected". */
+@Serializable
+data class PhotoStateDto(val status: String)
+
+@Serializable
+data class PhotoBody(val photo: String) {
+    override fun toString(): String = "PhotoBody(<hidden>)"
+}
+
+@Serializable
+data class DecisionBody(val approve: Boolean)
+
+@Serializable
+data class PendingPhotoDto(
+    @SerialName("user_id") val userId: String,
+    val name: String? = null,
+    @SerialName("matric_no") val matricNo: String? = null,
+    val email: String,
+)

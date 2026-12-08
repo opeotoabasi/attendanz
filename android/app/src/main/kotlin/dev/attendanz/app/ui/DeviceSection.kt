@@ -43,7 +43,10 @@ fun DeviceSection(vm: HomeViewModel) {
                 Text(if (d.mode == KeyMode.BIOMETRIC) "Ready: check-ins need your fingerprint." else "Ready.")
                 val server = d.server
                 if (server?.status == "pending_reverification") {
-                    Text("This phone replaced your previous one. A person reviews your check-ins until you are re-verified.")
+                    Text(
+                        "This phone is new to your account. Your next check-in asks for a selfie; " +
+                            "once your class rep accepts it, this phone is trusted.",
+                    )
                 }
                 server?.trustFlags?.forEach { Text("• " + DeviceRepository.explain(it)) }
                 if (server == null) Text("Offline: could not confirm with the server.")
@@ -62,8 +65,7 @@ private fun SetUpButton(vm: HomeViewModel, label: String) {
         BiometricStatus.NO_STRONG_BIOMETRIC -> {
             Text(
                 "This phone has no fingerprint sensor that Android trusts to protect the key. " +
-                    "You can still check in, but a person reviews each check-in until selfie " +
-                    "checks arrive.",
+                    "You can still check in: each time you take a selfie and a person reviews it.",
             )
             Button(onClick = vm::setUpPhone, enabled = !vm.busy) { Text(label) }
         }

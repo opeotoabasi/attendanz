@@ -102,16 +102,10 @@ class AppContainer(val app: Application) {
                 api { api.reportSession(sessionId, body) }
             }
         },
-        sealer = KeystoreCipher("attendanz-prepared-v1").let { cipher ->
-            object : Sealer {
-                override fun encrypt(plain: ByteArray) = cipher.encrypt(plain)
-
-                override fun decrypt(data: ByteArray) = cipher.decrypt(data)
-            }
-        },
+        sealer = sealer("attendanz-prepared-v1"),
         nowMillis = clock::nowMillis,
     )
-    val queue = RoomCheckinQueue(db.checkins())
+    val queue = RoomCheckinQueue(db.checkins(), sealer("attendanz-selfie-v1"))
     val checkins = CheckinService(
         deviceId = { userId?.let { devices.deviceId(it) } },
         signer = signer,
@@ -120,6 +114,16 @@ class AppContainer(val app: Application) {
         isOnline = { isOnline(app) },
         clock = clock,
     )
+
+    /** Encryption with a Keystore key that never leaves the phone. */
+    private fun sealer(alias: String): Sealer {
+        val cipher = KeystoreCipher(alias)
+        return object : Sealer {
+            override fun encrypt(plain: ByteArray) = cipher.encrypt(plain)
+
+            override fun decrypt(data: ByteArray) = cipher.decrypt(data)
+        }
+    }
 
     /** Change the server address (debug builds). Null if done, else why not. */
     fun changeServerAddress(input: String): String? {

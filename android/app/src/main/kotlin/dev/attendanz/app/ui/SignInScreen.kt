@@ -148,11 +148,22 @@ internal const val CONSENT_SOUND_QR_TEXT =
         "keeps the sound and pictures in memory just long enough to read the code, then drops " +
         "them. You can still check in by Bluetooth without either."
 
+/** Added in the 2026-12-photos version (ADR 0020). */
+internal const val CONSENT_PHOTO_TEXT =
+    "Photos of your face: you may be asked to add one photo of yourself, which your class rep " +
+        "approves, and to take a selfie at some check-ins (tests, some tutorials, a new phone, or a " +
+        "phone with no fingerprint sensor). Your class rep and assistant reps compare them by eye; " +
+        "no software recognises faces. Both are stored encrypted. A selfie is deleted once reviewed, " +
+        "or after 7 days. Your photo is kept until you delete it."
+
 /** First sign-in only. */
 @Composable
 private fun ConsentCard(checked: Boolean, onChecked: (Boolean) -> Unit) {
     Section("Before you start") {
-        Text(CONSENT_TEXT + "\n\n" + CONSENT_SOUND_QR_TEXT, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            listOf(CONSENT_TEXT, CONSENT_SOUND_QR_TEXT, CONSENT_PHOTO_TEXT).joinToString("\n\n"),
+            style = MaterialTheme.typography.bodyMedium,
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = checked, onCheckedChange = onChecked)
             Text("I agree to Attendanz keeping this data")

@@ -14,6 +14,7 @@ import dev.attendanz.app.net.SessionDto
 import dev.attendanz.app.net.api
 import dev.attendanz.core.AdvertCollector
 import dev.attendanz.core.CheckinAttempt
+import dev.attendanz.core.Gesture
 import dev.attendanz.core.HeardAdvert
 import dev.attendanz.core.HeardSignal
 import dev.attendanz.core.QrContent
@@ -21,6 +22,7 @@ import dev.attendanz.core.Signal
 import dev.attendanz.core.SoundEars
 import dev.attendanz.core.SoundIn
 import dev.attendanz.core.KeyInvalidated
+import dev.attendanz.core.Selfies
 import dev.attendanz.core.ServerRefused
 import dev.attendanz.core.ShortId
 import dev.attendanz.core.SigningCancelled
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 
 /**
  * A class heard nearby, ready to check in to. [heard] says by which signals; a Test session
@@ -46,6 +49,9 @@ data class Nearby(
 ) {
     val missingForTest: Boolean get() = isTest && !(Signal.BLE in heard && Signal.AUDIO in heard)
 }
+
+/** A selfie wanted for [target], with the gesture to ask for. */
+data class SelfieRequest(val target: Nearby, val gesture: Gesture)
 
 /** The student's check-in: scan for the class, sign with the fingerprint, send or queue. */
 class CheckinViewModel(
@@ -87,11 +93,27 @@ class CheckinViewModel(
     var listeningForSound by mutableStateOf(false)
         private set
 
+    /** Set while a selfie is wanted before the check-in can go (ADR 0020). */
+    var selfieRequest by mutableStateOf<SelfieRequest?>(null)
+        private set
+
+    /** A selfie taken whose check-in could not go yet (signal lost): used on the next try. */
+    private var takenSelfie: Pair<ShortId, ByteArray>? = null
+    private var deviceNeedsSelfie = false
+
     /** A live Test needs sound as well as Bluetooth: the screen offers to listen. */
     val soundNeeded: Boolean get() = sessions?.any { it.tier == "test" } == true
 
     init {
         onQueued() // anything left from an earlier run is sent when the network allows
+        viewModelScope.launch { refreshDeviceNeeds() }
+    }
+
+    /** Whether this phone needs a selfie every time; the server may have trusted it since. */
+    private suspend fun refreshDeviceNeeds() {
+        val me = c.userId ?: return
+        c.devices.state(me)
+        deviceNeedsSelfie = c.devices.needsSelfie(me)
     }
 
     fun syncNow() = onQueued()
@@ -110,6 +132,7 @@ class CheckinViewModel(
         scanJob?.cancel()
         scanning = true
         scanJob = viewModelScope.launch {
+            launch { refreshDeviceNeeds() }
             loadSessions()
             if (sessions?.isEmpty() == true) error = "None of your courses has a live session right now."
             val ticker = launch {
@@ -252,25 +275,79 @@ class CheckinViewModel(
         }
     }
 
-    fun checkIn(target: Nearby) {
+    private fun tierOf(shortId: ShortId): String? = sessions?.firstOrNull { it.shortId == shortId.hex }?.tier
+
+    /**
+     * Check in to [target], asking for a selfie first when one is needed. [photosAllowed] is
+     * false until the current consent text is agreed: then no photo is taken and the
+     * check-in goes to review.
+     */
+    fun checkIn(target: Nearby, photosAllowed: Boolean) {
         if (busy) return
-        // The freshest proof of each signal for that class, so every token is in date.
-        val now = c.clock.nowMillis()
-        val heard = listOfNotNull(
-            collector.inRange(now).firstOrNull { it.shortId == target.shortId }?.toSignal(),
-            fresh(soundHeard, target.shortId, now),
-            fresh(qrHeard, target.shortId, now),
-        ).ifEmpty {
-            error = "Lost the signal for that class. Move closer and look again."
+        val kept = takenSelfie?.takeIf { it.first == target.shortId }?.second
+        val me = c.userId
+        val wanted = photosAllowed && me != null &&
+            Selfies.needed(tierOf(target.shortId), target.shortId, UUID.fromString(me), deviceNeedsSelfie, false)
+        if (kept == null && wanted) {
+            // Keep hearing the class while the photo is taken: the tokens change every 15 s.
+            if (!scanning && Signal.BLE in target.heard) startScan()
+            if (Signal.AUDIO in target.heard) listenForSound()
+            error = null
+            outcome = null
+            selfieRequest = SelfieRequest(target, Selfies.gestureFor(target.shortId, UUID.fromString(me)))
             return
         }
+        send(target, kept)
+    }
+
+    fun onSelfie(photo: ByteArray) {
+        val request = selfieRequest ?: return
+        selfieRequest = null
+        takenSelfie = request.target.shortId to photo
+        send(request.target, photo)
+    }
+
+    /** The student chooses to check in with no photo: it is reviewed without one. */
+    fun skipSelfie() {
+        val request = selfieRequest ?: return
+        selfieRequest = null
+        send(request.target, null)
+    }
+
+    fun cancelSelfie() {
+        selfieRequest = null
+    }
+
+    /** The freshest proof of each signal for that class, so every token is in date. */
+    private fun proofsFor(shortId: ShortId): List<HeardSignal> {
+        val now = c.clock.nowMillis()
+        return listOfNotNull(
+            collector.inRange(now).firstOrNull { it.shortId == shortId }?.toSignal(),
+            fresh(soundHeard, shortId, now),
+            fresh(qrHeard, shortId, now),
+        )
+    }
+
+    private fun send(target: Nearby, selfie: ByteArray?) {
+        if (busy) return
         busy = true
         error = null
         outcome = null
         c.signer.subtitle = target.label
         viewModelScope.launch {
             try {
-                outcome = when (val a = c.checkins.checkIn(heard, target.label)) {
+                // Just back from the camera, a signal may need a moment to be heard again.
+                if (selfie != null) {
+                    withTimeoutOrNull(HEAR_AGAIN_MILLIS) {
+                        while (!proofsFor(target.shortId).map { it.signal }.containsAll(target.heard)) delay(300)
+                    }
+                }
+                val heard = proofsFor(target.shortId)
+                if (heard.isEmpty()) {
+                    error = "Lost the signal for that class. Move closer and look again."
+                    return@launch
+                }
+                outcome = when (val a = c.checkins.checkIn(heard, target.label, selfie)) {
                     is CheckinAttempt.Done -> describe(a.result)
                     is CheckinAttempt.Queued -> {
                         onQueued()
@@ -282,6 +359,7 @@ class CheckinViewModel(
                     }
                     CheckinAttempt.NotBound -> "Set up this phone first."
                 }
+                takenSelfie = null
                 stopScan()
             } catch (e: SigningCancelled) {
                 error = e.message
@@ -298,6 +376,7 @@ class CheckinViewModel(
 
     companion object {
         const val SCAN_MILLIS = 60_000L
+        private const val HEAR_AGAIN_MILLIS = 6_000L
 
         /** Older than this, a heard token would be stale: the server accepts about 45 s. */
         const val SIGNAL_MAX_AGE_MILLIS = 20_000L

@@ -97,7 +97,7 @@ fun CheckinSection(vm: CheckinViewModel, home: HomeViewModel, ready: Boolean, on
                         )
                     }
                 }
-                Button(onClick = { vm.checkIn(n) }, enabled = !vm.busy) {
+                Button(onClick = { vm.checkIn(n, home.consentCurrent) }, enabled = !vm.busy) {
                     Text(if (n.missingForTest) "Check in anyway" else "Check in")
                 }
             }
@@ -121,16 +121,16 @@ fun CheckinSection(vm: CheckinViewModel, home: HomeViewModel, ready: Boolean, on
     History(vm)
 }
 
-/** The consent text changed (microphone and camera): read and agree before using them. */
+/** The consent text changed (microphone, camera, photos): read and agree before using them. */
 @Composable
 private fun Reconsent(home: HomeViewModel) {
     var checked by remember { mutableStateOf(false) }
     Text("The consent text changed", style = MaterialTheme.typography.titleSmall)
-    Text(CONSENT_SOUND_QR_TEXT, style = MaterialTheme.typography.bodySmall)
+    Text(CONSENT_SOUND_QR_TEXT + "\n\n" + CONSENT_PHOTO_TEXT, style = MaterialTheme.typography.bodySmall)
     Text("Bluetooth check-ins keep working meanwhile.", style = MaterialTheme.typography.bodySmall)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = { checked = it })
-        Text("I agree to Attendanz using the microphone and camera like this")
+        Text("I agree to Attendanz using the microphone, camera and photos like this")
     }
     Button(onClick = home::agreeToConsent, enabled = checked) { Text("Agree") }
     ErrorText(home.consentError)
@@ -161,5 +161,6 @@ private fun statusWords(r: CheckinRecord): String = when {
     r.status == "pending_review" -> "recorded, to be reviewed"
     r.reason == "replayed_nonce" -> "received earlier; the reply was lost"
     r.reason == "outdated_format" -> "not sent: saved by an older version of the app"
+    r.reason == "photo_lost" -> "not sent: the saved photo could not be read"
     else -> "not recorded" + (r.reason?.let { " ($it)" } ?: "")
 }

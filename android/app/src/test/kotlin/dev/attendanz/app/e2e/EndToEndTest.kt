@@ -33,6 +33,12 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import dev.attendanz.app.net.DecisionBody
+import dev.attendanz.app.net.PhotoBody
+import dev.attendanz.app.net.VerdictBody
+import dev.attendanz.app.net.download
+import dev.attendanz.core.Selfies
+import org.junit.Assert.assertArrayEquals
 import java.io.File
 import java.security.KeyPairGenerator
 import java.security.Signature
@@ -131,6 +137,10 @@ class EndToEndTest {
         return out.lines()[1].split(",")[1]
     }
 
+    /** The server checks only that it starts and ends like a JPEG. */
+    private fun fakeJpeg(name: String): ByteArray =
+        byteArrayOf(-1, -40, -1, -32) + name.toByteArray() + byteArrayOf(-1, -39)
+
     @Test
     fun repBroadcastsStudentsCheckInOnlineAndOffline() = runBlocking {
         assumeTrue(
@@ -203,7 +213,9 @@ class EndToEndTest {
             HeardSignal.fromSound(broadcast.sound, online.clock),
         )
         val service1 = CheckinService({ device1 }, signer1, ApiTransport(online.api), MemoryQueue(), { true }, online.clock)
-        val attempt = service1.checkIn(heard1, "E2E") as CheckinAttempt.Done
+        // Every Test check-in carries a selfie (ADR 0020).
+        val selfie1 = fakeJpeg("online")
+        val attempt = service1.checkIn(heard1, "E2E", selfie1) as CheckinAttempt.Done
         assertEquals(b.sessionId, attempt.result.sessionId)
         assertEquals("pending_review", attempt.result.status) // only because of the software key
 
@@ -216,7 +228,7 @@ class EndToEndTest {
         )
         val queue = MemoryQueue()
         val service2 = CheckinService({ device2 }, signer2, ApiTransport(offline.api), queue, { false }, offline.clock)
-        assertEquals(CheckinAttempt.Queued::class, service2.checkIn(heard2, "E2E")::class)
+        assertEquals(CheckinAttempt.Queued::class, service2.checkIn(heard2, "E2E", fakeJpeg("offline"))::class)
         delay(35_000) // back online only after the token's window has passed
         assertEquals(SyncSummary(sent = 1, remaining = 0), service2.sync())
         val synced = queue.results.values.single()
@@ -229,9 +241,12 @@ class EndToEndTest {
         // phone clock is 3 days off (client_timestamp is corrected).
         val rows = rep.api.sessionCheckins(b.sessionId).sortedBy { it.email }
         assertEquals(listOf(online.email, offline.email).sorted(), rows.map { it.email })
-        assertEquals(listOf("device_attestation_missing"), rows.single { it.email == online.email }.flags)
         assertEquals(
-            setOf("device_attestation_missing", "missing_required_signal"),
+            setOf("device_attestation_missing", "selfie_to_review"),
+            rows.single { it.email == online.email }.flags.toSet(),
+        )
+        assertEquals(
+            setOf("device_attestation_missing", "missing_required_signal", "selfie_to_review"),
             rows.single { it.email == offline.email }.flags.toSet(),
         )
         assertEquals(listOf(false, true), rows.map { it.offline })
@@ -244,5 +259,35 @@ class EndToEndTest {
         }
         rep.api.endSession(b.sessionId)
         assertEquals(emptyList<Any>(), rep.api.runningSessions().filter { it.sessionId == b.sessionId })
+
+        // The online student adds a photo; the rep approves it.
+        assertEquals("none", online.api.myPhoto().status)
+        val face = fakeJpeg("enrolment")
+        assertEquals("pending", online.api.submitPhoto(PhotoBody(Base64.getEncoder().encodeToString(face))).status)
+        val waiting = rep.api.pendingPhotos().single { it.email == online.email }
+        assertArrayEquals(face, download { rep.api.photo(waiting.userId) })
+        assertEquals("approved", rep.api.decidePhoto(waiting.userId, DecisionBody(true)).status)
+
+        // The rep reviews both check-ins, seeing the selfie and which gesture was asked.
+        val queued = rep.api.reviews().filter { it.courseCode == "E2E$tag" }.associateBy { it.email }
+        val first = queued.getValue(online.email)
+        assertEquals(true, first.hasEnrolmentPhoto)
+        val me = UUID.fromString(first.userId)
+        assertEquals(Selfies.gestureFor(ShortId.parse(b.shortId), me).wire, first.gesture)
+        assertArrayEquals(selfie1, download { rep.api.selfie(first.checkinId) })
+        assertEquals("accepted", rep.api.decideReview(first.checkinId, VerdictBody("match")).status)
+        val second = queued.getValue(offline.email)
+        assertEquals("rejected", rep.api.decideReview(second.checkinId, VerdictBody("no_match")).status)
+
+        // The register and its CSV files.
+        val held = rep.api.heldSessions(course.id).single()
+        assertEquals(listOf(1, 0, 1), listOf(held.present, held.toReview, held.notAccepted))
+        val register = rep.api.sessionRegister(b.sessionId).associate { it.email to it.state }
+        assertEquals("present", register.getValue(online.email))
+        assertEquals("not_accepted", register.getValue(offline.email))
+        val csv = String(download { rep.api.courseCsv(course.id) }, Charsets.UTF_8)
+        assertEquals(true, online.email in csv && "present" in csv)
+        assertEquals(true, String(download { rep.api.sessionCsv(b.sessionId) }, Charsets.UTF_8).contains("not_accepted"))
+        assertEquals(204, online.api.deletePhoto().code())
     }
 }

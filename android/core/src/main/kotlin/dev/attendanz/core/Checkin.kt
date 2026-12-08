@@ -2,6 +2,7 @@ package dev.attendanz.core
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
 
@@ -27,7 +28,11 @@ class CheckinFields(
     val gps: String?,
     val queued: Boolean,
     nonce: ByteArray,
+    /** The JPEG sent with the check-in, if one is needed; its hash is signed. */
+    selfie: ByteArray? = null,
 ) {
+    private val selfieBytes = selfie?.copyOf()
+
     /** Sorted by signal name, one per signal, as signed. */
     val proofs: List<Proof> = proofs.sortedBy { it.signal.wire }
     private val nonceBytes = nonce.copyOf()
@@ -49,7 +54,8 @@ class CheckinFields(
                 "gps=${gps ?: ""}",
                 "queued=${if (queued) 1 else 0}",
                 "nonce=${b64(nonceBytes)}",
-            )
+            ) +
+            listOfNotNull(selfieBytes?.let { "selfie=${sha256Hex(it)}" })
         ).joinToString("\n").toByteArray(Charsets.UTF_8)
 
     fun toPayload(signature: ByteArray): CheckinPayload = CheckinPayload(
@@ -61,6 +67,7 @@ class CheckinFields(
         queued = queued,
         nonce = b64(nonceBytes),
         signature = b64(signature),
+        selfie = selfieBytes?.let(::b64),
     )
 
     companion object {
@@ -68,6 +75,9 @@ class CheckinFields(
         const val NONCE_BYTES = 16
 
         fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
+
+        private fun sha256Hex(bytes: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }
 }
 
@@ -85,7 +95,12 @@ data class CheckinPayload(
     val queued: Boolean,
     val nonce: String,
     val signature: String,
+    /** A JPEG, base64, when the check-in needs one (ADR 0020). */
+    val selfie: String? = null,
 ) {
+    override fun toString(): String =
+        "CheckinPayload(shortId=$shortId, queued=$queued, selfie=${if (selfie == null) "none" else "<hidden>"})"
+
     /** The signed fields, rebuilt from the wire form (as the server does). */
     fun fields(): CheckinFields {
         val d = Base64.getDecoder()
@@ -97,6 +112,7 @@ data class CheckinPayload(
             gps = gps,
             queued = queued,
             nonce = d.decode(nonce),
+            selfie = selfie?.let(d::decode),
         )
     }
 

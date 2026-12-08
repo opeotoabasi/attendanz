@@ -28,6 +28,12 @@ import dev.attendanz.app.ui.CourseViewModel
 import dev.attendanz.app.ui.HomeScreen
 import dev.attendanz.app.ui.HomeViewModel
 import dev.attendanz.app.ui.MainViewModel
+import dev.attendanz.app.ui.PhotoCaptureScreen
+import dev.attendanz.app.ui.PhotoViewModel
+import dev.attendanz.app.ui.RegisterScreen
+import dev.attendanz.app.ui.RegisterViewModel
+import dev.attendanz.app.ui.ReviewScreen
+import dev.attendanz.app.ui.ReviewViewModel
 import dev.attendanz.app.ui.QrScanScreen
 import dev.attendanz.app.ui.QrShowScreen
 import dev.attendanz.app.ui.RunnerViewModel
@@ -76,7 +82,11 @@ class MainActivity : FragmentActivity() {
                                     onQueued = { SyncWorker.request(container.app) },
                                 )
                             }
-                            // Pages: "home", "class", "course:<id>", "qr-show" or "qr-scan". No navigation library.
+                            val photo = viewModel(key = "photo-" + s.me.id) { PhotoViewModel(container) }
+                            val review = viewModel(key = "review-" + s.me.id) { ReviewViewModel(container) }
+                            val register = viewModel(key = "register-" + s.me.id) { RegisterViewModel(container) }
+                            // Pages: "home", "class", "course:<id>", "qr-show", "qr-scan", "register",
+                            // "review" or "my-photo". No navigation library.
                             var page by rememberSaveable { mutableStateOf("home") }
                             // Leaving a page reloads what it may have changed: the class's
                             // lectures, and the courses the home screen can start sessions for.
@@ -90,7 +100,27 @@ class MainActivity : FragmentActivity() {
                                 }
                             }
                             BackHandler(enabled = page != "home", onBack = back)
+                            val selfie = checkin.selfieRequest
+                            if (selfie != null) BackHandler(onBack = checkin::cancelSelfie)
                             when {
+                                selfie != null -> PhotoCaptureScreen(
+                                    title = "Selfie for ${selfie.target.label}",
+                                    instruction = "${selfie.gesture.instruction}, facing the camera.",
+                                    onPhoto = checkin::onSelfie,
+                                    onBack = checkin::cancelSelfie,
+                                    onSkip = checkin::skipSelfie,
+                                )
+                                page == "my-photo" -> PhotoCaptureScreen(
+                                    title = "Your photo",
+                                    instruction = "Face the camera in good light, with nothing covering your face.",
+                                    onPhoto = {
+                                        photo.submit(it)
+                                        page = "home"
+                                    },
+                                    onBack = back,
+                                )
+                                page == "register" -> RegisterScreen(register, onLeave = back)
+                                page == "review" -> ReviewScreen(review, onBack = back)
                                 page == "qr-scan" -> QrScanScreen(
                                     onText = checkin::onQrText,
                                     onDone = { page = "home" },
@@ -112,6 +142,11 @@ class MainActivity : FragmentActivity() {
                                     onShowQr = { page = "qr-show" },
                                     onScanQr = { page = "qr-scan" },
                                     onSignOut = vm::signOut,
+                                    photo = photo,
+                                    review = review,
+                                    onRegister = { page = "register" },
+                                    onReview = { page = "review" },
+                                    onTakePhoto = { page = "my-photo" },
                                     extra = {
                                         serverCard()
                                         if (home.consentCurrent) SoundTestCard { AndroidSoundIn(container.app) }

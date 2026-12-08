@@ -4,6 +4,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -220,5 +221,19 @@ class CheckinServiceTest {
         server.answerAfterMillis = ANSWER_TIMEOUT_MILLIS - 1_000
         assertTrue(service().checkIn(heard) is CheckinAttempt.Done)
         assertTrue(queue.items.isEmpty())
+    }
+
+    @Test
+    fun aSelfieTravelsWithTheCheckinAndIsSigned() = runTest {
+        val photo = byteArrayOf(-1, -40, -1, 1, 2, 3, -1, -39)
+        val attempt = service().checkIn(listOf(heard.toSignal()), "CSC 401", selfie = photo)
+        assertTrue(attempt is CheckinAttempt.Done)
+        val sent = server.received.single().single()
+        assertArrayEquals(photo, java.util.Base64.getDecoder().decode(sent.selfie))
+        assertTrue(verifies(sent))
+        assertTrue(String(sent.fields().canonicalMessage()).lines().last().startsWith("selfie="))
+        // Swapping the photo afterwards breaks the signature.
+        assertFalse(verifies(sent.copy(selfie = java.util.Base64.getEncoder().encodeToString(byteArrayOf(9)))))
+        assertTrue("photo stays out of logs", "-1" !in sent.toString() && sent.selfie!! !in sent.toString())
     }
 }

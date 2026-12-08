@@ -122,4 +122,44 @@ class VectorsTest {
         verifier.update(message)
         assertTrue("vector signature must verify", verifier.verify(payload.signatureBytes()))
     }
+
+    @Test
+    fun selfie() {
+        val s = v.getValue("selfie").jsonObject
+        val c = v.getValue("checkin").jsonObject
+        val photo = Base64.getDecoder().decode(str(s, "jpeg_b64"))
+        val plain = json.decodeFromJsonElement(CheckinPayload.serializer(), c.getValue("json"))
+        val withPhoto = plain.copy(selfie = str(s, "jpeg_b64")).fields()
+        assertEquals(str(s, "canonical_message"), String(withPhoto.canonicalMessage(), Charsets.UTF_8))
+        val sent = withPhoto.toPayload(byteArrayOf(1))
+        assertArrayEquals(photo, Base64.getDecoder().decode(sent.selfie))
+
+        assertEquals(
+            s.getValue("gestures").jsonArray.map { it.jsonPrimitive.content },
+            Gesture.entries.map { it.wire },
+        )
+        for (choice in s.getValue("choices").jsonArray.map { it.jsonObject }) {
+            val shortId = ShortId.parse(str(choice, "short_id_hex"))
+            val user = UUID.fromString(str(choice, "user_id"))
+            assertEquals(str(choice, "gesture"), Selfies.gestureFor(shortId, user).wire)
+            assertEquals(str(choice, "tutorial_sampled").toBoolean(), Selfies.tutorialSampled(shortId, user))
+        }
+    }
+
+    @Test
+    fun whenASelfieIsNeeded() {
+        val choices = v.getValue("selfie").jsonObject.getValue("choices").jsonArray.map { it.jsonObject }
+        val sampled = choices.first { str(it, "tutorial_sampled").toBoolean() }
+        val spared = choices.first { !str(it, "tutorial_sampled").toBoolean() }
+        fun needed(c: JsonObject, tier: String?, newPhone: Boolean = false, noKey: Boolean = false) = Selfies.needed(
+            tier, ShortId.parse(str(c, "short_id_hex")), UUID.fromString(str(c, "user_id")), newPhone, noKey,
+        )
+        assertTrue(needed(spared, "test"))
+        assertTrue(needed(sampled, "tutorial"))
+        assertTrue(!needed(spared, "tutorial"))
+        assertTrue(!needed(sampled, "lecture"))
+        assertTrue(!needed(sampled, null))
+        assertTrue(needed(spared, "lecture", newPhone = true))
+        assertTrue(needed(spared, null, noKey = true))
+    }
 }

@@ -23,6 +23,7 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         val DEVICE_ID = stringPreferencesKey("device_id")
         val DEVICE_KEY_MODE = stringPreferencesKey("device_key_mode")
         val DEVICE_OWNER = stringPreferencesKey("device_owner")
+        val DEVICE_SELFIE = stringPreferencesKey("device_needs_selfie")
         val CLOCK_OFFSET = longPreferencesKey("clock_offset_ms")
         val BROADCAST_SESSION = stringPreferencesKey("broadcast_session_id")
         val BROADCAST_LABEL = stringPreferencesKey("broadcast_label")
@@ -66,6 +67,14 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
             p[K.DEVICE_OWNER] = userId
         }
     }
+
+    /** Whether the server wants a selfie with every check-in from this phone (ADR 0020). */
+    suspend fun deviceNeedsSelfie(userId: String): Boolean {
+        val p = ds.data.first()
+        return p[K.DEVICE_OWNER] == userId && p[K.DEVICE_SELFIE] == "yes"
+    }
+
+    suspend fun setDeviceNeedsSelfie(needs: Boolean) = ds.edit { it[K.DEVICE_SELFIE] = if (needs) "yes" else "no" }
 
     suspend fun clockOffset(): Long = ds.data.first()[K.CLOCK_OFFSET] ?: 0L
 

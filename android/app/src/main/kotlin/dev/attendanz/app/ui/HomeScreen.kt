@@ -34,6 +34,11 @@ fun HomeScreen(
     onShowQr: () -> Unit,
     onScanQr: () -> Unit,
     onSignOut: () -> Unit,
+    photo: PhotoViewModel,
+    review: ReviewViewModel,
+    onRegister: () -> Unit,
+    onReview: () -> Unit,
+    onTakePhoto: () -> Unit,
     extra: @Composable () -> Unit = {},
 ) {
     val me = vm.me
@@ -43,7 +48,13 @@ fun HomeScreen(
     }
     // Made an assistant rep since the app started: load the courses they now run.
     val runs = klass.klass?.runs == true
-    LaunchedEffect(runs) { if (runs) runner.refresh() }
+    LaunchedEffect(runs) {
+        if (runs) {
+            runner.refresh()
+            review.load()
+        }
+    }
+    LaunchedEffect(Unit) { if (me.isStudent) photo.load() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -54,12 +65,19 @@ fun HomeScreen(
                 klass.refreshSchedule()
                 runner.refresh()
             }
+            Section("Attendance and review") {
+                Button(onClick = onRegister) { Text("Attendance register") }
+                Button(onClick = onReview) {
+                    Text(if (review.waiting > 0) "Review (${review.waiting} waiting)" else "Review")
+                }
+            }
         }
         if (me.isStudent) {
             ClassCard(klass, onManageClass)
             CheckinSection(checkin, home = vm, ready = vm.device is DeviceState.Bound, onScanQr = onScanQr)
             WeekSection(klass)
             DeviceSection(vm)
+            PhotoSection(photo, consented = vm.consentCurrent, onTake = onTakePhoto)
         }
         Section("Signed in") {
             NameRow(vm)

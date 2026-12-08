@@ -15,12 +15,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.attendanz.app.net.apiJson
 import dev.attendanz.app.prepared.PreparedDao
 import dev.attendanz.app.prepared.PreparedRecord
+import dev.attendanz.app.prepared.Sealer
 import dev.attendanz.core.CheckinPayload
 import dev.attendanz.core.CheckinQueue
 import dev.attendanz.core.CheckinResult
 import dev.attendanz.core.QueuedCheckin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.SerializationException
+import java.util.Base64
 
 /** The reason shown for a waiting check-in left by an older version of the app. */
 const val OUTDATED_FORMAT = "outdated_format"
@@ -99,17 +101,47 @@ abstract class AppDatabase : RoomDatabase() {
     }
 }
 
-/** The offline queue and check-in history, in Room. */
-class RoomCheckinQueue(private val dao: CheckinDao, private val now: () -> Long = System::currentTimeMillis) : CheckinQueue {
+/** The reason shown when a waiting check-in's selfie can no longer be read. */
+const val PHOTO_LOST = "photo_lost"
+
+private const val SEALED = "sealed:"
+
+/**
+ * The offline queue and check-in history, in Room. A selfie waiting to be sent is encrypted
+ * with [sealer] (a Keystore key); the rest of the signed check-in is stored as it is sent.
+ */
+class RoomCheckinQueue(
+    private val dao: CheckinDao,
+    private val sealer: Sealer? = null,
+    private val now: () -> Long = System::currentTimeMillis,
+) : CheckinQueue {
     override suspend fun add(item: QueuedCheckin) = dao.upsert(
         CheckinRecord(
             id = item.id,
             label = item.label,
             shortId = item.payload.shortId,
             createdAtMillis = item.createdAtMillis,
-            payloadJson = apiJson.encodeToString(CheckinPayload.serializer(), item.payload),
+            payloadJson = apiJson.encodeToString(CheckinPayload.serializer(), seal(item.payload)),
         ),
     )
+
+    private fun seal(payload: CheckinPayload): CheckinPayload {
+        val selfie = payload.selfie ?: return payload
+        val box = sealer ?: return payload
+        val sealed = Base64.getEncoder().encodeToString(box.encrypt(selfie.toByteArray(Charsets.US_ASCII)))
+        return payload.copy(selfie = SEALED + sealed)
+    }
+
+    /** Null if the selfie cannot be read any more (the signature covers it, so nor can the check-in). */
+    private fun open(payload: CheckinPayload): CheckinPayload? {
+        val stored = payload.selfie ?: return payload
+        if (!stored.startsWith(SEALED)) return payload
+        val box = sealer ?: return null
+        return runCatching {
+            val bytes = box.decrypt(Base64.getDecoder().decode(stored.removePrefix(SEALED)))
+            payload.copy(selfie = String(bytes, Charsets.US_ASCII))
+        }.getOrNull()
+    }
 
     override suspend fun pending(): List<QueuedCheckin> = dao.waiting().mapNotNull { r ->
         val json = r.payloadJson ?: return@mapNotNull null
@@ -121,7 +153,12 @@ class RoomCheckinQueue(private val dao: CheckinDao, private val now: () -> Long 
             dao.complete(r.id, "rejected", OUTDATED_FORMAT, null, now())
             return@mapNotNull null
         }
-        QueuedCheckin(r.id, payload, r.label, r.createdAtMillis)
+        val opened = open(payload)
+        if (opened == null) {
+            dao.complete(r.id, "rejected", PHOTO_LOST, null, now())
+            return@mapNotNull null
+        }
+        QueuedCheckin(r.id, opened, r.label, r.createdAtMillis)
     }
 
     override suspend fun complete(id: String, result: CheckinResult) {

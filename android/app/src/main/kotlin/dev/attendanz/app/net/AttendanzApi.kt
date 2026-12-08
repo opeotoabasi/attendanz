@@ -1,5 +1,6 @@
 package dev.attendanz.app.net
 
+import okhttp3.ResponseBody
 import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
@@ -7,6 +8,7 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -130,4 +132,45 @@ interface AttendanzApi {
 
     @POST("checkins")
     suspend fun checkins(@Body body: CheckinBatchBody): CheckinBatchDto
+
+    // --- attendance register ---
+    @GET("courses/{id}/sessions")
+    suspend fun heldSessions(@Path("id") courseId: String): List<HeldSessionDto>
+
+    @GET("sessions/{id}/register")
+    suspend fun sessionRegister(@Path("id") sessionId: String): List<RegisterRowDto>
+
+    @GET("sessions/{id}/register.csv")
+    suspend fun sessionCsv(@Path("id") sessionId: String): Response<ResponseBody>
+
+    @GET("courses/{id}/register.csv")
+    suspend fun courseCsv(@Path("id") courseId: String): Response<ResponseBody>
+
+    // --- review and photos (ADR 0020) ---
+    @GET("reviews")
+    suspend fun reviews(): List<ReviewItemDto>
+
+    @GET("reviews/{id}/selfie")
+    suspend fun selfie(@Path("id") checkinId: String): Response<ResponseBody>
+
+    @POST("reviews/{id}")
+    suspend fun decideReview(@Path("id") checkinId: String, @Body body: VerdictBody): VerdictDto
+
+    @GET("me/photo")
+    suspend fun myPhoto(): PhotoStateDto
+
+    @PUT("me/photo")
+    suspend fun submitPhoto(@Body body: PhotoBody): PhotoStateDto
+
+    @DELETE("me/photo")
+    suspend fun deletePhoto(): Response<Unit>
+
+    @GET("photos/pending")
+    suspend fun pendingPhotos(): List<PendingPhotoDto>
+
+    @GET("photos/{user}")
+    suspend fun photo(@Path("user") userId: String): Response<ResponseBody>
+
+    @POST("photos/{user}")
+    suspend fun decidePhoto(@Path("user") userId: String, @Body body: DecisionBody): PhotoStateDto
 }
