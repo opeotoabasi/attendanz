@@ -1,5 +1,15 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,6 +74,53 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
         }
     }
 
+    /** What goes into a PDF: the classes covered, absent students, and every class sheet. */
+    var range by mutableStateOf(PdfRange.ALL)
+    var includeAbsent by mutableStateOf(false)
+    var everySheet by mutableStateOf(false)
+
+    private suspend fun pdfBytes(wholeCourse: Boolean): ByteArray? = if (wholeCourse) {
+        val id = course?.id ?: return null
+        download { c.api.coursePdf(id, range.start(todayInLagos()), everySheet, includeAbsent) }
+    } else {
+        val id = session?.sessionId ?: return null
+        download { c.api.sessionPdf(id, includeAbsent) }
+    }
+
+    private fun pdfName(wholeCourse: Boolean): String =
+        if (wholeCourse) "${course?.code}-attendance" else "${course?.code}-${lagosDate(session?.startedAt ?: return "attendance")}"
+
+    fun suggestedPdfName(wholeCourse: Boolean) = pdfName(wholeCourse) + ".pdf"
+
+    /** Write the PDF to the file the rep chose. */
+    fun savePdf(to: Uri, wholeCourse: Boolean) = act {
+        val bytes = pdfBytes(wholeCourse) ?: return@act
+        message = writeTo(to, bytes)
+    }
+
+    /** Open the share sheet (WhatsApp, email, Drive...) with the PDF. */
+    fun sharePdf(wholeCourse: Boolean) = act {
+        val bytes = pdfBytes(wholeCourse) ?: return@act
+        val uri = withContext(Dispatchers.IO) { PdfFiles.write(c.app, pdfName(wholeCourse), bytes) }
+        PdfFiles.share(c.app, uri)
+    }
+
+    /** Open Android's print dialog (printers, or "Save as PDF"). */
+    fun printPdf(context: android.content.Context, wholeCourse: Boolean) = act {
+        val bytes = pdfBytes(wholeCourse) ?: return@act
+        PdfFiles.print(context, pdfName(wholeCourse), bytes)
+    }
+
+    private suspend fun writeTo(to: Uri, bytes: ByteArray): String = withContext(Dispatchers.IO) {
+        try {
+            val out = c.app.contentResolver.openOutputStream(to) ?: throw IOException("no stream")
+            out.use { it.write(bytes) }
+            "Saved."
+        } catch (e: IOException) {
+            "The file could not be written. Choose another place."
+        }
+    }
+
     /** Write the open session's register, or the whole course's, to the file the rep chose. */
     fun save(to: Uri, wholeCourse: Boolean) = act {
         val bytes = if (wholeCourse) {
@@ -73,15 +130,7 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
             val id = session?.sessionId ?: return@act
             download { c.api.sessionCsv(id) }
         }
-        message = withContext(Dispatchers.IO) {
-            try {
-                val out = c.app.contentResolver.openOutputStream(to) ?: throw IOException("no stream")
-                out.use { it.write(bytes) }
-                "Saved."
-            } catch (e: IOException) {
-                "The file could not be written. Choose another place."
-            }
-        }
+        message = writeTo(to, bytes)
     }
 }
 
@@ -96,6 +145,13 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
     val saveCourse = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) vm.save(uri, wholeCourse = true)
     }
+    val pdfSession = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) vm.savePdf(uri, wholeCourse = false)
+    }
+    val pdfCourse = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) vm.savePdf(uri, wholeCourse = true)
+    }
+    val context = LocalContext.current
     val course = vm.course
     val session = vm.session
     Page(course?.code ?: "Attendance", back) {
@@ -108,14 +164,29 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                     QuietButton(onClick = { vm.open(c) }) { Text("${c.code} · ${c.title}") }
                 }
             }
-            session == null -> Section("Sessions") {
+            session == null -> {
                 if (vm.sessions.isEmpty()) {
-                    Text("No attendance has been taken for this course yet.")
+                    Section("Sessions") { Text("No attendance has been taken for this course yet.") }
                 } else {
-                    PrimaryButton(onClick = { saveCourse.launch("${course.code}-attendance.csv") }, enabled = !vm.busy) {
-                        Text("Save the whole course as CSV")
+                    Section("Whole course") {
+                        Hint("Each student's attendance across the classes, with the school and department at the top.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PdfRange.entries.forEach { r ->
+                                FilterChip(selected = vm.range == r, onClick = { vm.range = r }, label = { Text(r.label) })
+                            }
+                        }
+                        OptionRow("Add a sheet for every class", vm.everySheet) { vm.everySheet = it }
+                        OptionRow("List absent students on those sheets", vm.includeAbsent) { vm.includeAbsent = it }
+                        ExportButtons(
+                            busy = vm.busy,
+                            onSavePdf = { pdfCourse.launch(vm.suggestedPdfName(true)) },
+                            onShare = { vm.sharePdf(true) },
+                            onPrint = { vm.printPdf(context, true) },
+                            onCsv = { saveCourse.launch("${course.code}-attendance.csv") },
+                        )
                     }
                 }
+                Section("Classes") {
                 vm.sessions.forEach { s ->
                     HorizontalDivider()
                     QuietButton(onClick = { vm.open(s) }) { Text(dateTimeLabel(s.startedAt)) }
@@ -126,12 +197,17 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                }
             }
             else -> Section(dateTimeLabel(session.startedAt)) {
-                SecondaryButton(
-                    onClick = { saveSession.launch("${course.code}-${lagosDate(session.startedAt)}.csv") },
-                    enabled = !vm.busy,
-                ) { Text("Save this session as CSV") }
+                OptionRow("List absent students", vm.includeAbsent) { vm.includeAbsent = it }
+                ExportButtons(
+                    busy = vm.busy,
+                    onSavePdf = { pdfSession.launch(vm.suggestedPdfName(false)) },
+                    onShare = { vm.sharePdf(false) },
+                    onPrint = { vm.printPdf(context, false) },
+                    onCsv = { saveSession.launch("${course.code}-${lagosDate(session.startedAt)}.csv") },
+                )
                 vm.rows.forEach { r ->
                     HorizontalDivider()
                     Text("${r.matricNo ?: r.email} · ${r.name.orEmpty()}", style = MaterialTheme.typography.titleSmall)
@@ -151,4 +227,23 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun OptionRow(text: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked, onChecked)
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Save, share and print the PDF, and save the spreadsheet (CSV) version. */
+@Composable
+private fun ExportButtons(busy: Boolean, onSavePdf: () -> Unit, onShare: () -> Unit, onPrint: () -> Unit, onCsv: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PrimaryButton(onClick = onSavePdf, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Save PDF") }
+        SecondaryButton(onClick = onShare, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Share") }
+        SecondaryButton(onClick = onPrint, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Print") }
+    }
+    QuietButton(onClick = onCsv, enabled = !busy) { Text("Save as CSV for a spreadsheet") }
 }

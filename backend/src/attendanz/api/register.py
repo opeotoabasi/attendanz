@@ -2,14 +2,14 @@
 
 import re
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel
 
-from attendanz import register
-from attendanz.classes import get_course, require_course_runner
-from attendanz.deps import DB, CurrentUser
+from attendanz import pdf, register
+from attendanz.classes import get_class, get_course, require_course_runner
+from attendanz.deps import DB, AppClock, AppSettings, CurrentUser
 from attendanz.models import ClassSession, Course, Tier
 
 router = APIRouter(tags=["register"])
@@ -99,6 +99,74 @@ def session_register_csv(session_id: uuid.UUID, user: CurrentUser, db: DB) -> Re
     return _download(
         register.session_csv(db, course, s), f"{course.code}-{register.session_label(s)}"
     )
+
+
+def _pdf(data: bytes, name: str) -> Response:
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-") or "attendance"
+    return Response(
+        data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe}.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/sessions/{session_id}/register.pdf")
+def session_register_pdf(
+    session_id: uuid.UUID,
+    user: CurrentUser,
+    db: DB,
+    clock: AppClock,
+    settings: AppSettings,
+    absent: bool = False,
+) -> Response:
+    """The printed sheet for one class meeting."""
+    course, s = _session(db, session_id, user)
+    data = pdf.session_pdf(
+        db,
+        course,
+        get_class(db, course.class_id),
+        s,
+        school=settings.school_name,
+        printed_by=user,
+        now=clock.now(),
+        absent=absent,
+    )
+    return _pdf(data, f"{course.code}-{register.session_label(s)}")
+
+
+@router.get("/courses/{course_id}/register.pdf")
+def course_register_pdf(
+    course_id: uuid.UUID,
+    user: CurrentUser,
+    db: DB,
+    clock: AppClock,
+    settings: AppSettings,
+    start: date | None = None,
+    end: date | None = None,
+    detail: bool = False,
+    absent: bool = False,
+) -> Response:
+    """Each student's attendance over the course (or the Nigerian dates `start` to `end`),
+    with every class sheet after it when `detail` is set."""
+    course = require_course_runner(db, course_id, user)
+    if start is not None and end is not None and end < start:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "end is before start")
+    data = pdf.course_pdf(
+        db,
+        course,
+        get_class(db, course.class_id),
+        school=settings.school_name,
+        printed_by=user,
+        now=clock.now(),
+        start=start,
+        end=end,
+        detail=detail,
+        absent=absent,
+    )
+    return _pdf(data, f"{course.code}-attendance")
 
 
 @router.get("/courses/{course_id}/register.csv")

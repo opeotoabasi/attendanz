@@ -11,6 +11,7 @@ dependencies = [
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
     "pyjwt>=2.15.1",
+    "reportlab>=5.1.3",
     "sqlalchemy>=2.1.9",
     "uvicorn[standard]>=0.55.0",
 ]
@@ -26,6 +27,7 @@ module-name = "attendanz"
 dev = [
     "httpx2>=2.17.0",
     "mypy>=2.4.1",
+    "pypdf>=7.3.1",
     "pytest>=9.2.0",
     "python-dotenv>=1.2.4",
     "ruff>=0.17.6",
@@ -51,3 +53,15 @@ strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
 exclude = ["migrations/"]
+
+# ReportLab ships no type information.
+[[tool.mypy.overrides]]
+module = ["reportlab.*"]
+follow_untyped_imports = true
+disallow_subclassing_any = false
+
+# Every call into ReportLab is untyped; the rest of the code stays strict.
+[[tool.mypy.overrides]]
+module = ["attendanz.pdf"]
+disallow_untyped_calls = false
+warn_return_any = false

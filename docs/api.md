@@ -19,7 +19,7 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/devices/current` | student | The student's bound phone (404 if none) |
 | POST | `/classes/claim` | student | Enter a rep code (`{"code": ...}`): become rep of your class, creating it on first use (ADR 0013) |
 | GET | `/classes/mine` | student | My class (by email) and my role: rep, assistant or member. 404 until its rep sets it up |
-| PATCH | `/classes/{id}` | rep, assistant | Rename the class; set `semester_start` and `semester_end` together (lectures are planned between them) |
+| PATCH | `/classes/{id}` | rep, assistant | Rename the class; set `department_name` (printed on PDFs; blank clears it); set `semester_start` and `semester_end` together (lectures are planned between them) |
 | GET | `/classes/{id}/members` | rep, assistant | Everyone in the class, with roles |
 | POST | `/classes/{id}/assistants` | rep | Appoint a classmate as assistant rep, by email |
 | DELETE | `/classes/{id}/assistants/{user_id}` | rep | Remove an assistant |
@@ -49,6 +49,8 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/sessions/{id}/register` | rep, assistant | Everyone on the course: `present`, `to_review`, `not_accepted` or `absent` |
 | GET | `/sessions/{id}/register.csv` | rep, assistant | The same as a CSV file |
 | GET | `/courses/{id}/register.csv` | rep, assistant | One row a student, one column a session, and totals |
+| GET | `/sessions/{id}/register.pdf` | rep, assistant | The printed sheet for one class (ADR 0021). `absent=true` lists absent students |
+| GET | `/courses/{id}/register.pdf` | rep, assistant | The course summary as PDF. `start=YYYY-MM-DD` and `end=` cut by Nigerian date; `detail=true` adds every class sheet; `absent=true` |
 | GET | `/reviews` | rep, assistant | Check-ins waiting for me, oldest first (not my own, nor those I marked unsure) |
 | GET | `/reviews/{checkin_id}/selfie` | rep, assistant | The selfie, if still kept |
 | POST | `/reviews/{checkin_id}` | rep, assistant | `{"verdict": "match" \| "no_match" \| "unsure"}` (ADR 0020) |

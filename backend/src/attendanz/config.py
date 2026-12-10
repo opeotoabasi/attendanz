@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     offline_grace_hours: int = 24  # ADR 0008
     checkin_metadata_days: int = 90  # ADR 0007
     checkin_batch_max: int = 50
+
+    # --- Printed registers (PDF) ---------------------------------------------------------------
+    school_name: str = "Obafemi Awolowo University"
     selfie_days: int = 7  # a selfie nobody reviews is deleted after this (ADR 0020)
 
     @model_validator(mode="before")

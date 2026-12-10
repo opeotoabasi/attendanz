@@ -288,6 +288,11 @@ class EndToEndTest {
         val csv = String(download { rep.api.courseCsv(course.id) }, Charsets.UTF_8)
         assertEquals(true, online.email in csv && "present" in csv)
         assertEquals(true, String(download { rep.api.sessionCsv(b.sessionId) }, Charsets.UTF_8).contains("not_accepted"))
+        // The printed register is a real PDF, for the class and for the course.
+        val sheet = download { rep.api.sessionPdf(b.sessionId, absent = true) }
+        assertEquals("%PDF", String(sheet.copyOf(4), Charsets.US_ASCII))
+        assertEquals("%PDF", String(download { rep.api.coursePdf(course.id, detail = true) }.copyOf(4), Charsets.US_ASCII))
+        assertEquals(403, runCatching { download { online.api.sessionPdf(b.sessionId) } }.exceptionOrNull().let { (it as? dev.attendanz.app.net.ApiException)?.code })
         assertEquals(204, online.api.deletePhoto().code())
     }
 }

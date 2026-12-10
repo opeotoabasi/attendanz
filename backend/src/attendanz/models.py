@@ -142,6 +142,9 @@ class SchoolClass(Base):
     dept: Mapped[str] = mapped_column(String(8))
     entry_year: Mapped[int] = mapped_column(Integer)
     name: Mapped[str] = mapped_column(String(100))
+    # The department's full name for printed registers, e.g. "Electronic and Electrical
+    # Engineering"; the rep types it once. Only the code ("EEG") is known from emails.
+    department_name: Mapped[str | None] = mapped_column(String(150))
     # Lectures are generated from the timetable between these dates (ADR 0014).
     semester_start: Mapped[date | None] = mapped_column(Date)
     semester_end: Mapped[date | None] = mapped_column(Date)

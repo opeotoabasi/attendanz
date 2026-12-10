@@ -75,6 +75,21 @@ fun ClassScreen(vm: ClassViewModel, onOpenCourse: (String) -> Unit, onBack: () -
             PrimaryButton(onClick = { vm.rename(name) }, enabled = !vm.busy && name.isNotBlank() && name != k.name) { Text("Save name") }
         }
 
+        Section("Department") {
+            Hint("Printed at the top of attendance PDFs, under the school's name.")
+            var dept by remember(k.departmentName) { mutableStateOf(k.departmentName.orEmpty()) }
+            OutlinedTextField(
+                value = dept,
+                onValueChange = { dept = it.take(150) },
+                label = { Text("Full name, e.g. Electronic and Electrical Engineering") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PrimaryButton(
+                onClick = { vm.setDepartmentName(dept) },
+                enabled = !vm.busy && dept.trim() != k.departmentName.orEmpty(),
+            ) { Text("Save department") }
+        }
+
         Section("Semester") {
             Text(
                 "Lectures are planned from the weekly timetable between these dates.",

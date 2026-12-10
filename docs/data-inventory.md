@@ -40,6 +40,11 @@ Every item the system collects is listed here with its reason and how long it is
 | Selfie waiting to be sent, inside its queued check-in (encrypted with a Keystore key) | Offline check-in | Until the server has judged the check-in |
 | Sessions prepared for planned lectures, with their secrets encrypted by a Keystore key (class reps and assistants only, ADR 0018) | Start a lecture with no internet | Until the lecture and its longest session are over and the server has been told of any start made with no internet; removed at sign-out |
 
+**Attendance PDFs and CSV files.** Made when a rep asks, from the data above, and never stored
+on the server. On the phone, a PDF made for sharing or printing sits in the app's cache until
+the next one is made or the person signs out; a file saved with "Save PDF" or "Save as CSV" is
+wherever the rep chose, and from then on in their hands.
+
 Backups and device-to-device transfer of app data are turned off.
 
 **Permissions.** Bluetooth ("Nearby devices") to scan or broadcast, only while checking in

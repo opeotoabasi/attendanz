@@ -90,6 +90,10 @@ class ClassViewModel(private val c: AppContainer) : ActionViewModel() {
 
     fun rename(name: String) = withClass { k -> state = ClassState.Ready(api { c.api.updateClass(k.id, ClassUpdateBody(name = name)) }) }
 
+    fun setDepartmentName(name: String) = withClass { k ->
+        state = ClassState.Ready(api { c.api.updateClass(k.id, ClassUpdateBody(departmentName = name.trim())) })
+    }
+
     /** Dates as "YYYY-MM-DD". Lectures are re-planned between them. */
     fun setSemester(start: String, end: String) = withClass { k ->
         state = ClassState.Ready(api { c.api.updateClass(k.id, ClassUpdateBody(semesterStart = start, semesterEnd = end)) })

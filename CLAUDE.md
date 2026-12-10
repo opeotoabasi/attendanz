@@ -82,7 +82,8 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - The enrolment photo is kept (encrypted), approved by the rep; no student ID photo. This replaces "store a face template, not raw photos".
 - Selfie: every Test, a fifth of Tutorials, new phones until re-verified, phones without a fingerprint key. Its hash is signed. Deleted on review or after 7 days.
 - Review by rep and assistants, never one's own: match / no match / unsure.
-- Next (asked 2026-12-08): point the local server at the PostgreSQL already on this laptop.
+- Printed attendance registers as PDF (2026-12-10, ADR 0021): made on request by the server with ReportLab and Noto Sans, never stored; the rep types the department's full name once.
+- The local test server uses the PostgreSQL already on this laptop (moved 2026-12-08 with a script kept outside the repo).
 
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.

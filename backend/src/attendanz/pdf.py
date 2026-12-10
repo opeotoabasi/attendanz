@@ -1,0 +1,375 @@
+"""Printed attendance registers (PDF), made on request and never stored.
+
+One class meeting gets a sheet: school, department, class, course, date and place, the
+students present, those still to be confirmed, totals and a line for the lecturer to sign.
+A whole course gets a summary of each student's attendance, and optionally every sheet.
+Text is set in Noto Sans (SIL Open Font License, src/attendanz/fonts) so Yoruba names with
+dots under the vowels print correctly.
+"""
+
+import io
+from datetime import date, datetime
+from pathlib import Path
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.platypus import (
+    Paragraph,
+    SimpleDocTemplate,
+    Table,
+    TableStyle,
+)
+from reportlab.platypus.flowables import Flowable, KeepTogether, PageBreak, Spacer
+from sqlalchemy.orm import Session
+
+from attendanz.models import ClassSession, Course, Lecture, SchoolClass, User
+from attendanz.register import Entry, held_sessions, register, session_entries, state_of
+from attendanz.timetable import WAT
+
+_FONTS = Path(__file__).parent / "fonts"
+REGULAR, BOLD = "NotoSans", "NotoSans-Bold"
+BLUE = colors.HexColor("#2251CC")
+INK = colors.HexColor("#0F1E3D")
+GREY = colors.HexColor("#4A5878")
+RULE = colors.HexColor("#C9D3E8")
+BAND = colors.HexColor("#F3F6FC")
+
+_fonts_ready = False
+
+
+def _register_fonts() -> None:
+    global _fonts_ready
+    if _fonts_ready:
+        return
+    pdfmetrics.registerFont(TTFont(REGULAR, str(_FONTS / "NotoSans-Regular.ttf")))
+    pdfmetrics.registerFont(TTFont(BOLD, str(_FONTS / "NotoSans-Bold.ttf")))
+    pdfmetrics.registerFontFamily(
+        REGULAR, normal=REGULAR, bold=BOLD, italic=REGULAR, boldItalic=BOLD
+    )
+    _fonts_ready = True
+
+
+def _styles() -> dict[str, ParagraphStyle]:
+    base = ParagraphStyle("base", fontName=REGULAR, fontSize=9.5, leading=13, textColor=INK)
+    return {
+        "school": ParagraphStyle(
+            "school", base, fontName=BOLD, fontSize=16, leading=20, alignment=TA_CENTER
+        ),
+        "dept": ParagraphStyle(
+            "dept", base, fontSize=11, leading=15, alignment=TA_CENTER, textColor=GREY
+        ),
+        "title": ParagraphStyle(
+            "title", base, fontName=BOLD, fontSize=13, leading=17, spaceBefore=8
+        ),
+        "h2": ParagraphStyle(
+            "h2", base, fontName=BOLD, fontSize=11, leading=14, spaceBefore=12, spaceAfter=4
+        ),
+        "cell": ParagraphStyle("cell", base, fontSize=9, leading=11.5),
+        "head": ParagraphStyle(
+            "head", base, fontName=BOLD, fontSize=9, leading=11.5, textColor=colors.white
+        ),
+        "note": ParagraphStyle("note", base, fontSize=8.5, leading=11, textColor=GREY),
+    }
+
+
+def _esc(text: str) -> str:
+    """Names are typed by students: they must not be read as markup."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+class _Numbered(Canvas):
+    """A canvas that knows the page count, to print "Page 2 of 5"."""
+
+    footer = ""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)
+        self._saved: list[dict[str, object]] = []
+
+    def showPage(self) -> None:
+        self._saved.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self) -> None:
+        total = len(self._saved)
+        for state in self._saved:
+            self.__dict__.update(state)
+            self._draw_footer(total)
+            super().showPage()
+        super().save()
+
+    def _draw_footer(self, total: int) -> None:
+        self.setFont(REGULAR, 8)
+        self.setFillColor(GREY)
+        self.setStrokeColor(RULE)
+        w, _ = A4
+        self.line(18 * mm, 15 * mm, w - 18 * mm, 15 * mm)
+        self.drawString(18 * mm, 10.5 * mm, self.footer)
+        self.drawRightString(w - 18 * mm, 10.5 * mm, f"Page {self._pageNumber} of {total}")
+
+
+def _long(d: datetime) -> str:
+    local = d.astimezone(WAT)
+    return f"{local:%A} {local.day} {local:%B %Y}"
+
+
+def _clock(d: datetime) -> str:
+    return f"{d.astimezone(WAT):%H:%M}"
+
+
+def _heading(klass: SchoolClass, course: Course, school: str) -> list[Flowable]:
+    st = _styles()
+    dept = klass.department_name or klass.dept
+    return [
+        Paragraph(_esc(school), st["school"]),
+        Paragraph(
+            _esc(f"Department of {dept}" if klass.department_name else f"Department: {dept}"),
+            st["dept"],
+        ),
+        Spacer(1, 6),
+        Paragraph(_esc(f"{course.code}: {course.title}"), st["title"]),
+        Paragraph(_esc(f"Class: {klass.name}"), st["cell"]),
+    ]
+
+
+def _table(rows: list[list[str]], widths: list[float], right_from: int | None = None) -> Table:
+    st = _styles()
+    head = [Paragraph(_esc(h), st["head"]) for h in rows[0]]
+    body = [[Paragraph(_esc(c), st["cell"]) for c in r] for r in rows[1:]]
+    t = Table([head, *body], colWidths=widths, repeatRows=1)
+    style = [
+        ("BACKGROUND", (0, 0), (-1, 0), BLUE),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.4, RULE),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, BAND]),
+    ]
+    if right_from is not None:
+        style.append(("ALIGN", (right_from, 0), (-1, -1), "RIGHT"))
+    t.setStyle(TableStyle(style))
+    return t
+
+
+def _when(db: Session, session: ClassSession) -> tuple[str, str | None]:
+    """ "Thursday 10 December 2026, 10:00 to 12:00" and the venue, for a session."""
+    lecture = db.get(Lecture, session.lecture_id) if session.lecture_id else None
+    if lecture is not None:
+        return (
+            f"{_long(lecture.starts_at)}, {_clock(lecture.starts_at)} to {_clock(lecture.ends_at)}",
+            lecture.venue,
+        )
+    end = session.ended_at or session.expires_at
+    return f"{_long(session.started_at)}, {_clock(session.started_at)} to {_clock(end)}", None
+
+
+def _sheet(
+    db: Session,
+    course: Course,
+    klass: SchoolClass,
+    session: ClassSession,
+    school: str,
+    absent: bool,
+) -> list[Flowable]:
+    st = _styles()
+    entries = session_entries(db, course, session)
+    present = [e for e in entries if e.state == "present"]
+    review = [e for e in entries if e.state == "to_review"]
+    refused = [e for e in entries if e.state == "not_accepted"]
+    away = [e for e in entries if e.state == "absent"]
+    when, venue = _when(db, session)
+    story = _heading(klass, course, school)
+    story.append(Paragraph(_esc(f"Date: {when}"), st["cell"]))
+    if venue:
+        story.append(Paragraph(_esc(f"Venue: {venue}"), st["cell"]))
+    story += [Paragraph(f"Present ({len(present)})", st["h2"])]
+
+    def line(i: int, e: Entry) -> list[str]:
+        c = e.checkin
+        assert c is not None  # noqa: S101 (only students with a check-in are listed)
+        return [str(i), e.user.matric_no or "", e.user.name or e.user.email, _clock(c.received_at)]
+
+    widths = [12 * mm, 38 * mm, 94 * mm, 28 * mm]
+    if present:
+        story.append(
+            _table(
+                [
+                    ["S/N", "Matric no.", "Name", "Time"],
+                    *[line(i, e) for i, e in enumerate(present, 1)],
+                ],
+                widths,
+                3,
+            )
+        )
+    else:
+        story.append(Paragraph("Nobody has been accepted yet.", st["note"]))
+    if review:
+        story += [
+            Paragraph(f"Waiting to be confirmed ({len(review)})", st["h2"]),
+            Paragraph(
+                "These check-ins are with the class rep for review and are not yet counted.",
+                st["note"],
+            ),
+            _table(
+                [
+                    ["S/N", "Matric no.", "Name", "Time"],
+                    *[line(i, e) for i, e in enumerate(review, 1)],
+                ],
+                widths,
+                3,
+            ),
+        ]
+    if absent and away:
+        rows = [
+            ["S/N", "Matric no.", "Name"],
+            *[
+                [str(i), e.user.matric_no or "", e.user.name or e.user.email]
+                for i, e in enumerate(away, 1)
+            ],
+        ]
+        story += [
+            Paragraph(f"Absent ({len(away)})", st["h2"]),
+            _table(rows, [12 * mm, 38 * mm, 122 * mm]),
+        ]
+    total = len(entries)
+    summary = f"Present {len(present)} of {total}"
+    summary += f"  ·  waiting to be confirmed {len(review)}" if review else ""
+    summary += f"  ·  not accepted {len(refused)}" if refused else ""
+    summary += f"  ·  absent {len(away)}"
+    sign = Table(
+        [["Lecturer:", "", "Signature:", "", "Date:", ""]],
+        colWidths=[20 * mm, 50 * mm, 22 * mm, 40 * mm, 12 * mm, 28 * mm],
+    )
+    sign.setStyle(
+        TableStyle(
+            [
+                ("FONTNAME", (0, 0), (-1, -1), REGULAR),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("LINEBELOW", (1, 0), (1, 0), 0.5, INK),
+                ("LINEBELOW", (3, 0), (3, 0), 0.5, INK),
+                ("LINEBELOW", (5, 0), (5, 0), 0.5, INK),
+                ("TOPPADDING", (0, 0), (-1, -1), 14),
+            ]
+        )
+    )
+    story += [
+        Spacer(1, 10),
+        KeepTogether(
+            [
+                Paragraph(summary, ParagraphStyle("sum", st["cell"], fontName=BOLD)),
+                Spacer(1, 6),
+                sign,
+            ]
+        ),
+    ]
+    return story
+
+
+def _build(story: list[Flowable], title: str, footer: str) -> bytes:
+    _register_fonts()
+    buf = io.BytesIO()
+
+    class Canvas_(_Numbered):
+        pass
+
+    Canvas_.footer = footer
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=18 * mm,
+        rightMargin=18 * mm,
+        topMargin=16 * mm,
+        bottomMargin=22 * mm,
+        title=title,
+        author="Attendanz",
+        subject="Attendance register",
+    )
+    doc.build(story, canvasmaker=Canvas_)
+    return buf.getvalue()
+
+
+def _footer(user: User, now: datetime) -> str:
+    when = f"{now.astimezone(WAT):%d %B %Y at %H:%M}"
+    return f"Printed by {user.name or user.email} on {when} (Nigerian time)"
+
+
+def session_pdf(
+    db: Session,
+    course: Course,
+    klass: SchoolClass,
+    session: ClassSession,
+    *,
+    school: str,
+    printed_by: User,
+    now: datetime,
+    absent: bool = False,
+) -> bytes:
+    _register_fonts()
+    story = _sheet(db, course, klass, session, school, absent)
+    return _build(story, f"{course.code} attendance", _footer(printed_by, now))
+
+
+def course_pdf(
+    db: Session,
+    course: Course,
+    klass: SchoolClass,
+    *,
+    school: str,
+    printed_by: User,
+    now: datetime,
+    start: date | None = None,
+    end: date | None = None,
+    detail: bool = False,
+    absent: bool = False,
+) -> bytes:
+    """Each student's attendance over the course's sessions in [start, end] (Nigerian dates)."""
+    _register_fonts()
+    st = _styles()
+    sessions = [
+        s
+        for s in held_sessions(db, course)
+        if (start is None or s.started_at.astimezone(WAT).date() >= start)
+        and (end is None or s.started_at.astimezone(WAT).date() <= end)
+    ]
+    students, checkins = register(db, course, sessions)
+    story = _heading(klass, course, school)
+    if sessions:
+        first, last = sessions[0].started_at, sessions[-1].started_at
+        period = f"{_long(first)}" if len(sessions) == 1 else f"{_long(first)} to {_long(last)}"
+        count = "1 class" if len(sessions) == 1 else f"{len(sessions)} classes"
+        story.append(Paragraph(_esc(f"Period: {period} ({count})"), st["cell"]))
+    story.append(Paragraph("Attendance summary", st["h2"]))
+    if not sessions:
+        story.append(Paragraph("No attendance was taken in this period.", st["note"]))
+    else:
+        rows = [["S/N", "Matric no.", "Name", "Present", "Of", "%"]]
+        for i, u in enumerate(students, 1):
+            states = [state_of(checkins.get((s.id, u.id))) for s in sessions]
+            n = states.count("present")
+            rows.append(
+                [
+                    str(i),
+                    u.matric_no or "",
+                    u.name or u.email,
+                    str(n),
+                    str(len(sessions)),
+                    f"{round(100 * n / len(sessions))}%",
+                ]
+            )
+        story.append(_table(rows, [12 * mm, 36 * mm, 70 * mm, 22 * mm, 14 * mm, 18 * mm], 3))
+        story.append(
+            Paragraph(
+                "Only accepted check-ins count as present. Those still waiting for review do not.",
+                st["note"],
+            )
+        )
+    if detail:
+        for s in sessions:
+            story += [PageBreak(), *_sheet(db, course, klass, s, school, absent)]
+    return _build(story, f"{course.code} attendance summary", _footer(printed_by, now))

@@ -52,6 +52,19 @@ Present / To be reviewed / Not accepted / Absent. **Save this session as CSV**, 
 the whole course as CSV** (from the list of sessions). Open both files on the phone (Google
 Sheets). Expect names, matric numbers and times to read correctly.
 
+## 7b. The printed register (PDF)
+1. **Manage class → Department**: type the department's full name, **Save department**.
+2. **Attendance register** → the course → **Save PDF** (choose Downloads), then **Share** (to
+   yourself on WhatsApp), then **Print** (choose "Save as PDF" if you have no printer).
+   Open each file. Expect the school name, department, class, course and date at the top, a
+   table with matric numbers, names and times, "Present x of y", and the signature line.
+3. Tick **List absent students**, save again: expect an Absent list.
+4. Whole course: **This month**, tick **Add a sheet for every class**, save: expect the
+   summary first, then a sheet per class.
+5. If you have a printer, print one sheet: are the table and signature line readable, and is
+   anything cut off at the edges?
+6. A name with Yoruba letters (ẹ, ọ, ṣ): do the dots appear under the letters?
+
 ## 8. Phone without a fingerprint sensor (if you can find one)
 Set it up, check in to a Lecture. Expect a selfie every time and "A person will review".
 

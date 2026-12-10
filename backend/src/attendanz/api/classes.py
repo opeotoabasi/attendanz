@@ -35,6 +35,7 @@ class ClassOut(BaseModel):
     dept: str
     entry_year: int
     name: str
+    department_name: str | None
     semester_start: date | None
     semester_end: date | None
     my_role: str  # "rep", "assistant" or "member"
@@ -43,6 +44,8 @@ class ClassOut(BaseModel):
 
 class ClassUpdateIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
+    # The full name of the department, for printed registers. Blank clears it.
+    department_name: str | None = Field(default=None, max_length=150)
     # Both together: lectures are generated between them (ADR 0014).
     semester_start: date | None = None
     semester_end: date | None = None
@@ -84,6 +87,7 @@ def class_out(db: DB, klass: SchoolClass, user: User) -> ClassOut:
         dept=klass.dept,
         entry_year=klass.entry_year,
         name=klass.name,
+        department_name=klass.department_name,
         semester_start=klass.semester_start,
         semester_end=klass.semester_end,
         my_role=role.value if role else "member",
@@ -124,6 +128,8 @@ def update_class(
         if not name:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "name must not be blank")
         klass.name = name
+    if "department_name" in body.model_fields_set:
+        klass.department_name = " ".join((body.department_name or "").split()) or None
     if body.semester_start is not None:
         klass.semester_start, klass.semester_end = body.semester_start, body.semester_end
         db.flush()

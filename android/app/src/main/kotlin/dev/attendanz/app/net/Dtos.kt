@@ -71,6 +71,7 @@ data class ClassDto(
     val dept: String,
     @SerialName("entry_year") val entryYear: Int,
     val name: String,
+    @SerialName("department_name") val departmentName: String? = null,
     @SerialName("semester_start") val semesterStart: String? = null,
     @SerialName("semester_end") val semesterEnd: String? = null,
     @SerialName("my_role") val myRole: String,
@@ -83,6 +84,8 @@ data class ClassDto(
 @Serializable
 data class ClassUpdateBody(
     val name: String? = null,
+    /** The department's full name for printed registers; blank clears it. */
+    @SerialName("department_name") val departmentName: String? = null,
     @SerialName("semester_start") val semesterStart: String? = null,
     @SerialName("semester_end") val semesterEnd: String? = null,
 )

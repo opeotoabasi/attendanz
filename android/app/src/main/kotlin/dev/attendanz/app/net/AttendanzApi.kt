@@ -143,6 +143,17 @@ interface AttendanzApi {
     @GET("sessions/{id}/register.csv")
     suspend fun sessionCsv(@Path("id") sessionId: String): Response<ResponseBody>
 
+    @GET("sessions/{id}/register.pdf")
+    suspend fun sessionPdf(@Path("id") sessionId: String, @Query("absent") absent: Boolean = false): Response<ResponseBody>
+
+    @GET("courses/{id}/register.pdf")
+    suspend fun coursePdf(
+        @Path("id") courseId: String,
+        @Query("start") start: String? = null,
+        @Query("detail") detail: Boolean = false,
+        @Query("absent") absent: Boolean = false,
+    ): Response<ResponseBody>
+
     @GET("courses/{id}/register.csv")
     suspend fun courseCsv(@Path("id") courseId: String): Response<ResponseBody>
 
