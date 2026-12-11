@@ -351,6 +351,7 @@ private fun ChoiceRow(selected: Boolean, onSelect: () -> Unit, title: String, de
 @Composable
 private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel, onShowQr: () -> Unit) {
     val context = LocalContext.current
+    var showMissing by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(s.window) {
         while (true) {
@@ -381,6 +382,12 @@ private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel, onShowQr: () 
                     Text("checked in", style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            if (vm.register.isNotEmpty()) {
+                Text(
+                    if (vm.notYet.isEmpty()) "Everyone has checked in." else "${vm.notYet.size} not checked in yet",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
             val secondsLeft = ((s.nextChangeAtMillis - vm.serverNowFrom(now)) / 1000).coerceAtLeast(0)
             Text(
                 if (s.problem == null) "Keep this phone in the room with Bluetooth on. Code ${s.shortId}, changes in $secondsLeft s."
@@ -397,6 +404,17 @@ private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel, onShowQr: () 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LightButton("End session", Modifier.weight(1f), enabled = !vm.busy) { vm.end(context, s.sessionId) }
                 LightButton("Show QR code", Modifier.weight(1f), filled = false, onClick = onShowQr)
+            }
+            LightButton("Who's missing", Modifier.fillMaxWidth(), filled = false) { showMissing = true }
+            if (showMissing) {
+                val info = vm.running.firstOrNull { it.sessionId == s.sessionId }
+                MissingSheet(
+                    vm,
+                    sessionId = s.sessionId,
+                    course = info?.let { "${it.courseCode}: ${it.courseTitle}" } ?: s.label,
+                    whenLabel = dateTimeLabel(info?.startedAt ?: java.time.Instant.now().toString()),
+                    onDismiss = { showMissing = false },
+                )
             }
         }
     }

@@ -30,6 +30,14 @@ lets you take a picture.
 Note how long step 2 takes. If the app says "Lost the signal", note it and tap **Check in**
 again (the selfie is kept).
 
+## 3b. Who has not checked in (A)
+While the session is live and B has not checked in: on A's blue live card it says "1 not
+checked in yet". Tap **Who's missing**: a list of names and matric numbers opens. Tap **Copy for
+WhatsApp**, open any chat and paste: expect a bold course name, the date, "Not checked in yet
+(n of m)" and a numbered list, with no email addresses. Tap **Share** and pick WhatsApp. Check B
+in: within about 10 seconds the list drops B. Do the same from **Attendance register** → course
+→ a class, for a past session.
+
 ## 4. No match
 Repeat test 3 in a new Test session; on B do the wrong gesture; on A tap **No match**.
 Expect: the register (test 7) shows B as "Not accepted".

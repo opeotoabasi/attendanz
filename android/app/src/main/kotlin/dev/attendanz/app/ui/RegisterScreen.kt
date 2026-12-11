@@ -200,7 +200,16 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                 }
             }
             else -> Section(dateTimeLabel(session.startedAt)) {
-                OptionRow("List absent students", vm.includeAbsent) { vm.includeAbsent = it }
+                val missing = vm.rows.filter { it.state == "absent" }
+                if (vm.rows.isNotEmpty()) {
+                    Text("Not checked in (${missing.size} of ${vm.rows.size})", style = MaterialTheme.typography.titleSmall)
+                    Hint("Copy this list to paste into the class WhatsApp group.")
+                    CopyShareButtons(
+                        missingMessage("${course.code}: ${course.title}", dateTimeLabel(session.startedAt), missing, vm.rows.size),
+                    )
+                    HorizontalDivider()
+                }
+                OptionRow("List absent students in the PDF", vm.includeAbsent) { vm.includeAbsent = it }
                 ExportButtons(
                     busy = vm.busy,
                     onSavePdf = { pdfSession.launch(vm.suggestedPdfName(false)) },

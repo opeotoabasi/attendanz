@@ -12,6 +12,7 @@ import dev.attendanz.app.broadcast.BroadcastService
 import dev.attendanz.app.broadcast.BroadcastStatus
 import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.CourseDto
+import dev.attendanz.app.net.RegisterRowDto
 import dev.attendanz.app.net.SessionDto
 import dev.attendanz.app.net.StartSessionBody
 import dev.attendanz.app.net.api
@@ -36,6 +37,13 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
         private set
     var checkedIn by mutableStateOf<Int?>(null)
         private set
+
+    /** Everyone on the running session's course, with whether they have checked in. */
+    var register by mutableStateOf<List<RegisterRowDto>>(emptyList())
+        private set
+
+    /** The students who have not checked in at all yet (those waiting for review have). */
+    val notYet: List<RegisterRowDto> get() = register.filter { it.state == "absent" }
     var busy by mutableStateOf(false)
         private set
     var message by mutableStateOf<String?>(null)
@@ -75,6 +83,7 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
                     poll?.cancel()
                     poll = null
                     checkedIn = null
+                    register = emptyList()
                 } else if (poll == null) {
                     poll = viewModelScope.launch { pollAttendance(id) }
                 }
@@ -205,12 +214,19 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
 
     private suspend fun pollAttendance(sessionId: String) {
         while (viewModelScope.isActive) {
-            checkedIn = try {
-                api { c.api.sessionCheckins(sessionId) }.size
-            } catch (e: ApiException) {
-                checkedIn
-            }
+            refreshAttendance(sessionId)
             delay(10_000)
+        }
+    }
+
+    /** Who has and has not checked in; keeps the last answer if the server cannot be reached. */
+    suspend fun refreshAttendance(sessionId: String) {
+        try {
+            val rows = api { c.api.sessionRegister(sessionId) }
+            register = rows
+            checkedIn = rows.count { it.state != "absent" }
+        } catch (e: ApiException) {
+            // keep what is on screen
         }
     }
 
