@@ -37,9 +37,12 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | POST | `/lectures/{id}/cancel` | rep, assistant | Cancel a lecture (refused once attendance was taken) |
 | POST | `/lectures/{id}/restore` | rep, assistant | Undo a cancellation |
 | GET | `/lectures?start=YYYY-MM-DD&days=7` | signed in | Lectures of courses I take or run (default: today, 7 days, at most 31), with `live` and `session_id` |
-| POST | `/sessions` | rep, assistant | Start a session, for a lecture (`lecture_id`, from 15 min before its start until its end) or unscheduled (no `lecture_id`): returns id, short id, **secret**, server time |
+| POST | `/sessions` | rep, assistant | Start a session, for a lecture (`lecture_id`, from 15 min before its start until its end) or unscheduled (no `lecture_id`), open for `minutes` (1 to 240; none means 4 hours; ADR 0022): returns id, short id, **secret**, server time |
 | GET | `/sessions/{id}/broadcast` | rep, assistant | Re-fetch the secret while the session is live |
 | POST | `/sessions/{id}/end` | rep, assistant | End a session |
+| POST | `/sessions/{id}/extend` | rep, assistant | Keep a live session open longer (`minutes`, 1 to 60), at most 4 hours from now; 409 once it is over |
+| PUT | `/me/push-token` | student | Notify this phone when a class opens (`token`: its Firebase installation id; ADR 0022) |
+| DELETE | `/me/push-token` | student | Stop notifying me |
 | GET | `/sessions/active` | student | Open sessions for courses I take (no secret): live ones, and prepared ones inside their lecture window (ADR 0018) |
 | GET | `/sessions/prepared` | rep, assistant | Sessions made ahead for the lectures of my classes in the next 24 hours, **with secrets** and how long a session lasts, so this phone can start one with no internet. Made on first request; the same on every phone. Retired and replaced when the timetable changes, a lecture is cancelled or an assistant is removed (ADR 0018) |
 | POST | `/sessions/{id}/report` | rep, assistant | A phone that started a prepared session offline says so: `started_at`, optional `ended_at`. 409 if the session was replaced meanwhile |

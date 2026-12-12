@@ -19,6 +19,7 @@ Every item the system collects is listed here with its reason and how long it is
 | GPS location | At check-in only, optional | Sanity check on the room; never the only proof. No background tracking. | With the check-in record (to confirm) | 3 |
 | Enrolment photo of the face (encrypted) | The student, in the app (ADR 0020) | So a reviewer can compare selfies with it, by eye. Seen only by the student and the rep and assistants of their class and courses | Until the student deletes it, or at once if rejected (to confirm: when they leave the university) | 4 |
 | Selfie (encrypted), with the gesture asked for | Check-in: every Test, a fifth of a Tutorial, a new phone, a phone without fingerprint unlock | A person checks who was holding the phone | **Deleted when reviewed**, or after 7 days | 4 |
+| Firebase installation id of the student's phone | The app, only after the student asks to be notified (ADR 0022) | Sending "a class has opened" to that phone | Until they turn it off or sign out, or Google says the app is gone | 4 |
 | Review decisions (who decided what, when) | The class rep or an assistant | Accountability for refusals | With the check-in record | 4 |
 
 ## Shared with service providers
@@ -26,6 +27,7 @@ Every item the system collects is listed here with its reason and how long it is
 | Provider | What it receives | Why | Where | Notes |
 |---|---|---|---|---|
 | Brevo (email, ADR 0012) | School email address, 6-digit sign-in code | Deliver the sign-in code | France (EU): a transfer outside Nigeria; state it in the privacy notice | Code expires in 10 minutes. Brevo keeps its own delivery logs under its terms |
+| Google (Firebase Cloud Messaging, ADR 0022) | The installation id, IP address and app details of phones whose owner asked to be notified; for each notice: course code and title, session id, closing time | Deliver "a class has opened" | Outside Nigeria (to confirm where); state it in the privacy notice | Opt-in. No name, email or matric number. Turning it off deletes the id at Google |
 
 ## On the student's phone (Android app)
 
@@ -51,7 +53,7 @@ Backups and device-to-device transfer of app data are turned off.
 or running a session; on Android 12+ it is declared as never used for location. On Android
 11 and older, Android requires the **location permission** (and Location switched on) for
 any Bluetooth scan; the app never reads location. Notifications, to show that a session is
-broadcasting. Biometric, to unlock the check-in key; the fingerprint never leaves the phone.
+broadcasting and, for students who ask, that a class has opened. Biometric, to unlock the check-in key; the fingerprint never leaves the phone.
 
 **Microphone and camera (Phase 3, ADR 0016, 0017, 0019).** The microphone listens for the
 lecturer phone's sound code only while a student searches for their class (up to a minute),

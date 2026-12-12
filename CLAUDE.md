@@ -90,7 +90,10 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Black floating island with three tabs: Today, History, Me (reps: Today, Class, Me), and the rep's round orange Start/Live button beside it.
 - Check in listens for Bluetooth and sound together, on its own page with a radar; the result floods the screen. The radar shows no distance or direction: phones cannot measure them.
 - Rep's live screen: each arrival pops up on the radar as a circle with the first name and flies into the count. It asks `GET /sessions/{id}/arrivals` every 3 s (newest only, to spare data).
-- In the design but not built, awaiting the owner: sessions that close after 5/10/15 minutes and "+5 min", "two check-ins from the same phone", sharing a receipt.
+- Opening radar (finds students, ticks them; skipped when opened from a notice). Screens clear the status bar and camera with `topClearance()`.
+- Timed sessions (ADR 0022): the rep turns a dial, 1 to 60 minutes, default 5; countdown on both sides; "+5 min". Late check-ins go to review.
+- Notices when a class opens, with a Check in button (ADR 0022): Firebase Cloud Messaging, opt-in. Off until the owner makes a Firebase project (`google-services.json` in `android/app/`, `ATTENDANZ_FCM_CREDENTIALS_FILE` on the server).
+- In the design but not built, awaiting the owner: "two check-ins from the same phone", sharing a receipt.
 - Screenshot tests (test-only, Robolectric + Roborazzi): `./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest' -Proborazzi.test.record=true` writes `app/build/screenshots`.
 
 ## Privacy and security rules
