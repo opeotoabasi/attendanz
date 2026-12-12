@@ -34,11 +34,12 @@ from attendanz.timetable import WAT
 
 _FONTS = Path(__file__).parent / "fonts"
 REGULAR, BOLD = "NotoSans", "NotoSans-Bold"
-BLUE = colors.HexColor("#2251CC")
-INK = colors.HexColor("#0F1E3D")
-GREY = colors.HexColor("#4A5878")
-RULE = colors.HexColor("#C9D3E8")
-BAND = colors.HexColor("#F3F6FC")
+# The app's colours: ink, one orange, paper.
+INK = colors.HexColor("#15151A")
+ORANGE = colors.HexColor("#F05A22")
+GREY = colors.HexColor("#5E5E66")
+RULE = colors.HexColor("#DEDCD4")
+BAND = colors.HexColor("#F0EFEA")
 
 _fonts_ready = False
 
@@ -144,7 +145,8 @@ def _table(rows: list[list[str]], widths: list[float], right_from: int | None = 
     body = [[Paragraph(_esc(c), st["cell"]) for c in r] for r in rows[1:]]
     t = Table([head, *body], colWidths=widths, repeatRows=1)
     style = [
-        ("BACKGROUND", (0, 0), (-1, 0), BLUE),
+        ("BACKGROUND", (0, 0), (-1, 0), INK),
+        ("LINEBELOW", (0, 0), (-1, 0), 1.5, ORANGE),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LINEBELOW", (0, 1), (-1, -1), 0.4, RULE),
         ("TOPPADDING", (0, 0), (-1, -1), 4),
