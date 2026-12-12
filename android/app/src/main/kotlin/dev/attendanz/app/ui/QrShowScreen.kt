@@ -31,7 +31,7 @@ import dev.attendanz.app.broadcast.BroadcastStatus
 import dev.attendanz.app.qr.Qr
 import kotlinx.coroutines.flow.StateFlow
 
-private tailrec fun Context.activity(): Activity? = when (this) {
+internal tailrec fun Context.activity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.activity()
     else -> null

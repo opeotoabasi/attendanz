@@ -1,11 +1,14 @@
 package dev.attendanz.app.ui
 
+import dev.attendanz.app.net.MyCourseDto
+import dev.attendanz.app.net.ArrivalDto
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.fillMaxWidth
 import android.app.Application
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,178 +52,174 @@ class ScreenshotTest {
             extra = false, cancelled = cancelled, sessionId = null, live = live, runs = false, takes = true,
         )
 
-    private val idle = BroadcastStatus.Idle
     private val noop = {}
 
     @Composable
-    private fun Home(runs: Boolean = false, live: Boolean = false, content: @Composable () -> Unit) = MainShell(
-        tab = Tab.HOME, onTab = {}, title = "Good evening, Edet", subtitle = "EEG 2025  ·  EEG/2025/045",
-        onSettings = noop, runs = runs,
-        broadcast = if (live) BroadcastStatus.Live("s", "EEE101", "1a2b3c4d", 1, 0) else idle,
+    private fun Shell(tab: Tab = Tab.TODAY, runs: Boolean = false, live: Boolean = false, content: @Composable () -> Unit) = MainShell(
+        tab = tab, onTab = {}, name = "Ada Okutade", runs = runs,
+        broadcast = if (live) BroadcastStatus.Live("s", "EEE101", "1a2b3c4d", 1, 0) else BroadcastStatus.Idle,
         onStartSession = noop,
     ) { content() }
 
     @Composable
-    private fun Stage(scanning: Boolean = false, result: String? = null, kind: OutcomeKind = OutcomeKind.ACCEPTED, ready: Boolean = true) = CheckinStage(
-        ready = ready, scanning = scanning, listeningForSound = false, busy = false, consent = true,
-        result = result, kind = kind, resultKey = 1,
-        onRadar = noop, onListen = noop, onStopListening = noop, onScanQr = noop, onDone = noop,
-    )
+    private fun Hello() = Column {
+        Mono("Fri 11 Dec", caps = true, size = 14.sp)
+        Text("Evening, Ada.", style = PageTitle)
+    }
 
     @Composable
-    private fun UpNext() {
-        GroupLabel("Happening now")
-        GroupCard { LectureRow(lecture("EEE101", "Introduction to Circuits", "09:00", "11:00", "LT1", live = true)) }
-    }
+    private fun Hero(code: String? = "GET106", offline: Boolean = false, checkedInAt: String? = null) = CheckinHero(
+        ready = true, offline = offline, code = code, title = "Engineering Drawing".takeIf { code != null },
+        detail = "Rm 2B · 10:00–12:00".takeIf { code != null }, until = "12:00".takeIf { code != null },
+        checkedInAt = checkedInAt, toReview = false, onCheckIn = noop, onBluetooth = noop, onSound = noop, onQr = noop,
+    )
 
-    @Test
-    fun homeReady() = shot("01-home-ready") {
-        Home {
-            Stage()
-            UpNext()
-            GroupCard {
-                ListRow("Add your photo", subtitle = "So your class rep can check your selfies.", leading = { IconBadge(R.drawable.ic_camera) }, onClick = noop)
-            }
-        }
-    }
+    private fun course(code: String, held: Int, present: Int) = MyCourseDto(code, code, code, held, present, 0)
 
-    @Test
-    fun homeFound() = shot("02-home-found") {
-        Home {
-            Stage(scanning = true)
-            FoundClasses(
-                listOf(Nearby(ShortId(1), "EEE101 · Introduction to Circuits", "strong signal · Bluetooth + sound", setOf(Signal.BLE, Signal.AUDIO), false)),
-                busy = false,
-            ) {}
-            Notice("2 check-ins are waiting to send.", NoticeKind.INFO, icon = R.drawable.ic_upload, action = { QuietButton(onClick = noop) { ButtonLabel("Send now") } })
-        }
-    }
+    private fun near(label: String, signal: String, heard: Set<Signal>, test: Boolean = false) = Nearby(ShortId(7), label, signal, heard, test)
 
-    @Test
-    fun homeResult() = shot("03-home-checked-in") {
-        Home {
-            Stage(result = "Checked in.")
-            UpNext()
-        }
-    }
-
-    @Test
-    fun testMissingSound() = shot("04-test-missing-sound") {
-        Home {
-            Notice("A test needs both Bluetooth and sound. Tap Listen for sound too.", NoticeKind.INFO, icon = R.drawable.ic_speaker)
-            FoundClasses(
-                listOf(Nearby(ShortId(1), "EEE105 · Electrical Engineering Laboratory and Workshop Practice", "weak signal · Bluetooth", setOf(Signal.BLE), true)),
-                busy = false,
-            ) {}
-            Notice("Something went wrong. Check your connection and try again.", NoticeKind.ERROR)
-        }
-    }
-
-    @Test
-    fun repLive() = shot("05-rep-live") {
-        Home(runs = true, live = true) {
-            LiveCardView(
-                course = "EEE101 · Introduction to Circuits", tier = "Lecture", checkedIn = 46, notYet = 12,
-                instruction = "Keep this phone in the room with Bluetooth on. Code 1a2b3c4d, changes in 9 s.",
-                broadcasting = true, busy = false, onEnd = noop, onShowQr = noop, onMissing = noop,
+    @Composable
+    private fun Finding(nearby: List<Nearby>, scanning: Boolean, listening: Boolean, error: String? = null, test: Boolean = false) =
+        Page("", noop, trailing = { Mono("Bluetooth + sound", caps = true) }) {
+            FindingView(
+                scanning, listening, nearby, busy = false, fingerprint = true, soundAllowed = true, soundNeeded = test, error = error,
+                onCheckIn = {}, onAgain = noop, onSound = noop, onQr = noop,
             )
-            GroupCard(border = App.colors.review.copy(alpha = 0.6f)) {
-                ListRow("Review", subtitle = "3 waiting for you", onClick = noop)
+        }
+
+    private val receipt = Receipt("GET106 · Engineering Drawing", java.time.Instant.parse("2026-12-11T09:04:00Z").toEpochMilli(), "Bluetooth + sound", "ATZ-5360-919B", true)
+
+    @Composable
+    private fun Result(kind: OutcomeKind, message: String, r: Receipt = receipt) = ResultScreen(kind, message, r, "EEG/2025/068", "Okutade", 1, noop)
+
+    private fun arrival(i: Int, name: String, state: String = "present") =
+        ArrivalDto("id$i", name, "EEG/2025/0${10 + i}", "2026-12-11T09:0$i:00Z", state)
+
+    @Composable
+    private fun Live(
+        problem: String? = null,
+        overlay: (@Composable (Offset, Float, Offset) -> Unit)? = null,
+    ) {
+        val latest = listOf(arrival(4, "Okutade Ada"), arrival(3, "Bello Fatima", "to_review"), arrival(2, "Chukwuemeka Nwosu-Okonkwo"))
+        DarkScope {
+            if (overlay == null) {
+                LiveView("GET106", "Lecture", 47, 120, 2, emptyList(), latest, "code 1a2b3c4d · new in 9 s", "quiet tone", problem, null, false, {}, noop, noop, noop, noop, noop, noop)
+            } else {
+                LiveView("GET106", "Lecture", 47, 120, 0, emptyList(), latest, "code 1a2b3c4d · new in 9 s", "quiet tone", problem, null, false, {}, noop, noop, noop, noop, noop, noop, overlay)
             }
         }
     }
 
     @Test
-    fun repIdleWithStart() = shot("06-rep-class-tab") {
-        MainShell(
-            tab = Tab.CLASS, onTab = {}, title = "Class", subtitle = "EEG 2025", onSettings = noop, runs = true,
-            broadcast = idle, onStartSession = noop,
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Tile("Attendance", "Who came, PDF and CSV", R.drawable.ic_document, Modifier.weight(1f), noop)
-                Tile("Review", "3 waiting", R.drawable.ic_eye, Modifier.weight(1f), noop, waiting = 3)
-            }
-            GroupCard {
-                ListRow("EEG 2025", subtitle = "You are the class rep.", leading = { Avatar("EEG 2025") })
-            }
-            SetupStrip(3, 4, "Set the semester dates so lectures can be planned.")
+    fun todayOpen() = shot("01-today-open") {
+        Shell {
+            Hello()
+            Hero()
+            SemesterCards(listOf(course("GET106", 12, 11), course("EEE101", 8, 7), course("MTH101", 7, 5)))
+            UpNextRow(lecture("MTH101", "Elementary Mathematics", "14:00", "16:00", "ETF Hall"), happening = true, onWeek = noop)
         }
     }
 
     @Test
-    fun timetable() = shot("07-timetable") {
-        MainShell(tab = Tab.TIMETABLE, onTab = {}, title = "Timetable", subtitle = "This week", onSettings = noop, runs = false, broadcast = idle, onStartSession = noop) {
+    fun todayNothing() = shot("02-today-nothing-open") {
+        Shell(runs = true) {
+            Hello()
+            Hero(code = null)
+            UpNextRow(lecture("GET106", "Engineering Drawing and Graphics", "14:00", "16:00", "Drawing Studio 2", date = "2026-12-14"), happening = false, onWeek = noop)
+        }
+    }
+
+    @Test
+    fun todayRepLive() = shot("03-today-rep-live", dark = true) {
+        Shell(runs = true, live = true) {
+            Hello()
+            LiveSummary("GET106", 47, 120, noop)
+            Hero(checkedInAt = "10:04")
+        }
+    }
+
+    @Test
+    fun findingLooking() = shot("04-finding-looking") { Finding(emptyList(), scanning = true, listening = true) }
+
+    @Test
+    fun findingFound() = shot("05-finding-found") {
+        Finding(listOf(near("GET106 · Engineering Drawing", "strong signal · Bluetooth", setOf(Signal.BLE))), scanning = true, listening = true)
+    }
+
+    @Test
+    fun findingTest() = shot("06-finding-test") {
+        Finding(listOf(near("EEE105 · Electrical Engineering Laboratory and Workshop Practice", "weak signal · Bluetooth", setOf(Signal.BLE), test = true)), scanning = false, listening = false, error = "Attendanz needs the microphone permission to hear the sound.", test = true)
+    }
+
+    @Test
+    fun resultIn() = shot("07-result-in") { Result(OutcomeKind.ACCEPTED, "Checked in.") }
+
+    @Test
+    fun resultReview() = shot("08-result-review") { Result(OutcomeKind.REVIEW, "Recorded. A person will review this check-in.") }
+
+    @Test
+    fun resultSaved() = shot("09-result-saved") {
+        Result(OutcomeKind.SAVED, "Saved on this phone. It is sent when you are back online; that must be within 24 hours of the class.", receipt.copy(reference = null))
+    }
+
+    @Test
+    fun resultRefused() = shot("10-result-refused") { Result(OutcomeKind.REFUSED, "Not recorded: you have already checked in to this session.") }
+
+    @Test
+    fun timeLeftToSend() = shot("11-waiting") {
+        Page("", noop, trailing = { Mono("Waiting to send", caps = true, color = App.colors.signalText) }) {
+            Text("Saved on your phone.", style = PageTitle)
+            TimeLeftCard((23 * 60 + 41) * 60_000L, "Sat 12 Dec 10:04")
+            GroupCard { ListRow("GET106 · Engineering Drawing", subtitle = "Today, 10:04", trailing = { StatusPill("waiting", Status.WAITING) }) }
+            PrimaryButton(onClick = noop, tone = Tone.INK, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Try sending now") }
+        }
+    }
+
+    @Test
+    fun liveFlights() = shot("12-live-flights") {
+        Live { centre, radius, target ->
+            if (target != Offset.Unspecified && centre != Offset.Unspecified) {
+                // Five students, each a little further along: appearing, waiting, and flying in.
+                listOf(
+                    Triple(Flight("a", "Ngozi", false), RadarSpot(35f, 0.75f), FlightProgress(0.55f, 0f)),
+                    Triple(Flight("b", "Ọlámidé", false), RadarSpot(150f, 0.7f), FlightProgress(1f, 0f)),
+                    Triple(Flight("c", "Fatima", true), RadarSpot(300f, 0.6f), FlightProgress(1f, 0.02f)),
+                    Triple(Flight("d", "Chukwuemeka", false), RadarSpot(230f, 0.7f), FlightProgress(1f, 0.45f)),
+                    Triple(Flight("e", "Tunde", false), RadarSpot(10f, 0.6f), FlightProgress(1f, 0.8f)),
+                ).forEach { (f, spot, p) -> ArrivalBubble(f, centre + spot.offset(radius), target) { p } }
+            }
+        }
+    }
+
+    @Test
+    fun liveProblem() = shot("13-live-problem") { Live(problem = "Bluetooth is off. Turn it on.") }
+
+    @Test
+    fun timetable() = shot("14-week") {
+        Page("This week", noop) {
             GroupLabel("Today")
             GroupCard {
                 LectureRow(lecture("EEE101", "Introduction to Circuits", "09:00", "11:00", "LT1", live = true))
                 RowDivider()
-                LectureRow(lecture("GET106", "Engineering Drawing and Graphics", "13:00", "15:00", "Drawing Studio 2"))
+                LectureRow(lecture("MTH101", "Elementary Mathematics", "14:00", "16:00", "ETF", cancelled = true))
             }
-            GroupLabel("Mon 14 Dec")
-            GroupCard {
-                LectureRow(lecture("MTH101", "Elementary Mathematics", "14:00", "16:00", "ETF", cancelled = true, date = "2026-12-14"))
-            }
+            SegmentedChoice(listOf("Lecture", "Tutorial", "Test"), 1) {}
+            SetupStrip(3, 4, "Set the semester dates so lectures can be planned.")
+            SecondaryButton(onClick = noop, icon = R.drawable.ic_share, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Share") }
         }
     }
 
     @Test
-    fun results() = shot("08-results-dark", dark = true) {
-        Home {
-            Stage(result = "Recorded. A person will review this check-in.", kind = OutcomeKind.REVIEW)
-            Stage(result = "Saved on this phone. It is sent when you are back online.", kind = OutcomeKind.SAVED)
-        }
-    }
-
-    @Test
-    fun kit() = shot("09-components") {
-        AppBackground {
-        Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusPill("Present", Status.PRESENT)
-                StatusPill("To be reviewed", Status.REVIEW)
-                StatusPill("Absent", Status.ABSENT)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusPill("Not accepted", Status.REFUSED)
-                StatusPill("waiting", Status.WAITING)
+    fun classTab() = shot("15-class-dark", dark = true) {
+        Shell(tab = Tab.CLASS, runs = true) {
+            Text("Class", style = PageTitle)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Tile("Attendance", "Who came, PDF and CSV", R.drawable.ic_document, Modifier.weight(1f), noop)
+                Tile("Review", "3 waiting", R.drawable.ic_eye, Modifier.weight(1f), noop, waiting = 3)
             }
             Notice("Could not confirm this phone.", NoticeKind.OFFLINE, title = "Offline.")
-            Notice("The volume is low. Turn it up.", NoticeKind.WARNING, icon = R.drawable.ic_speaker)
-            // Long labels in tight rows: they must stay on one line.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryButton(onClick = noop, modifier = Modifier.weight(1f)) { ButtonLabel("Save PDF") }
-                SecondaryButton(onClick = noop, modifier = Modifier.weight(1f)) { ButtonLabel("Share") }
-                SecondaryButton(onClick = noop, modifier = Modifier.weight(1f)) { ButtonLabel("Print") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton(onClick = noop, icon = R.drawable.ic_copy, modifier = Modifier.weight(1.6f)) { ButtonLabel("Copy for WhatsApp") }
-                SecondaryButton(onClick = noop, icon = R.drawable.ic_share, modifier = Modifier.weight(1f)) { ButtonLabel("Share") }
-            }
-            GroupCard {
-                ListRow(
-                    "EEE105 · Electrical Engineering Laboratory and Workshop Practice",
-                    subtitle = "08:00 – 10:00 · LT1",
-                    trailing = { PrimaryButton(onClick = noop) { ButtonLabel("Start") } },
-                )
-                RowDivider()
-                ListRow("Ọlámidé Ṣadé Adéyẹmí", subtitle = "EEG/2025/045", trailing = { StatusPill("Present", Status.PRESENT) })
-            }
-            PrimaryButton(onClick = noop, tone = Tone.PRESENT, modifier = Modifier.padding(top = 4.dp)) { ButtonLabel("Match") }
-            Text("")
-        }
-        }
-    }
-
-    @Test
-    fun refusedDark() = shot("11-refused-dark", dark = true) {
-        Home { Stage(result = "Not recorded: you have already checked in to this session.", kind = OutcomeKind.REFUSED) }
-    }
-
-    @Test
-    fun emptyAndDark() = shot("10-empty-dark", dark = true) {
-        MainShell(tab = Tab.TIMETABLE, onTab = {}, title = "Timetable", subtitle = "This week", onSettings = noop, runs = true, broadcast = idle, onStartSession = noop) {
-            Notice("Showing what was last downloaded.", NoticeKind.OFFLINE, title = "Offline.")
-            EmptyState(R.drawable.ic_calendar, "Nothing planned", "Your class rep sets the timetable.", action = { QuietButton(onClick = noop) { ButtonLabel("Refresh") } })
+            GroupCard { ListRow("Ọlámidé Ṣadé Adéyẹmí", subtitle = "EEG/2025/045", trailing = { StatusPill("Present", Status.PRESENT) }) }
+            EmptyState(R.drawable.ic_calendar, "Nothing planned", "Your class rep sets the timetable.")
         }
     }
 }

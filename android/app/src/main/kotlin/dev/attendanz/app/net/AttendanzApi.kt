@@ -140,6 +140,12 @@ interface AttendanzApi {
     @GET("sessions/{id}/register")
     suspend fun sessionRegister(@Path("id") sessionId: String): List<RegisterRowDto>
 
+    @GET("sessions/{id}/arrivals")
+    suspend fun arrivals(@Path("id") sessionId: String, @Query("after") after: String? = null): ArrivalsDto
+
+    @GET("me/attendance")
+    suspend fun myAttendance(): List<MyCourseDto>
+
     @GET("sessions/{id}/register.csv")
     suspend fun sessionCsv(@Path("id") sessionId: String): Response<ResponseBody>
 

@@ -10,7 +10,9 @@ import dev.attendanz.app.ble.Scanner
 import dev.attendanz.app.checkin.CheckinRecord
 import dev.attendanz.app.checkin.describe
 import dev.attendanz.app.net.ApiException
+import dev.attendanz.app.net.MyCourseDto
 import dev.attendanz.app.net.SessionDto
+import dev.attendanz.app.security.KeyMode
 import dev.attendanz.app.net.api
 import dev.attendanz.core.AdvertCollector
 import dev.attendanz.core.CheckinAttempt
@@ -52,6 +54,13 @@ data class Nearby(
 
 /** How a check-in ended, for the animation shown with it. */
 enum class OutcomeKind { ACCEPTED, REVIEW, SAVED, REFUSED }
+
+/** One check-in as the student sees it. [reference] is the server's, so it is null until it answers. */
+data class Receipt(val label: String, val atMillis: Long, val signals: String, val reference: String?, val fingerprint: Boolean)
+
+/** A short form of the server's check-in id, easy to read out: "ATZ-5360-919B". */
+fun receiptNumber(checkinId: String): String =
+    checkinId.filter { it != '-' }.take(8).uppercase().let { "ATZ-${it.take(4)}-${it.drop(4)}" }
 
 /** A selfie wanted for [target], with the gesture to ask for. */
 data class SelfieRequest(val target: Nearby, val gesture: Gesture)
@@ -215,9 +224,32 @@ class CheckinViewModel(
         }
     }
 
-    /** Back to the radar after a result has been read. */
+    /** What the last check-in was, for its result page. */
+    var receipt by mutableStateOf<Receipt?>(null)
+        private set
+
+    /** The student's attendance per course this semester; empty until loaded. */
+    var semester by mutableStateOf<List<MyCourseDto>>(emptyList())
+        private set
+
+    /** Back to Today after a result has been read. */
     fun clearOutcome() {
         outcome = null
+        nearby = emptyList()
+        error = null
+        refreshToday()
+    }
+
+    /** What Today shows: the sessions open now, and the semester so far. */
+    fun refreshToday() {
+        viewModelScope.launch { loadSessions() }
+        viewModelScope.launch {
+            try {
+                semester = api { c.api.myAttendance() }
+            } catch (e: ApiException) {
+                // Keep the last figures.
+            }
+        }
     }
 
     /** A message for the screen, from outside the view model (a refused permission). */
@@ -350,6 +382,7 @@ class CheckinViewModel(
         error = null
         outcome = null
         c.signer.subtitle = target.label
+        val me = c.userId
         viewModelScope.launch {
             try {
                 // Just back from the camera, a signal may need a moment to be heard again.
@@ -370,6 +403,14 @@ class CheckinViewModel(
                     attempt is CheckinAttempt.Queued || attempt is CheckinAttempt.QueuedAfterFailure -> OutcomeKind.SAVED
                     else -> OutcomeKind.REFUSED
                 }
+                val done = (attempt as? CheckinAttempt.Done)?.result
+                receipt = Receipt(
+                    label = target.label,
+                    atMillis = c.clock.nowMillis(),
+                    signals = heardWords(heard.map { it.signal }.toSet()),
+                    reference = done?.checkinId?.let(::receiptNumber),
+                    fingerprint = me?.let { c.devices.keyMode(it) } == KeyMode.BIOMETRIC,
+                )
                 outcomeCount++
                 outcome = when (val a = attempt) {
                     is CheckinAttempt.Done -> describe(a.result)

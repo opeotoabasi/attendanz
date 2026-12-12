@@ -30,8 +30,16 @@ lets you take a picture.
 Note how long step 2 takes. If the app says "Lost the signal", note it and tap **Check in**
 again (the selfie is kept).
 
+## 3a. The live radar (A)
+1. Start a session from the orange button. Expect the dark live screen by itself.
+2. B checks in. Within about 3 seconds: a circle with B's first name pops up on the radar, waits
+   a moment, flies into the big number, and the number goes up by one as it lands. B then
+   appears under "Just arrived".
+3. Leave the screen open for a few minutes: is it smooth, and does the phone get warm?
+4. With animations off (Android accessibility settings): no circles; the number just changes.
+
 ## 3b. Who has not checked in (A)
-While the session is live and B has not checked in: on A's blue live card it says "1 not
+While the session is live and B has not checked in: on A's live screen, **Who's missing** shows "1 not
 checked in yet". Tap **Who's missing**: a list of names and matric numbers opens. Tap **Copy for
 WhatsApp**, open any chat and paste: expect a bold course name, the date, "Not checked in yet
 (n of m)" and a numbered list, with no email addresses. Tap **Share** and pick WhatsApp. Check B

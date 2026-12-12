@@ -1,16 +1,22 @@
 package dev.attendanz.app
 
 import android.os.Bundle
+import dev.attendanz.app.broadcast.BroadcastStatus
+import dev.attendanz.app.ui.tabsFor
+import dev.attendanz.app.ui.LiveScreen
+import dev.attendanz.app.ui.TimetableScreen
+import dev.attendanz.app.ui.WaitingScreen
+import dev.attendanz.app.ui.FindingScreen
+import dev.attendanz.app.ui.FindMode
+import dev.attendanz.app.ui.MeTab
+import dev.attendanz.app.ui.HistoryScreen
+import dev.attendanz.app.ui.HistoryTab
+import dev.attendanz.app.ui.TodayTab
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import dev.attendanz.app.ui.greeting
 import dev.attendanz.app.ui.StartSessionSheet
-import dev.attendanz.app.ui.SettingsScreen
-import dev.attendanz.app.ui.ActivityScreen
 import dev.attendanz.app.ui.ClassTab
-import dev.attendanz.app.ui.TimetableTab
-import dev.attendanz.app.ui.HomeTab
 import dev.attendanz.app.ui.Tab
 import dev.attendanz.app.ui.MainShell
 import androidx.activity.compose.BackHandler
@@ -100,15 +106,24 @@ class MainActivity : FragmentActivity() {
                             val photo = viewModel(key = "photo-" + s.me.id) { PhotoViewModel(container) }
                             val review = viewModel(key = "review-" + s.me.id) { ReviewViewModel(container) }
                             val register = viewModel(key = "register-" + s.me.id) { RegisterViewModel(container) }
-                            // Pages: "home" (the tabs), "settings", "class", "course:<id>", "qr-show", "qr-scan",
-                            // "register", "review" or "my-photo". No navigation library.
+                            // Pages: "home" (the tabs), "finding", "waiting", "live", "week", "history", "class",
+                            // "course:<id>", "qr-show", "qr-scan", "register", "review" or "my-photo". No
+                            // navigation library.
                             var page by rememberSaveable { mutableStateOf("home") }
+                            var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
+                            var findMode by rememberSaveable { mutableStateOf(FindMode.NONE) }
                             // Leaving a page reloads what it may have changed: the class's
                             // lectures, and the courses the home screen can start sessions for.
                             val back = {
                                 if (page.startsWith("course:")) {
                                     klass.refreshSchedule()
                                     page = "class"
+                                } else if (page == "finding") {
+                                    checkin.stopScan()
+                                    checkin.clearOutcome()
+                                    page = "home"
+                                } else if (page == "qr-show") {
+                                    page = "live"
                                 } else {
                                     runner.refresh()
                                     page = "home"
@@ -138,7 +153,26 @@ class MainActivity : FragmentActivity() {
                                 page == "review" -> ReviewScreen(review, onBack = back)
                                 page == "qr-scan" -> QrScanScreen(
                                     onText = checkin::onQrText,
-                                    onDone = { page = "home" },
+                                    onDone = {
+                                        findMode = FindMode.NONE
+                                        page = "finding"
+                                    },
+                                    onBack = back,
+                                )
+                                page == "finding" -> FindingScreen(
+                                    checkin,
+                                    home,
+                                    findMode,
+                                    onBegan = { findMode = FindMode.NONE },
+                                    onScanQr = { page = "qr-scan" },
+                                    onBack = back,
+                                )
+                                page == "waiting" -> WaitingScreen(checkin, onBack = back)
+                                page == "week" -> TimetableScreen(klass, onBack = back)
+                                page == "live" -> LiveScreen(
+                                    runner,
+                                    onShowQr = { page = "qr-show" },
+                                    onReview = { page = "review" },
                                     onBack = back,
                                 )
                                 page == "qr-show" -> QrShowScreen(container.broadcast, onBack = back)
@@ -148,26 +182,15 @@ class MainActivity : FragmentActivity() {
                                     val course = viewModel(key = "course-$id") { CourseViewModel(container, id) }
                                     CourseScreen(course, onBack = back)
                                 }
-                                page == "activity" -> ActivityScreen(checkin, onBack = back)
-                                page == "settings" -> SettingsScreen(
-                                    home,
-                                    photo,
-                                    onTakePhoto = { page = "my-photo" },
-                                    onSignOut = vm::signOut,
-                                    onBack = back,
-                                    extra = {
-                                        serverCard()
-                                        if (home.consentCurrent) SoundTestCard { AndroidSoundIn(container.app) }
-                                    },
-                                )
+                                page == "history" -> HistoryScreen(checkin, onBack = back)
                                 else -> {
-                                    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
                                     var sheet by rememberSaveable { mutableStateOf(false) }
                                     val runs = klass.klass?.runs == true
                                     val status by runner.broadcast.collectAsState()
-                                    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
+                                    BackHandler(enabled = tab != Tab.TODAY) { tab = Tab.TODAY }
                                     LifecycleResumeEffect(Unit) {
                                         klass.refreshIfStale()
+                                        if (s.me.isStudent) checkin.refreshToday()
                                         onPauseOrDispose {}
                                     }
                                     // Made an assistant rep since the app started: load what they now run.
@@ -178,32 +201,49 @@ class MainActivity : FragmentActivity() {
                                         }
                                     }
                                     LaunchedEffect(Unit) { if (s.me.isStudent) photo.load() }
+                                    // Became or stopped being a rep: keep to a tab that is there.
+                                    val shownTab = if (tab in tabsFor(runs)) tab else Tab.TODAY
                                     MainShell(
-                                        tab = tab,
+                                        tab = shownTab,
                                         onTab = { tab = it },
-                                        title = if (tab == Tab.HOME) greeting(home.name) else tab.label,
-                                        subtitle = if (tab == Tab.HOME) listOfNotNull(klass.klass?.name, s.me.matricNo).joinToString("  ·  ").ifEmpty { null } else null,
-                                        onSettings = { page = "settings" },
+                                        name = home.name,
                                         runs = runs,
                                         broadcast = status,
-                                        onStartSession = { sheet = true },
+                                        onStartSession = { if (status is BroadcastStatus.Live) page = "live" else sheet = true },
                                     ) { shown ->
                                         when (shown) {
-                                            Tab.HOME -> HomeTab(
+                                            Tab.TODAY -> TodayTab(
                                                 home, runner, checkin, klass, photo, review,
-                                                onShowQr = { page = "qr-show" },
+                                                onFind = {
+                                                    checkin.clearOutcome()
+                                                    findMode = it
+                                                    page = "finding"
+                                                },
                                                 onScanQr = { page = "qr-scan" },
+                                                onLive = { page = "live" },
                                                 onReview = { page = "review" },
                                                 onTakePhoto = { page = "my-photo" },
-                                                onActivity = { page = "activity" },
+                                                onWeek = { page = "week" },
+                                                onWaiting = { page = "waiting" },
+                                                onHistory = { page = "history" },
                                             )
-                                            Tab.TIMETABLE -> TimetableTab(klass)
                                             Tab.CLASS -> ClassTab(
                                                 klass, runner, review,
-                                                onShowQr = { page = "qr-show" },
+                                                onLive = { page = "live" },
                                                 onManageClass = { page = "class" },
                                                 onRegister = { page = "register" },
                                                 onReview = { page = "review" },
+                                            )
+                                            Tab.HISTORY -> HistoryTab(checkin)
+                                            Tab.ME -> MeTab(
+                                                home, klass, photo,
+                                                onWeek = { page = "week" },
+                                                onTakePhoto = { page = "my-photo" },
+                                                onSignOut = vm::signOut,
+                                                extra = {
+                                                    serverCard()
+                                                    if (home.consentCurrent) SoundTestCard { AndroidSoundIn(container.app) }
+                                                },
                                             )
                                         }
                                     }
@@ -211,15 +251,15 @@ class MainActivity : FragmentActivity() {
                                         StartSessionSheet(
                                             runner,
                                             klass.week,
-                                            onShowQr = {
-                                                sheet = false
-                                                page = "qr-show"
-                                            },
                                             onScheduleChanged = {
                                                 klass.refreshSchedule()
                                                 runner.refresh()
                                             },
-                                            onDismiss = { sheet = false },
+                                            onDismiss = {
+                                                sheet = false
+                                                // A session started here: go and watch them come in.
+                                                if (runner.broadcast.value is BroadcastStatus.Starting) page = "live"
+                                            },
                                         )
                                     }
                                 }

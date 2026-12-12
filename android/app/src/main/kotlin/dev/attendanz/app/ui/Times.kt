@@ -26,6 +26,15 @@ fun dateTimeLabel(iso: String): String =
 /** The date in Lagos, "2026-12-03", for a file name. */
 fun lagosDate(iso: String): String = OffsetDateTime.parse(iso).atZoneSameInstant(LAGOS).toLocalDate().toString()
 
+/** A moment as Lagos time: "10:04". */
+fun millisClock(millis: Long): String = clockTime(java.time.Instant.ofEpochMilli(millis).toString())
+
+/** "8 min", "1 h 20 min", "23 h 41 min": how long is left, never below zero. */
+fun timeLeft(millis: Long): String {
+    val minutes = (millis.coerceAtLeast(0) + 59_999) / 60_000
+    return if (minutes < 60) "$minutes min" else "${minutes / 60} h" + (minutes % 60).let { if (it == 0L) "" else " $it min" }
+}
+
 fun epochMillis(iso: String): Long = OffsetDateTime.parse(iso).toInstant().toEpochMilli()
 
 /** "2026-12-03" -> "Thu 3 Dec". */

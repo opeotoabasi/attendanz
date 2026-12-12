@@ -2,6 +2,7 @@ package dev.attendanz.app.ui
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -12,6 +13,7 @@ import dev.attendanz.app.broadcast.BroadcastService
 import dev.attendanz.app.broadcast.BroadcastStatus
 import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.CourseDto
+import dev.attendanz.app.net.ArrivalDto
 import dev.attendanz.app.net.RegisterRowDto
 import dev.attendanz.app.net.SessionDto
 import dev.attendanz.app.net.StartSessionBody
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.OffsetDateTime
 
 /** Class rep / assistant: start, broadcast and end sessions (ADR 0013, 0014). */
 class RunnerViewModel(private val c: AppContainer) : ViewModel() {
@@ -41,6 +44,22 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
     /** Everyone on the running session's course, with whether they have checked in. */
     var register by mutableStateOf<List<RegisterRowDto>>(emptyList())
         private set
+
+    /** How many take the running session's course; null until known. */
+    var students by mutableStateOf<Int?>(null)
+        private set
+    var toReview by mutableStateOf(0)
+        private set
+
+    /** The latest students in, newest first, for the live screen's list. */
+    var latest by mutableStateOf<List<ArrivalDto>>(emptyList())
+        private set
+
+    /**
+     * Arrivals the live screen has yet to show landing on the count. It shows
+     * [checkedIn] minus these, and takes each out as its circle lands.
+     */
+    val landing = mutableStateListOf<ArrivalDto>()
 
     /** The students who have not checked in at all yet (those waiting for review have). */
     val notYet: List<RegisterRowDto> get() = register.filter { it.state == "absent" }
@@ -84,6 +103,10 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
                     poll = null
                     checkedIn = null
                     register = emptyList()
+                    students = null
+                    toReview = 0
+                    latest = emptyList()
+                    landing.clear()
                 } else if (poll == null) {
                     poll = viewModelScope.launch { pollAttendance(id) }
                 }
@@ -214,8 +237,30 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
 
     private suspend fun pollAttendance(sessionId: String) {
         while (viewModelScope.isActive) {
-            refreshAttendance(sessionId)
-            delay(10_000)
+            refreshArrivals(sessionId)
+            delay(ARRIVALS_EVERY_MILLIS)
+        }
+    }
+
+    /**
+     * The newest check-ins only, so it can be asked for every few seconds on little data. Asks
+     * again for the last few seconds each time (a check-in is dated before it is saved) and
+     * skips the ones already seen.
+     */
+    private suspend fun refreshArrivals(sessionId: String) {
+        try {
+            val first = checkedIn == null
+            val after = latest.firstOrNull()?.let { OffsetDateTime.parse(it.receivedAt).minusSeconds(15).toString() }
+            val r = api { c.api.arrivals(sessionId, after) }
+            val fresh = unseen(r.arrivals, latest)
+            students = r.students
+            toReview = r.toReview
+            // Both change together, so the number on screen never jumps ahead of the circles.
+            if (!first) landing.addAll(fresh.reversed())
+            checkedIn = r.checkedIn
+            latest = (fresh + latest).take(KEEP_LATEST)
+        } catch (e: ApiException) {
+            // Keep what is on screen.
         }
     }
 
@@ -224,7 +269,6 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
         try {
             val rows = api { c.api.sessionRegister(sessionId) }
             register = rows
-            checkedIn = rows.count { it.state != "absent" }
         } catch (e: ApiException) {
             // keep what is on screen
         }
@@ -244,4 +288,15 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
             }
         }
     }
+}
+
+private const val ARRIVALS_EVERY_MILLIS = 3_000L
+
+/** Enough to cover a burst while the phone was asking; the server lists at most 50. */
+private const val KEEP_LATEST = 60
+
+/** The arrivals in [newest] that are not in [seen], in the same order. */
+fun unseen(newest: List<ArrivalDto>, seen: List<ArrivalDto>): List<ArrivalDto> {
+    val known = seen.mapTo(HashSet()) { it.checkinId }
+    return newest.filter { it.checkinId !in known }
 }

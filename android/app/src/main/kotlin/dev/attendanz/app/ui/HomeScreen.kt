@@ -1,5 +1,21 @@
 package dev.attendanz.app.ui
 
+import dev.attendanz.app.sound.SoundPermissions
+import dev.attendanz.app.net.MyCourseDto
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.Manifest
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -32,41 +48,81 @@ import dev.attendanz.app.R
 import dev.attendanz.app.device.DeviceState
 import dev.attendanz.app.net.LectureDto
 
-/** "Good evening, Ada": the Home tab's title. */
+/** "Evening, Ada.": the top of Today. */
 fun greeting(name: String?): String {
     val part = when (java.time.LocalTime.now(LAGOS).hour) {
-        in 5..11 -> "Good morning"
-        in 12..16 -> "Good afternoon"
-        else -> "Good evening"
+        in 5..11 -> "Morning"
+        in 12..16 -> "Afternoon"
+        else -> "Evening"
     }
-    return if (name.isNullOrBlank()) part else "$part, ${name.trim().split(" ").first()}"
+    return if (name.isNullOrBlank()) "$part." else "$part, ${firstName(name)}."
 }
 
-/** Home: what to do now. The live session (reps), checking in, what is next, recent check-ins. */
+/** Today: the one thing to do now on black, then the semester and what is next. */
 @Composable
-fun HomeTab(
+fun TodayTab(
     vm: HomeViewModel,
     runner: RunnerViewModel,
     checkin: CheckinViewModel,
     klass: ClassViewModel,
     photo: PhotoViewModel,
     review: ReviewViewModel,
-    onShowQr: () -> Unit,
+    onFind: (FindMode) -> Unit,
     onScanQr: () -> Unit,
+    onLive: () -> Unit,
     onReview: () -> Unit,
     onTakePhoto: () -> Unit,
-    onActivity: () -> Unit,
+    onWeek: () -> Unit,
+    onWaiting: () -> Unit,
+    onHistory: () -> Unit,
 ) {
     val runs = klass.klass?.runs == true
+    Column {
+        Mono(java.time.LocalDate.now(LAGOS).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.UK)), caps = true, size = 14.sp)
+        Text(greeting(vm.name), style = PageTitle)
+    }
     if (runs) {
-        SessionStatus(runner, onShowQr)
+        SessionStatus(runner, onOpen = onLive)
         if (review.waiting > 0) ReviewRow(review.waiting, onReview)
     }
     if (!vm.me.isStudent) return
     val bound = vm.device is DeviceState.Bound
     if (vm.device != null && !bound) DeviceSection(vm)
-    CheckinSection(checkin, home = vm, ready = bound, onScanQr = onScanQr)
-    UpNext(klass.week)
+    val records by checkin.recent.collectAsState()
+    val open = checkin.sessions?.firstOrNull { s -> records.none { it.sessionId == s.sessionId } } ?: checkin.sessions?.firstOrNull()
+    val lecture = klass.week?.firstOrNull { it.sessionId != null && it.sessionId == open?.sessionId }
+    val mine = records.firstOrNull { open != null && it.sessionId == open.sessionId && it.status != null && it.status != "rejected" }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) onScanQr() else checkin.say("Without the camera permission you cannot scan the QR code.")
+    }
+    val context = LocalContext.current
+    CheckinHero(
+        ready = bound,
+        offline = checkin.sessions == null,
+        code = open?.courseCode?.uppercase(),
+        title = open?.courseTitle,
+        detail = lecture?.let { listOfNotNull(it.venue, "${clockTime(it.startsAt)}–${clockTime(it.endsAt)}").joinToString(" · ") },
+        until = open?.let { clockTime(it.expiresAt) },
+        checkedInAt = mine?.let { millisClock(it.createdAtMillis) },
+        toReview = mine?.status == "pending_review",
+        onCheckIn = { onFind(FindMode.AUTO) },
+        onBluetooth = { onFind(FindMode.BLUETOOTH) },
+        onSound = { onFind(FindMode.SOUND) },
+        onQr = { if (SoundPermissions.hasCamera(context)) onScanQr() else camera.launch(Manifest.permission.CAMERA) },
+    )
+    if (!vm.consentCurrent) Reconsent(vm)
+    val waiting by checkin.waiting.collectAsState()
+    if (waiting > 0) {
+        Notice(
+            if (waiting == 1) "1 check-in is waiting to send." else "$waiting check-ins are waiting to send.",
+            NoticeKind.INFO,
+            icon = R.drawable.ic_upload,
+            action = { QuietButton(onClick = onWaiting) { ButtonLabel("See") } },
+        )
+    }
+    ErrorText(checkin.error)
+    SemesterCards(checkin.semester)
+    UpNext(klass.week, onWeek)
     if (vm.consentCurrent && (photo.status == "none" || photo.status == "rejected")) {
         GroupCard {
             ListRow(
@@ -77,37 +133,158 @@ fun HomeTab(
             )
         }
     }
-    CheckinHistory(checkin, limit = 3, onSeeAll = onActivity)
+    if (runs) CheckinHistory(checkin, limit = 3, onSeeAll = onHistory)
 }
 
-/** "3 waiting for you": a calm amber row that opens the review queue. */
+/**
+ * The black card: the session open now with its orange Check in. With nothing open, or no
+ * internet to know, it still offers to look, because the room is what counts.
+ */
+@Composable
+fun CheckinHero(
+    ready: Boolean,
+    offline: Boolean,
+    code: String?,
+    title: String?,
+    detail: String?,
+    until: String?,
+    checkedInAt: String?,
+    toReview: Boolean,
+    onCheckIn: () -> Unit,
+    onBluetooth: () -> Unit,
+    onSound: () -> Unit,
+    onQr: () -> Unit,
+) {
+    val c = App.colors
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = c.hero, contentColor = c.onHero) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LiveDot(on = code != null)
+                Mono(if (code != null) "Session open" else if (offline) "No internet" else "Nothing open", Modifier.weight(1f), color = c.onHero, caps = true)
+                if (until != null) Mono("until $until", color = c.heroSoft)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    code ?: if (offline) "In a lecture?" else "No class right now.",
+                    style = if (code != null) MaterialTheme.typography.displaySmall.copy(fontSize = 42.sp, lineHeight = 46.sp) else MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    title ?: if (offline) "You can still check in. It sends when you are back online." else "When your class rep starts taking attendance, it shows here.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (title != null) c.onHero else c.heroSoft,
+                )
+                if (detail != null) Mono(detail, color = c.heroSoft)
+            }
+            if (checkedInAt != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatusPill(if (toReview) "To be reviewed" else "You're in", if (toReview) Status.REVIEW else Status.PRESENT)
+                    Mono("since $checkedInAt", color = c.heroSoft)
+                }
+                return@Column
+            }
+            PrimaryButton(onClick = onCheckIn, enabled = ready, modifier = Modifier.fillMaxWidth()) {
+                Text(if (code != null) "Check in" else "Look for my class", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Icon(painterResource(R.drawable.ic_arrow_right), null, Modifier.padding(end = 8.dp).size(22.dp))
+            }
+            if (ready) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeroChip(R.drawable.ic_bluetooth, "Bluetooth", Modifier.weight(1.45f), onBluetooth)
+                    HeroChip(R.drawable.ic_wave, "Sound", Modifier.weight(1.15f), onSound)
+                    HeroChip(R.drawable.ic_qr, "QR", Modifier.weight(0.9f), onQr)
+                }
+                Text("Check in listens for Bluetooth and sound together.", style = MaterialTheme.typography.bodySmall, color = c.heroSoft)
+            } else {
+                Text("Set up this phone first.", style = MaterialTheme.typography.bodySmall, color = c.heroSoft)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroChip(icon: Int, text: String, modifier: Modifier, onClick: () -> Unit) {
+    val c = App.colors
+    Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(50), color = Color.Transparent, contentColor = c.onHero, border = BorderStroke(1.dp, c.heroLine)) {
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            Icon(painterResource(icon), null, Modifier.size(17.dp))
+            CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium) { ButtonLabel(text) }
+        }
+    }
+}
+
+/** Below this the figure turns orange: many universities ask for 75% before an exam. */
+private const val LOW_PERCENT = 75
+
+/** Each course's attendance so far, three to a row. Nothing until a class has been held. */
+@Composable
+fun SemesterCards(courses: List<MyCourseDto>) {
+    val held = courses.filter { it.percent != null }
+    if (held.isEmpty()) return
+    val c = App.colors
+    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("This semester", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (held.any { it.percent!! < LOW_PERCENT }) Hint("orange is below $LOW_PERCENT%")
+    }
+    held.chunked(3).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { m ->
+                val low = m.percent!! < LOW_PERCENT
+                Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.medium, color = c.surface) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Mono(m.code.uppercase(), color = if (low) c.signalText else c.inkSoft)
+                        Text("${m.percent}%", style = MaterialTheme.typography.titleLarge, color = if (low) c.signalText else c.ink)
+                        Progress(m.percent!! / 100f, color = if (low) c.signal else c.ink)
+                        Hint("${m.present} of ${m.held}")
+                    }
+                }
+            }
+            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+/** "3 waiting for you": a calm row that opens the review queue. */
 @Composable
 private fun ReviewRow(waiting: Int, onReview: () -> Unit) {
     GroupCard(border = App.colors.review.copy(alpha = 0.6f)) {
         ListRow(
             title = "Review",
             subtitle = "$waiting waiting for you",
-            leading = {
-                Box(Modifier.size(32.dp).clip(CircleShape).background(App.colors.reviewTint), contentAlignment = Alignment.Center) {
-                    Text("$waiting", style = MaterialTheme.typography.labelMedium, color = App.colors.review)
-                }
-            },
+            leading = { IconBadge(R.drawable.ic_eye, tint = App.colors.review, background = App.colors.reviewTint) },
             onClick = onReview,
         )
     }
 }
 
-/** The lecture happening now, or the next one this week. */
+/** The lecture happening now, or the next one; a tap opens the week. */
 @Composable
-private fun UpNext(week: List<LectureDto>?) {
+private fun UpNext(week: List<LectureDto>?, onWeek: () -> Unit) {
     val now = System.currentTimeMillis()
-    val next = week.orEmpty()
-        .filter { it.takes && !it.cancelled && epochMillis(it.endsAt) > now }
-        .minByOrNull { epochMillis(it.startsAt) } ?: return
-    val happening = epochMillis(next.startsAt) <= now
-    GroupLabel(if (happening) "Happening now" else "Next lecture")
+    val next = week.orEmpty().filter { it.takes && !it.cancelled && epochMillis(it.endsAt) > now }.minByOrNull { epochMillis(it.startsAt) }
+    if (next == null) {
+        GroupCard { ListRow("This week", subtitle = "Your timetable", leading = { IconBadge(R.drawable.ic_calendar) }, onClick = onWeek) }
+        return
+    }
+    UpNextRow(next, happening = epochMillis(next.startsAt) <= now, onWeek)
+}
+
+@Composable
+fun UpNextRow(next: LectureDto, happening: Boolean, onWeek: () -> Unit) {
     GroupCard {
-        LectureRow(next, showDay = !happening)
+        ListRow(
+            title = (if (happening) "Now · " else "Up next · ") + next.courseCode,
+            subtitle = listOfNotNull(next.courseTitle, next.venue).joinToString(" · "),
+            leading = {
+                Column(Modifier.width(54.dp)) {
+                    Mono(clockTime(next.startsAt), color = App.colors.ink, size = 16.sp)
+                    if (!happening && next.date != todayInLagos().toString()) Hint(dayLabel(next.date).substringBefore(' '))
+                }
+            },
+            onClick = onWeek,
+        )
     }
 }
 
@@ -134,9 +311,14 @@ fun LectureRow(lec: LectureDto, showDay: Boolean = false) {
     }
 }
 
-/** Timetable: this week's lectures, a group a day. */
+/** This week's lectures, a group a day. */
 @Composable
-fun TimetableTab(klass: ClassViewModel) {
+fun TimetableScreen(klass: ClassViewModel, onBack: () -> Unit) {
+    Page("This week", onBack) { Timetable(klass) }
+}
+
+@Composable
+private fun Timetable(klass: ClassViewModel) {
     val mine = klass.week?.filter { it.takes }
     if (mine.isNullOrEmpty()) {
         EmptyState(
@@ -156,14 +338,15 @@ fun ClassTab(
     klass: ClassViewModel,
     runner: RunnerViewModel,
     review: ReviewViewModel,
-    onShowQr: () -> Unit,
+    onLive: () -> Unit,
     onManageClass: () -> Unit,
     onRegister: () -> Unit,
     onReview: () -> Unit,
 ) {
     val runs = klass.klass?.runs == true
+    Text("Class", style = PageTitle)
     if (runs) {
-        SessionStatus(runner, onShowQr)
+        SessionStatus(runner, onOpen = onLive)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Tile("Attendance", "Who came, PDF and CSV", R.drawable.ic_document, Modifier.weight(1f), onRegister)
             Tile(
@@ -179,43 +362,54 @@ fun ClassTab(
     ClassCard(klass, onManageClass)
 }
 
-/** The student's whole check-in history (from "See all" on Home). */
+/** Every check-in from this phone, newest first. */
 @Composable
-fun ActivityScreen(checkin: CheckinViewModel, onBack: () -> Unit) {
-    Page("Activity", onBack, subtitle = "Your recent check-ins") {
-        CheckinHistory(checkin)
-    }
+fun HistoryScreen(checkin: CheckinViewModel, onBack: () -> Unit) {
+    Page("History", onBack) { CheckinHistory(checkin) }
 }
 
-/** Settings: the account, this phone, the photo, and testing tools. */
+/** History, as a student's tab. */
 @Composable
-fun SettingsScreen(
+fun HistoryTab(checkin: CheckinViewModel) {
+    Text("History", style = PageTitle)
+    SemesterCards(checkin.semester)
+    CheckinHistory(checkin)
+}
+
+/** Me: the account, the class, this phone, the photo, and testing tools. */
+@Composable
+fun MeTab(
     vm: HomeViewModel,
+    klass: ClassViewModel,
     photo: PhotoViewModel,
+    onWeek: () -> Unit,
     onTakePhoto: () -> Unit,
     onSignOut: () -> Unit,
-    onBack: () -> Unit,
     extra: @Composable () -> Unit,
 ) {
-    Page("Settings", onBack) {
-        QuietSection("Your account") {
-            NameRow(vm)
-            vm.me.matricNo?.let {
-                RowDivider()
-                ListRow(title = it, subtitle = "Matric number")
-            }
+    Text("Me", style = PageTitle)
+    GroupCard {
+        NameRow(vm)
+        vm.me.matricNo?.let {
             RowDivider()
-            ListRow(title = vm.me.email, subtitle = "Email")
+            ListRow(title = it, subtitle = "Matric number")
         }
-        if (vm.me.isStudent) {
-            GroupLabel("This phone")
-            DeviceSection(vm)
-            GroupLabel("Your photo")
-            PhotoSection(photo, consented = vm.consentCurrent, onTake = onTakePhoto)
-        }
-        extra()
-        SignOutButton(onSignOut)
+        RowDivider()
+        ListRow(title = vm.me.email, subtitle = "Email")
     }
+    if (vm.me.isStudent) {
+        GroupCard { ListRow("This week", subtitle = "Your timetable", leading = { IconBadge(R.drawable.ic_calendar) }, onClick = onWeek) }
+        if (klass.klass?.runs != true) {
+            GroupLabel("Your class")
+            ClassCard(klass, onManage = {})
+        }
+        GroupLabel("This phone")
+        DeviceSection(vm)
+        GroupLabel("Your photo")
+        PhotoSection(photo, consented = vm.consentCurrent, onTake = onTakePhoto)
+    }
+    extra()
+    SignOutButton(onSignOut)
 }
 
 @Composable
@@ -226,7 +420,7 @@ private fun SignOutButton(onSignOut: () -> Unit) {
     Surface(
         onClick = onSignOut,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).scale(scale),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+        shape = ButtonShape,
         color = App.colors.refusedTint,
         contentColor = App.colors.refused,
         interactionSource = source,

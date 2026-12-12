@@ -321,3 +321,36 @@ data class PendingPhotoDto(
     @SerialName("matric_no") val matricNo: String? = null,
     val email: String,
 )
+
+/** One student who has just checked in, for the rep's live screen. */
+@Serializable
+data class ArrivalDto(
+    @SerialName("checkin_id") val checkinId: String,
+    val name: String? = null,
+    @SerialName("matric_no") val matricNo: String? = null,
+    @SerialName("received_at") val receivedAt: String,
+    /** "present", "to_review" or "not_accepted". */
+    val state: String,
+)
+
+@Serializable
+data class ArrivalsDto(
+    val students: Int,
+    @SerialName("checked_in") val checkedIn: Int,
+    @SerialName("to_review") val toReview: Int,
+    val arrivals: List<ArrivalDto> = emptyList(),
+)
+
+/** The student's own attendance in one course this semester. */
+@Serializable
+data class MyCourseDto(
+    @SerialName("course_id") val courseId: String,
+    val code: String,
+    val title: String,
+    val held: Int,
+    val present: Int,
+    @SerialName("to_review") val toReview: Int,
+) {
+    /** Null until a class has been held. */
+    val percent: Int? get() = if (held == 0) null else Math.round(100f * present / held)
+}

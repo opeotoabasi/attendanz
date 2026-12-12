@@ -75,21 +75,25 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.attendanz.app.R
 import dev.attendanz.app.broadcast.BroadcastStatus
 import dev.attendanz.app.net.LectureDto
 import kotlinx.coroutines.flow.drop
 
-/** The three places of the app, in the floating island at the bottom. */
+/** The places of the app, in the floating island at the bottom: three for everyone. */
 enum class Tab(val label: String, @param:DrawableRes val icon: Int) {
-    HOME("Home", R.drawable.ic_home),
-    TIMETABLE("Timetable", R.drawable.ic_calendar),
+    TODAY("Today", R.drawable.ic_home),
     CLASS("Class", R.drawable.ic_users),
+    HISTORY("History", R.drawable.ic_clock),
+    ME("Me", R.drawable.ic_user),
 }
+
+/** Reps run a class; everyone else looks back at their check-ins there (reps find theirs on Today). */
+fun tabsFor(runs: Boolean): List<Tab> = listOf(Tab.TODAY, if (runs) Tab.CLASS else Tab.HISTORY, Tab.ME)
 
 /** Room left under the scrolling content so the island never covers the last card. */
 val IslandClearance: Dp = 120.dp
@@ -107,9 +111,7 @@ val ExitEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 fun MainShell(
     tab: Tab,
     onTab: (Tab) -> Unit,
-    title: String,
-    subtitle: String?,
-    onSettings: () -> Unit,
+    name: String?,
     runs: Boolean,
     broadcast: BroadcastStatus,
     onStartSession: () -> Unit,
@@ -118,7 +120,7 @@ fun MainShell(
     val reduced = LocalReducedMotion.current
     AppBackground {
         Column(Modifier.fillMaxSize()) {
-            TopBar(title, subtitle, onSettings)
+            TopBar(name, runs, onMe = if (tab == Tab.ME) null else { { onTab(Tab.ME) } })
             AnimatedContent(
                 targetState = tab,
                 transitionSpec = {
@@ -151,29 +153,39 @@ fun MainShell(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            GlassIsland(tab = tab, onTab = onTab)
+            GlassIsland(tabsFor(runs), tab, onTab)
             if (runs) StartButton(live = broadcast is BroadcastStatus.Live, onClick = onStartSession)
         }
     }
 }
 
-/** The page title, and the settings button at the top right. Never under the status bar. */
+/** The name of the app, and who is signed in. Never under the status bar. */
 @Composable
-private fun TopBar(title: String, subtitle: String?, onSettings: () -> Unit) {
+private fun TopBar(name: String?, runs: Boolean, onMe: (() -> Unit)?) {
+    val c = App.colors
     Row(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp).height(48.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            AnimatedContent(title, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "title") {
-                Text(it, style = PageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (subtitle != null) Hint(subtitle)
+        Wordmark(Modifier.weight(1f))
+        if (runs) {
+            Box(Modifier.border(1.dp, c.ink, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp)) { Mono("Class rep", color = c.ink, caps = true, size = 12.sp) }
         }
-        GlassIconButton(R.drawable.ic_settings, "Settings", onSettings)
+        if (onMe != null) {
+            Surface(onClick = onMe, shape = CircleShape, color = c.ink, contentColor = c.page, modifier = Modifier.size(48.dp).semantics { contentDescription = "Me" }) {
+                Box(contentAlignment = Alignment.Center) { Mono(initials(name), color = c.page, size = 14.sp) }
+            }
+        }
+    }
+}
+
+/** An orange square and the app's name: the whole logo. */
+@Composable
+fun Wordmark(modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(12.dp).background(App.colors.signal))
+        Text("attendanz", style = MaterialTheme.typography.titleLarge, maxLines = 1)
     }
 }
 
@@ -208,8 +220,8 @@ fun Modifier.glass(shape: Shape, elevation: Dp = 18.dp): Modifier {
     return this
         .shadow(elevation, shape, ambientColor = c.ink.copy(alpha = 0.16f), spotColor = c.ink.copy(alpha = 0.16f))
         .clip(shape)
-        .background(c.surface.copy(alpha = 0.94f))
-        .border(1.dp, c.hairline.copy(alpha = 0.8f), shape)
+        .background(c.hero.copy(alpha = 0.95f))
+        .border(1.dp, c.heroLine.copy(alpha = 0.7f), shape)
 }
 
 private val ItemWidth = 80.dp
@@ -220,8 +232,8 @@ private val ItemWidth = 80.dp
  * round. With animations off, it fades between tabs instead of travelling.
  */
 @Composable
-private fun GlassIsland(tab: Tab, onTab: (Tab) -> Unit, modifier: Modifier = Modifier) {
-    val index = tab.ordinal
+private fun GlassIsland(tabs: List<Tab>, tab: Tab, onTab: (Tab) -> Unit, modifier: Modifier = Modifier) {
+    val index = tabs.indexOf(tab).coerceAtLeast(0)
     val last = remember { mutableIntStateOf(index) }
     val right = index >= last.intValue
     SideEffect { last.intValue = index }
@@ -239,9 +251,9 @@ private fun GlassIsland(tab: Tab, onTab: (Tab) -> Unit, modifier: Modifier = Mod
                 .width(end - start)
                 .height(56.dp)
                 .clip(RoundedCornerShape(28.dp))
-                .background(App.colors.signalTint),
+                .background(App.colors.onHero),
         )
-        Row { Tab.entries.forEach { t -> IslandItem(t, t == tab) { onTab(t) } } }
+        Row { tabs.forEach { t -> IslandItem(t, t == tab) { onTab(t) } } }
     }
 }
 
@@ -250,7 +262,7 @@ private fun IslandItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed && !LocalReducedMotion.current) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = 800f), label = "item")
-    val color by animateColorAsState(if (selected) App.colors.signal else App.colors.inkSoft, tween(220), label = "itemColor")
+    val color by animateColorAsState(if (selected) Color(0xFF15151A) else App.colors.heroSoft, tween(220), label = "itemColor")
     Column(
         Modifier
             .width(ItemWidth)
@@ -268,7 +280,7 @@ private fun IslandItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
 
 /**
  * The rep's round Start button, set beside the island, never inside it. While a session is
- * live it turns green, its rings pulse (1200 ms), and it reads Live.
+ * live its rings pulse (1200 ms), it reads Live, and it opens the live screen.
  */
 @Composable
 private fun StartButton(live: Boolean, onClick: () -> Unit) {
@@ -277,7 +289,7 @@ private fun StartButton(live: Boolean, onClick: () -> Unit) {
     val reduced = LocalReducedMotion.current
     val scale by animateFloatAsState(if (pressed && !reduced) 0.9f else 1f, spring(dampingRatio = 0.55f, stiffness = 300f), label = "start")
     val c = App.colors
-    val color by animateColorAsState(if (live) c.present else c.signal, tween(400), label = "startColor")
+    val color = c.signal
     val pulse by if (live && !reduced) {
         rememberInfiniteTransition(label = "live").animateFloat(0f, 1f, infiniteRepeatable(tween(1200)), label = "pulse")
     } else {
@@ -297,7 +309,7 @@ private fun StartButton(live: Boolean, onClick: () -> Unit) {
             modifier = Modifier.size(60.dp).scale(scale).semantics { contentDescription = if (live) "Live session" else "Start session" },
             shape = CircleShape,
             color = color,
-            contentColor = if (live) c.surface else c.onSignal,
+            contentColor = c.onSignal,
             shadowElevation = 8.dp,
             interactionSource = source,
         ) {
@@ -331,7 +343,6 @@ fun AppSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit)
 fun StartSessionSheet(
     runner: RunnerViewModel,
     lectures: List<LectureDto>?,
-    onShowQr: () -> Unit,
     onScheduleChanged: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -350,10 +361,10 @@ fun StartSessionSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (status is BroadcastStatus.Live) "Your session" else "Start a session", Modifier.weight(1f), style = PageTitle)
+                Text(if (status is BroadcastStatus.Live) "Your session" else "New session", Modifier.weight(1f), style = PageTitle)
                 AnimatedVisibility(runner.offline) { StatusPill("Offline", Status.WAITING, icon = R.drawable.ic_wifi_off) }
             }
-            SessionStatus(runner, onShowQr)
+            SessionStatus(runner, onOpen = onDismiss)
             StartSession(runner, lectures, onScheduleChanged)
             Spacer(Modifier.navigationBarsPadding().height(24.dp))
         }

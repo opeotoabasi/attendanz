@@ -268,6 +268,13 @@ class EndToEndTest {
         assertArrayEquals(face, download { rep.api.photo(waiting.userId) })
         assertEquals("approved", rep.api.decidePhoto(waiting.userId, DecisionBody(true)).status)
 
+        // The rep's live screen: totals, and only those who came after a moment.
+        val live = rep.api.arrivals(b.sessionId)
+        assertEquals(2, live.checkedIn)
+        assertEquals(2, live.arrivals.size)
+        val newest = live.arrivals.first()
+        assertEquals(emptyList<String>(), rep.api.arrivals(b.sessionId, newest.receivedAt).arrivals.map { it.checkinId })
+
         // The rep reviews both check-ins, seeing the selfie and which gesture was asked.
         val queued = rep.api.reviews().filter { it.courseCode == "E2E$tag" }.associateBy { it.email }
         val first = queued.getValue(online.email)
@@ -278,6 +285,10 @@ class EndToEndTest {
         assertEquals("accepted", rep.api.decideReview(first.checkinId, VerdictBody("match")).status)
         val second = queued.getValue(offline.email)
         assertEquals("rejected", rep.api.decideReview(second.checkinId, VerdictBody("no_match")).status)
+
+        // The student's own figures: one class held, and they were at it.
+        val figures = online.api.myAttendance().single { it.courseId == course.id }
+        assertEquals(listOf(1, 1, 100), listOf(figures.held, figures.present, figures.percent))
 
         // The register and its CSV files.
         val held = rep.api.heldSessions(course.id).single()

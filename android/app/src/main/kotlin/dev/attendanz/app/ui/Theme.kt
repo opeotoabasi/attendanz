@@ -91,7 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.attendanz.app.R
 
-// --- Colour: warm paper, ink, and one electric blue signal ------------------------------------
+// --- Colour: paper, ink, and one orange signal --------------------------------------------------
 
 /** Every colour the app uses, by role. Status colours always come with their glyph and word. */
 @Immutable
@@ -105,7 +105,13 @@ data class AppColors(
     val signal: Color,
     val onSignal: Color,
     val signalTint: Color,
-    val liveCard: Color,
+    /** The signal as words or a small icon: the orange itself is too pale to read on paper. */
+    val signalText: Color,
+    /** The black card that holds the one thing to do now, and the island. */
+    val hero: Color,
+    val onHero: Color,
+    val heroSoft: Color,
+    val heroLine: Color,
     val present: Color,
     val presentTint: Color,
     val review: Color,
@@ -119,25 +125,27 @@ data class AppColors(
 )
 
 private val LightColors = AppColors(
-    page = Color(0xFFF5F3EC), surface = Color(0xFFFFFFFF), sunken = Color(0xFFECE9DE),
-    ink = Color(0xFF15171F), inkSoft = Color(0xFF4B4F5E), hairline = Color(0xFFDAD6C9),
-    signal = Color(0xFF2538F5), onSignal = Color(0xFFFFFFFF), signalTint = Color(0xFFE3E6FF), liveCard = Color(0xFF2538F5),
-    present = Color(0xFF0F7A4A), presentTint = Color(0xFFDDF3E7),
-    review = Color(0xFF8F5200), reviewTint = Color(0xFFFCEBD0),
-    refused = Color(0xFFB3261E), refusedTint = Color(0xFFFADDDA),
-    waiting = Color(0xFF2F5FAF), waitingTint = Color(0xFFDEE8F8),
-    absent = Color(0xFF565B6B), absentTint = Color(0xFFE6E3D8),
+    page = Color(0xFFF0EFEA), surface = Color(0xFFFFFFFF), sunken = Color(0xFFE3E1DA),
+    ink = Color(0xFF15151A), inkSoft = Color(0xFF5E5E66), hairline = Color(0xFFDEDCD4),
+    signal = Color(0xFFF05A22), onSignal = Color(0xFF15151A), signalTint = Color(0xFFFBE4D8), signalText = Color(0xFFA8330F),
+    hero = Color(0xFF15151A), onHero = Color(0xFFF0EFEA), heroSoft = Color(0xFFABABAE), heroLine = Color(0xFF3A3A41),
+    present = Color(0xFF1D6B45), presentTint = Color(0xFFDDEEE3),
+    review = Color(0xFF7A5200), reviewTint = Color(0xFFF8EBC8),
+    refused = Color(0xFFA3123A), refusedTint = Color(0xFFFADCE3),
+    waiting = Color(0xFFA8330F), waitingTint = Color(0xFFFBE4D8),
+    absent = Color(0xFF5E5E66), absentTint = Color(0xFFE3E1DA),
 )
 
 private val DarkColors = AppColors(
-    page = Color(0xFF0E1018), surface = Color(0xFF171A26), sunken = Color(0xFF1F2331),
-    ink = Color(0xFFF1F0EA), inkSoft = Color(0xFFA9ADBC), hairline = Color(0xFF2B3042),
-    signal = Color(0xFF8E9BFF), onSignal = Color(0xFF0E1018), signalTint = Color(0xFF232A66), liveCard = Color(0xFF3140E0),
-    present = Color(0xFF4FD08F), presentTint = Color(0xFF11301F),
-    review = Color(0xFFF0B04A), reviewTint = Color(0xFF33260A),
-    refused = Color(0xFFFF8A80), refusedTint = Color(0xFF3A1512),
-    waiting = Color(0xFF8DB4FF), waitingTint = Color(0xFF14264A),
-    absent = Color(0xFFA9ADBC), absentTint = Color(0xFF252A3A),
+    page = Color(0xFF15151A), surface = Color(0xFF212127), sunken = Color(0xFF2C2C33),
+    ink = Color(0xFFF0EFEA), inkSoft = Color(0xFFABABAE), hairline = Color(0xFF35353C),
+    signal = Color(0xFFF05A22), onSignal = Color(0xFF15151A), signalTint = Color(0xFF3B2015), signalText = Color(0xFFFFA27C),
+    hero = Color(0xFF26262C), onHero = Color(0xFFF0EFEA), heroSoft = Color(0xFFABABAE), heroLine = Color(0xFF45454D),
+    present = Color(0xFF6BCF9A), presentTint = Color(0xFF15321F),
+    review = Color(0xFFF0C05A), reviewTint = Color(0xFF33280C),
+    refused = Color(0xFFFF93A8), refusedTint = Color(0xFF3D1420),
+    waiting = Color(0xFFFFA27C), waitingTint = Color(0xFF3B2015),
+    absent = Color(0xFFABABAE), absentTint = Color(0xFF2C2C33),
 )
 
 val LocalAppColors = staticCompositionLocalOf { LightColors }
@@ -157,7 +165,7 @@ val Amber: Color @Composable get() = App.colors.review
 val Cobalt: Color @Composable get() = App.colors.signal
 
 private fun scheme(c: AppColors, dark: Boolean) = (if (dark) darkColorScheme() else lightColorScheme()).copy(
-    primary = c.signal, onPrimary = c.onSignal, primaryContainer = c.signalTint, onPrimaryContainer = if (dark) c.ink else c.signal,
+    primary = c.signal, onPrimary = c.onSignal, primaryContainer = c.signalTint, onPrimaryContainer = c.signalText,
     secondary = c.inkSoft, onSecondary = c.surface, tertiary = c.review,
     background = c.page, onBackground = c.ink, surface = c.surface, onSurface = c.ink,
     surfaceVariant = c.sunken, onSurfaceVariant = c.inkSoft, outline = c.inkSoft, outlineVariant = c.hairline,
@@ -166,14 +174,18 @@ private fun scheme(c: AppColors, dark: Boolean) = (if (dark) darkColorScheme() e
     surfaceContainerHigh = c.surface, surfaceContainerHighest = c.sunken, scrim = Color.Black,
 )
 
-// --- Type: Bricolage Grotesque for display, Figtree for text ---------------------------------
+// --- Type: Bricolage Grotesque to shout, IBM Plex Sans to read, IBM Plex Mono for facts --------
 
 private val Bricolage = FontFamily(Font(R.font.bricolage_bold, FontWeight.Bold))
 private val BricolageDisplay = FontFamily(Font(R.font.bricolage_display, FontWeight.Bold))
-private val Figtree = FontFamily(
-    Font(R.font.figtree_regular, FontWeight.Normal),
-    Font(R.font.figtree_semibold, FontWeight.SemiBold),
-    Font(R.font.figtree_bold, FontWeight.Bold),
+private val Plex = FontFamily(
+    Font(R.font.plex_sans_regular, FontWeight.Normal),
+    Font(R.font.plex_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.plex_sans_bold, FontWeight.Bold),
+)
+val PlexMono = FontFamily(
+    Font(R.font.plex_mono_regular, FontWeight.Normal),
+    Font(R.font.plex_mono_medium, FontWeight.Medium),
 )
 
 private fun style(family: FontFamily, weight: FontWeight, size: Int, line: Int, spacing: Double = 0.0) =
@@ -184,17 +196,17 @@ private val Type = Typography(
     displayMedium = style(BricolageDisplay, FontWeight.Bold, 56, 58, -1.5).copy(fontFeatureSettings = "tnum"),
     displaySmall = style(Bricolage, FontWeight.Bold, 34, 40, -0.8),
     headlineLarge = style(Bricolage, FontWeight.Bold, 34, 40, -0.8),
-    headlineMedium = style(Bricolage, FontWeight.Bold, 26, 32, -0.5),
+    headlineMedium = style(Bricolage, FontWeight.Bold, 29, 35, -0.9),
     headlineSmall = style(Bricolage, FontWeight.Bold, 20, 26, -0.3),
     titleLarge = style(Bricolage, FontWeight.Bold, 24, 30, -0.4),
-    titleMedium = style(Figtree, FontWeight.SemiBold, 17, 24),
-    titleSmall = style(Figtree, FontWeight.SemiBold, 15, 20),
-    bodyLarge = style(Figtree, FontWeight.Normal, 16, 24),
-    bodyMedium = style(Figtree, FontWeight.Normal, 14, 20),
-    bodySmall = style(Figtree, FontWeight.Normal, 13, 18),
-    labelLarge = style(Figtree, FontWeight.SemiBold, 16, 20),
-    labelMedium = style(Figtree, FontWeight.Bold, 13, 18, 0.2),
-    labelSmall = style(Figtree, FontWeight.SemiBold, 13, 16),
+    titleMedium = style(Plex, FontWeight.SemiBold, 17, 24),
+    titleSmall = style(Plex, FontWeight.SemiBold, 15, 20),
+    bodyLarge = style(Plex, FontWeight.Normal, 16, 24),
+    bodyMedium = style(Plex, FontWeight.Normal, 14, 20),
+    bodySmall = style(Plex, FontWeight.Normal, 13, 18),
+    labelLarge = style(Plex, FontWeight.SemiBold, 16, 20),
+    labelMedium = style(Plex, FontWeight.SemiBold, 13, 18),
+    labelSmall = style(Plex, FontWeight.SemiBold, 13, 16),
 )
 
 private val AppShapes = Shapes(
@@ -221,7 +233,26 @@ fun AttendanzTheme(content: @Composable () -> Unit) {
     }
 }
 
-/** Page titles: "Good evening, Edet", "Timetable". */
+/** Draws [content] in the dark palette whatever the phone's theme: the rep's live screen. */
+@Composable
+fun DarkScope(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = scheme(DarkColors, true), typography = Type, shapes = AppShapes) {
+        CompositionLocalProvider(LocalAppColors provides DarkColors, LocalContentColor provides DarkColors.ink, content = content)
+    }
+}
+
+/** Facts in the typewriter face: times, codes, matric numbers. Shrinks before it wraps. */
+@Composable
+fun Mono(text: String, modifier: Modifier = Modifier, color: Color = App.colors.inkSoft, size: TextUnit = 13.sp, caps: Boolean = false) {
+    Text(
+        if (caps) text.uppercase() else text,
+        modifier,
+        style = TextStyle(fontFamily = PlexMono, fontSize = size, lineHeight = size * 1.4f, letterSpacing = if (caps) 1.4.sp else 0.sp),
+        color = color,
+    )
+}
+
+/** Page titles: "Evening, Edet.", "Timetable". */
 val PageTitle: TextStyle @Composable get() = MaterialTheme.typography.headlineMedium
 
 // --- The motif: a dot sending out rings ---------------------------------------------------------
@@ -230,20 +261,14 @@ private fun DrawScope.ring(center: Offset, radius: Float, color: Color, width: F
     if (radius > 0f && color.alpha > 0.005f) drawCircle(color, radius, center, style = Stroke(width))
 }
 
-/** The page behind every screen: warm paper, with the faintest rings in the top corner. */
+/** The page behind every screen: plain paper, with ink for its words. */
 @Composable
 fun AppBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val c = App.colors
     Box(
         modifier
             .fillMaxSize()
-            .background(c.page)
-            .drawBehind {
-                val center = Offset(size.width * 1.02f, -size.width * 0.08f)
-                for (i in 0 until 7) {
-                    ring(center, size.width * (0.35f + i * 0.16f), c.signal.copy(alpha = 0.05f * (1f - i / 7f)), 1.dp.toPx())
-                }
-            },
+            .background(c.page),
     ) {
         CompositionLocalProvider(LocalContentColor provides c.ink) { content() }
     }
@@ -285,12 +310,7 @@ fun SignalRings(active: Boolean, modifier: Modifier = Modifier, color: Color = A
 /** A small heading above a group of rows: "FOUND CLASSES", "YOUR ACCOUNT". */
 @Composable
 fun GroupLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text.uppercase(),
-        modifier.padding(start = 4.dp, top = 4.dp),
-        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.8.sp),
-        color = App.colors.inkSoft,
-    )
+    Mono(text, modifier.padding(start = 4.dp, top = 6.dp), caps = true)
 }
 
 /** Smaller grey text for explanations under a heading or a row. */
@@ -304,7 +324,7 @@ fun Hint(text: String, modifier: Modifier = Modifier, color: Color = App.colors.
  * 13sp) before anything is cut, so no button ever wraps onto two lines.
  */
 @Composable
-fun ButtonLabel(text: String, modifier: Modifier = Modifier) {
+fun ButtonLabel(text: String, modifier: Modifier = Modifier, smallest: Int = 13) {
     val style = LocalTextStyle.current.copy(color = LocalContentColor.current, textAlign = TextAlign.Center)
     val max: TextUnit = style.fontSize.takeIf { it != TextUnit.Unspecified } ?: 16.sp
     BasicText(
@@ -314,7 +334,7 @@ fun ButtonLabel(text: String, modifier: Modifier = Modifier) {
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
-        autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = max, stepSize = 0.5.sp),
+        autoSize = TextAutoSize.StepBased(minFontSize = smallest.sp, maxFontSize = max, stepSize = 0.5.sp),
     )
 }
 
@@ -413,7 +433,7 @@ fun ListRow(
 
 /** A round tinted badge holding one icon: the start of a row or an empty state. */
 @Composable
-fun IconBadge(@DrawableRes icon: Int, tint: Color = App.colors.signal, background: Color = App.colors.signalTint, size: Dp = 40.dp) {
+fun IconBadge(@DrawableRes icon: Int, tint: Color = App.colors.signalText, background: Color = App.colors.signalTint, size: Dp = 40.dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(background), contentAlignment = Alignment.Center) {
         Icon(painterResource(icon), null, Modifier.size(size * 0.5f), tint = tint)
     }
@@ -423,7 +443,7 @@ fun IconBadge(@DrawableRes icon: Int, tint: Color = App.colors.signal, backgroun
 @Composable
 fun Avatar(name: String?, size: Dp = 44.dp) {
     Box(Modifier.size(size).clip(CircleShape).background(App.colors.signalTint), contentAlignment = Alignment.Center) {
-        Text((name?.trim()?.firstOrNull() ?: '?').uppercase(), style = MaterialTheme.typography.titleMedium, color = App.colors.signal)
+        Text((name?.trim()?.firstOrNull() ?: '?').uppercase(), style = MaterialTheme.typography.titleMedium, color = App.colors.signalText)
     }
 }
 
@@ -442,7 +462,7 @@ fun look(status: Status): StatusLook {
         Status.WAITING -> StatusLook(c.waiting, c.waitingTint, R.drawable.ic_upload)
         Status.REFUSED -> StatusLook(c.refused, c.refusedTint, R.drawable.ic_cross)
         Status.ABSENT -> StatusLook(c.absent, c.absentTint, null)
-        Status.INFO -> StatusLook(c.signal, c.signalTint, null)
+        Status.INFO -> StatusLook(c.signalText, c.signalTint, null)
     }
 }
 
@@ -640,10 +660,11 @@ private fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
     return this.scale(scale)
 }
 
+val ButtonShape = RoundedCornerShape(18.dp)
 private val ButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
 
-/** What a filled button is for: the signal blue, a green yes, a red no. */
-enum class Tone { SIGNAL, PRESENT, DANGER }
+/** What a filled button is for: the orange action, a green yes, a red no, or plain ink. */
+enum class Tone { SIGNAL, PRESENT, DANGER, INK }
 
 /** The main action. Full pill, one line of words. */
 @Composable
@@ -661,15 +682,16 @@ fun PrimaryButton(
         Tone.SIGNAL -> c.signal
         Tone.PRESENT -> c.present
         Tone.DANGER -> c.refused
+        Tone.INK -> c.ink
     }
     Button(
         onClick = onClick,
         modifier = modifier.defaultMinSize(minHeight = 52.dp).pressScale(source),
         enabled = enabled,
-        shape = RoundedCornerShape(50),
+        shape = ButtonShape,
         contentPadding = ButtonPadding,
         colors = ButtonDefaults.buttonColors(
-            containerColor = bg, contentColor = c.surface.takeIf { tone != Tone.SIGNAL } ?: c.onSignal,
+            containerColor = bg, contentColor = if (tone == Tone.SIGNAL) c.onSignal else c.page,
             disabledContainerColor = c.sunken, disabledContentColor = c.inkSoft,
         ),
         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
@@ -700,7 +722,7 @@ fun SecondaryButton(
         onClick = onClick,
         modifier = modifier.defaultMinSize(minHeight = 48.dp).pressScale(source),
         enabled = enabled,
-        shape = RoundedCornerShape(50),
+        shape = ButtonShape,
         contentPadding = ButtonPadding,
         border = BorderStroke(1.dp, if (!enabled) c.hairline else if (danger) c.refused.copy(alpha = 0.7f) else c.ink.copy(alpha = 0.55f)),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = fg, disabledContentColor = c.inkSoft),
@@ -720,7 +742,7 @@ fun QuietButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    color: Color = App.colors.signal,
+    color: Color = App.colors.signalText,
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -744,9 +766,9 @@ fun OnColorButton(text: String, modifier: Modifier = Modifier, filled: Boolean =
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.defaultMinSize(minHeight = 48.dp).pressScale(source),
-        shape = RoundedCornerShape(50),
+        shape = ButtonShape,
         color = if (filled) Color.White else Color.White.copy(alpha = 0.16f),
-        contentColor = if (filled) c.liveCard else Color.White,
+        contentColor = if (filled) c.hero else Color.White,
         border = if (filled) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
         interactionSource = source,
     ) {

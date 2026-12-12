@@ -1,14 +1,22 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,10 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.attendanz.app.R
 import dev.attendanz.app.ble.BlePermissions
@@ -50,10 +54,10 @@ import kotlinx.coroutines.delay
 
 /** The session this phone is running, if any: live, starting, or just stopped. */
 @Composable
-fun SessionStatus(vm: RunnerViewModel, onShowQr: () -> Unit) {
+fun SessionStatus(vm: RunnerViewModel, onOpen: () -> Unit) {
     val context = LocalContext.current
     when (val s = vm.broadcast.collectAsState().value) {
-        is BroadcastStatus.Live -> LiveCard(s, vm, onShowQr)
+        is BroadcastStatus.Live -> LiveSummary(s.label, vm.checkedIn, vm.students, onOpen)
         is BroadcastStatus.Starting -> Section("Starting ${s.label}…", trailing = {
             QuietButton(onClick = { vm.stopHere(context) }) { ButtonLabel("Cancel") }
         }) {
@@ -311,168 +315,109 @@ fun LectureLine(lec: LectureDto) {
 
 private const val EARLY_START_MILLIS = 15 * 60 * 1000L
 
-/** How the next session is run: its kind (ADR 0015) and whether this phone plays the sound token. */
+/** How the next session is run: its kind (ADR 0015) and which signals this phone sends. */
 @Composable
 private fun SessionOptions(vm: RunnerViewModel) {
     val sound by vm.soundMode.collectAsState()
-    GroupLabel("Next session")
+    Text("What kind of class", style = MaterialTheme.typography.titleSmall)
+    SegmentedChoice(Tier.entries.map { it.label }, Tier.entries.indexOf(vm.tier)) { vm.chooseTier(Tier.entries[it]) }
+    Hint(vm.tier.help)
+    Text("How students check in", style = MaterialTheme.typography.titleSmall)
     GroupCard {
-        Tier.entries.forEachIndexed { i, t ->
-            if (i > 0) RowDivider()
-            ChoiceRow(selected = vm.tier == t, onSelect = { vm.chooseTier(t) }, title = t.label, detail = t.help)
-        }
+        SignalRow(R.drawable.ic_bluetooth, "Bluetooth", "Phones near you") { Pill("Always on", App.colors.ink, tint = App.colors.sunken) }
+        RowDivider()
+        SoundRow(vm, vm.tier, sound)
+        RowDivider()
+        SignalRow(R.drawable.ic_qr, "QR code", "Show it any time during the session") {}
     }
-    SoundChoice(vm, vm.tier, sound)
+    SoundKind(vm, vm.tier, sound)
+    Hint("Bluetooth and sound together make it hard to check in from outside the room.")
 }
 
-/** Off / near-ultrasound / audible. A Test cannot be run without sound. */
+/** Sound on or off, and which sound. A Test cannot be run without it. */
 @Composable
-private fun SoundChoice(vm: RunnerViewModel, tier: Tier, chosen: SoundMode) {
-    GroupLabel("Sound")
-    GroupCard {
-        SoundMode.entries.forEachIndexed { i, m ->
-            if (i > 0) RowDivider()
-            val locked = tier == Tier.TEST && m == SoundMode.OFF
-            ChoiceRow(
-                selected = effectiveSound(tier, chosen) == m,
-                onSelect = { vm.chooseSound(m) },
-                title = m.label,
-                detail = if (locked) "Not for a Test: it needs sound." else null,
-                enabled = !locked,
-            )
-        }
-    }
-    Hint("Near-ultrasound is a sound most people cannot hear. If phones do not pick it up, use the audible one. Keep the media volume up.")
+fun SoundChoice(vm: RunnerViewModel, tier: Tier, chosen: SoundMode) {
+    GroupCard { SoundRow(vm, tier, chosen) }
+    SoundKind(vm, tier, chosen)
 }
 
 @Composable
-private fun ChoiceRow(selected: Boolean, onSelect: () -> Unit, title: String, detail: String?, enabled: Boolean = true) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null, enabled = enabled, colors = RadioButtonDefaults.colors(selectedColor = App.colors.signal))
-        Column(Modifier.padding(start = 12.dp).weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) App.colors.ink else App.colors.inkSoft)
-            if (detail != null) Hint(detail)
-        }
-    }
-}
-
-/** The live card from plain values (so it can be drawn in tests too). */
-@Composable
-fun LiveCardView(
-    course: String,
-    tier: String,
-    checkedIn: Int?,
-    notYet: Int?,
-    instruction: String,
-    broadcasting: Boolean,
-    busy: Boolean,
-    onEnd: () -> Unit,
-    onShowQr: () -> Unit,
-    onMissing: () -> Unit,
-) {
-    val reduced = LocalReducedMotion.current
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = App.colors.liveCard, contentColor = Color.White) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Taking attendance", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
-                    Text(course, style = MaterialTheme.typography.titleMedium)
-                }
-                Pill(tier, Color.White, tint = Color.White.copy(alpha = 0.18f), icon = R.drawable.ic_broadcast)
-            }
-            Box(Modifier.fillMaxWidth().height(210.dp), contentAlignment = Alignment.Center) {
-                SignalRings(active = broadcasting, modifier = Modifier.size(210.dp), color = Color.White)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    AnimatedContent(
-                        targetState = checkedIn,
-                        transitionSpec = {
-                            if (reduced) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            } else {
-                                (slideInVertically(tween(400)) { it } + fadeIn(tween(400))) togetherWith
-                                    (slideOutVertically(tween(400)) { -it } + fadeOut(tween(250)))
-                            }
-                        },
-                        label = "count",
-                    ) { n -> Text(n?.toString() ?: "–", style = MaterialTheme.typography.displayLarge) }
-                    Text("checked in", style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-            if (notYet != null) {
-                Text(
-                    if (notYet == 0) "Everyone has checked in." else "$notYet not checked in yet",
-                    Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Text(instruction, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OnColorButton("End session", Modifier.weight(1f), enabled = !busy, onClick = onEnd)
-                OnColorButton("Show QR code", Modifier.weight(1f), onClick = onShowQr)
-            }
-            OnColorButton("Who's missing", Modifier.fillMaxWidth(), filled = true, onClick = onMissing)
-        }
-    }
-}
-
-/**
- * The rep's live card: the count of students in, rolling up inside the broadcast's rings, how
- * many are still missing, and the three things a rep does during a lecture.
- */
-@Composable
-private fun LiveCard(s: BroadcastStatus.Live, vm: RunnerViewModel, onShowQr: () -> Unit) {
-    val context = LocalContext.current
-    var showMissing by remember { mutableStateOf(false) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(s.window) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1_000)
-        }
-    }
-    val info = vm.running.firstOrNull { it.sessionId == s.sessionId }
-    val secondsLeft = ((s.nextChangeAtMillis - vm.serverNowFrom(now)) / 1000).coerceAtLeast(0)
-    LiveCardView(
-        course = info?.let { "${it.courseCode} · ${it.courseTitle}" } ?: s.label,
-        tier = s.tier.label,
-        checkedIn = vm.checkedIn,
-        notYet = vm.notYet.size.takeIf { vm.register.isNotEmpty() },
-        instruction = if (s.problem == null) {
-            "Keep this phone in the room with Bluetooth on. Code ${s.shortId}, changes in $secondsLeft s."
-        } else {
-            "Paused until the problem below is fixed."
-        },
-        broadcasting = s.problem == null,
-        busy = vm.busy,
-        onEnd = { vm.end(context, s.sessionId) },
-        onShowQr = onShowQr,
-        onMissing = { showMissing = true },
-    )
-    s.problem?.let { Notice(it, NoticeKind.ERROR, icon = R.drawable.ic_bluetooth) }
-    s.soundProblem?.let { Notice(it, NoticeKind.WARNING, icon = R.drawable.ic_speaker) }
-    s.volumeWarning?.let { Notice(it, NoticeKind.WARNING, icon = R.drawable.ic_speaker) }
-    Section("Session settings") {
-        Hint(s.tier.label + if (s.sound != SoundMode.OFF) ", with ${s.sound.label.lowercase()} sound" else ", no sound")
-        val chosen by vm.soundMode.collectAsState()
-        SoundChoice(vm, s.tier, chosen)
-        SecondaryButton(onClick = { vm.stopHere(context) }, modifier = Modifier.fillMaxWidth(), danger = true) {
-            ButtonLabel("Stop broadcasting here")
-        }
-    }
-    if (showMissing) {
-        MissingSheet(
-            vm,
-            sessionId = s.sessionId,
-            course = info?.let { "${it.courseCode}: ${it.courseTitle}" } ?: s.label,
-            whenLabel = dateTimeLabel(info?.startedAt ?: java.time.Instant.now().toString()),
-            onDismiss = { showMissing = false },
+private fun SoundRow(vm: RunnerViewModel, tier: Tier, chosen: SoundMode) {
+    val on = effectiveSound(tier, chosen) != SoundMode.OFF
+    val locked = tier == Tier.TEST
+    val c = App.colors
+    SignalRow(R.drawable.ic_wave, "Sound", if (locked) "A test always needs it" else "A tone that stays in the room") {
+        Switch(
+            checked = on,
+            onCheckedChange = { vm.chooseSound(if (it) SoundMode.NEAR_ULTRASOUND else SoundMode.OFF) },
+            enabled = !locked,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = c.signal, checkedTrackColor = c.ink, checkedBorderColor = c.ink,
+                disabledCheckedThumbColor = c.signal, disabledCheckedTrackColor = c.inkSoft,
+                uncheckedThumbColor = c.surface, uncheckedTrackColor = c.hairline, uncheckedBorderColor = c.hairline,
+            ),
         )
+    }
+}
+
+@Composable
+private fun SoundKind(vm: RunnerViewModel, tier: Tier, chosen: SoundMode) {
+    val now = effectiveSound(tier, chosen)
+    if (now == SoundMode.OFF) return
+    val kinds = listOf(SoundMode.NEAR_ULTRASOUND to "Quiet tone", SoundMode.AUDIBLE to "Chirping")
+    SegmentedChoice(kinds.map { it.second }, kinds.indexOfFirst { it.first == now }) { vm.chooseSound(kinds[it].first) }
+    Hint("Most people cannot hear the quiet tone. Chirping is audible and carries further. Keep the media volume up for both.")
+}
+
+/** A way of checking in: its icon on black, what it is, and its switch. */
+@Composable
+private fun SignalRow(icon: Int, title: String, detail: String, trailing: @Composable () -> Unit) {
+    ListRow(title = title, subtitle = detail, leading = { IconBadge(icon, tint = App.colors.page, background = App.colors.ink) }, trailing = trailing)
+}
+
+/** One of a few choices side by side; the chosen one is a white tile that slides across. */
+@Composable
+fun SegmentedChoice(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val c = App.colors
+    val at by animateFloatAsState(
+        selected.toFloat(),
+        if (LocalReducedMotion.current) tween(0) else spring(dampingRatio = 0.75f, stiffness = 500f),
+        label = "segment",
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth().height(54.dp).clip(ButtonShape).background(c.sunken).padding(4.dp)) {
+        val one = maxWidth / options.size
+        Box(Modifier.offset { IntOffset((one * at).roundToPx(), 0) }.size(one, 46.dp).clip(RoundedCornerShape(14.dp)).background(c.surface))
+        Row {
+            options.forEachIndexed { i, text ->
+                Box(
+                    Modifier.size(one, 46.dp).clip(RoundedCornerShape(14.dp)).selectable(selected = i == selected, role = Role.RadioButton) { onSelect(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CompositionLocalProvider(LocalTextStyle provides if (i == selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge) {
+                        ButtonLabel(text, Modifier.padding(horizontal = 6.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The running session in one black card: the count, and a tap to open the live screen. */
+@Composable
+fun LiveSummary(label: String, checkedIn: Int?, students: Int?, onOpen: () -> Unit) {
+    val c = App.colors
+    Surface(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = c.hero, contentColor = c.onHero) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiveDot()
+                Mono("Live · $label", Modifier.weight(1f), color = c.onHero, caps = true)
+                Icon(painterResource(R.drawable.ic_arrow_right), "Open the live screen", Modifier.size(22.dp), tint = c.signal)
+            }
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(checkedIn?.toString() ?: "–", style = MaterialTheme.typography.displayMedium)
+                Text(if (students == null) "checked in" else "of $students checked in", Modifier.padding(bottom = 8.dp), color = c.heroSoft)
+            }
+            Progress(if (students == null || students == 0) 0f else (checkedIn ?: 0) / students.toFloat(), track = c.heroLine)
+        }
     }
 }

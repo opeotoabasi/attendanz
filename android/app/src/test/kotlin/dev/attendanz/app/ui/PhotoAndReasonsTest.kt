@@ -35,7 +35,7 @@ class PhotoAndReasonsTest {
 
     @Test
     fun theResultSentenceDoesNotRepeatItsTitle() {
-        assertEquals("You are marked present.", outcomeBody("Checked in."))
+        assertEquals("You are marked present. Your class rep can see it now.", outcomeBody("Checked in."))
         assertEquals("A person will review this check-in.", outcomeBody("Recorded. A person will review this check-in."))
         assertEquals("You have already checked in to this session.", outcomeBody("Not recorded: you have already checked in to this session."))
         assertEquals("Saved on this phone.", outcomeBody("Saved on this phone."))

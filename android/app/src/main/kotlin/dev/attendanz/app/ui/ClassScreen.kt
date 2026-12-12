@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 
 /** A page with a back button and a title. */
 @Composable
-fun Page(title: String, onBack: () -> Unit, subtitle: String? = null, content: @Composable () -> Unit) {
+fun Page(title: String, onBack: () -> Unit, subtitle: String? = null, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     AppBackground {
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -45,6 +45,7 @@ fun Page(title: String, onBack: () -> Unit, subtitle: String? = null, content: @
                     Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (subtitle != null) Hint(subtitle)
                 }
+                trailing?.invoke()
             }
             Column(
                 Modifier
@@ -195,8 +196,8 @@ fun ClassScreen(vm: ClassViewModel, onOpenCourse: (String) -> Unit, onBack: () -
                             title = m.name ?: m.email.substringBefore('@'),
                             subtitle = m.matricNo,
                             trailing = when (m.role) {
-                                "rep" -> { { Pill("Class rep", App.colors.signal, tint = App.colors.signalTint) } }
-                                "assistant" -> { { Pill("Assistant rep", App.colors.signal, tint = App.colors.signalTint) } }
+                                "rep" -> { { Pill("Class rep", App.colors.signalText, tint = App.colors.signalTint) } }
+                                "assistant" -> { { Pill("Assistant rep", App.colors.signalText, tint = App.colors.signalTint) } }
                                 else -> null
                             },
                         )
