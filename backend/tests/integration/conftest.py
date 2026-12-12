@@ -14,6 +14,7 @@ from attendanz.clock import FixedClock
 from attendanz.config import Settings
 from attendanz.mailer import MemoryMailer
 from attendanz.main import create_app
+from attendanz.notifier import MemoryNotifier
 from tests.attest import TEST_CA, KeyProps
 from tests.conftest import make_settings
 from tests.phone import FakePhone
@@ -36,6 +37,7 @@ class Api:
     clock: FixedClock
     settings: Settings
     engine: Engine
+    notifier: MemoryNotifier
 
     def sign_in(self, email: str, consent: bool = True) -> dict[str, str]:
         r = self.client.post("/auth/request-code", json={"email": email})
@@ -95,12 +97,24 @@ class Api:
 @pytest.fixture
 def api(clean_db: Engine, database_url: str, clock: FixedClock) -> Iterator[Api]:
     settings = make_settings(database_url)
-    mailer = MemoryMailer()
+    mailer, notifier = MemoryMailer(), MemoryNotifier()
     app = create_app(
-        settings, clock=clock, mailer=mailer, engine=clean_db, attestation_roots=TEST_CA.roots
+        settings,
+        clock=clock,
+        mailer=mailer,
+        notifier=notifier,
+        engine=clean_db,
+        attestation_roots=TEST_CA.roots,
     )
     with TestClient(app, client=("203.0.113.7", 50000)) as client:
-        yield Api(client=client, mailer=mailer, clock=clock, settings=settings, engine=clean_db)
+        yield Api(
+            client=client,
+            mailer=mailer,
+            clock=clock,
+            settings=settings,
+            engine=clean_db,
+            notifier=notifier,
+        )
 
 
 @dataclass

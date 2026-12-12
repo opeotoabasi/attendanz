@@ -1,6 +1,7 @@
 import base64
 import logging
 import os
+from pathlib import Path
 
 from fastapi import FastAPI
 from sqlalchemy import Engine, create_engine
@@ -13,6 +14,7 @@ from attendanz.api import (
     courses,
     devices,
     health,
+    notifications,
     photos,
     register,
     reviews,
@@ -25,6 +27,7 @@ from attendanz.config import Settings, get_settings
 from attendanz.crypto.secretbox import SecretBox
 from attendanz.logging import configure_logging
 from attendanz.mailer import ConsoleMailer, Mailer, SmtpMailer
+from attendanz.notifier import FcmNotifier, NoNotifier, Notifier
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +37,7 @@ def create_app(
     *,
     clock: Clock | None = None,
     mailer: Mailer | None = None,
+    notifier: Notifier | None = None,
     engine: Engine | None = None,
     attestation_roots: frozenset[bytes] | None = None,
 ) -> FastAPI:
@@ -54,6 +58,13 @@ def create_app(
             raise RuntimeError("no email provider configured (ATTENDANZ_SMTP_HOST)")
         else:
             mailer = ConsoleMailer()
+
+    if notifier is None:
+        notifier = (
+            FcmNotifier(Path(settings.fcm_credentials_file))
+            if settings.fcm_credentials_file
+            else NoNotifier()
+        )
 
     key_b64 = settings.session_secret_key.get_secret_value()
     if key_b64:
@@ -76,6 +87,7 @@ def create_app(
     app.state.settings = settings
     app.state.clock = clock or SystemClock()
     app.state.mailer = mailer
+    app.state.notifier = notifier
     app.state.secretbox = box
     # Public keys trusted at the top of a key attestation chain; tests pass their own.
     app.state.attestation_roots = (
@@ -96,6 +108,7 @@ def create_app(
         register,
         reviews,
         photos,
+        notifications,
     ):
         app.include_router(module.router)
     return app

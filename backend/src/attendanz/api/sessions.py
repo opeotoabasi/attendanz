@@ -6,11 +6,13 @@ import os
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from attendanz.api.notifications import notify_session_open
 from attendanz.classes import enrolled_courses, require_course_runner
+from attendanz.config import Settings
 from attendanz.crypto.secretbox import SecretBox
 from attendanz.crypto.token import SECRET_BYTES, WINDOW_SECONDS
 from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, CurrentUser, Student
@@ -36,6 +38,12 @@ class StartSessionIn(BaseModel):
     lecture_id: uuid.UUID | None = None
     tier: Tier = Tier.LECTURE
     relay_enabled: bool = False
+    # How long students can check in. Left out: until it is ended, or the longest allowed.
+    minutes: int | None = Field(default=None, ge=1, le=240)
+
+
+class ExtendIn(BaseModel):
+    minutes: int = Field(ge=1, le=60)
 
 
 class BroadcastOut(BaseModel):
@@ -146,6 +154,8 @@ def _check_lecture(db: DB, lecture_id: uuid.UUID, course_id: uuid.UUID, now: dat
 @router.post("", status_code=status.HTTP_201_CREATED)
 def start_session(
     body: StartSessionIn,
+    request: Request,
+    background: BackgroundTasks,
     user: CurrentUser,
     db: DB,
     clock: AppClock,
@@ -167,6 +177,7 @@ def start_session(
             ClassSession.expires_at > now,
         )
     )
+    expires_at = now + _longest(settings, body.minutes)
     if live is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "this course already has a live session")
 
@@ -189,7 +200,7 @@ def start_session(
         s.started_by = user.id
         s.tier = body.tier
         s.relay_enabled = body.relay_enabled
-        s.expires_at = now + timedelta(hours=settings.session_max_hours)
+        s.expires_at = expires_at
     else:
         session_id = uuid.uuid4()
         secret = os.urandom(SECRET_BYTES)
@@ -203,7 +214,7 @@ def start_session(
             short_id=new_short_id(db, now),
             secret_enc=box.seal(secret, session_id.bytes),
             started_at=now,
-            expires_at=now + timedelta(hours=settings.session_max_hours),
+            expires_at=expires_at,
         )
         db.add(s)
     db.commit()
@@ -215,7 +226,50 @@ def start_session(
         s.tier.value,
         s.lecture_id or "unscheduled",
     )
+    _tell_the_class(request, background, s, now)
     return _broadcast(s, box, now)
+
+
+def _longest(settings: Settings, minutes: int | None) -> timedelta:
+    most = timedelta(hours=settings.session_max_hours)
+    return most if minutes is None else min(timedelta(minutes=minutes), most)
+
+
+def _tell_the_class(
+    request: Request, background: BackgroundTasks, s: ClassSession, now: datetime
+) -> None:
+    state = request.app.state
+    background.add_task(
+        notify_session_open,
+        state.session_factory,
+        state.notifier,
+        s.id,
+        int(now.timestamp() * 1000),
+    )
+
+
+@router.post("/{session_id}/extend")
+def extend_session(
+    session_id: uuid.UUID,
+    body: ExtendIn,
+    user: CurrentUser,
+    db: DB,
+    clock: AppClock,
+    settings: AppSettings,
+) -> SessionOut:
+    """Keep a live session open longer, up to the longest allowed from now."""
+    s = _get_session(db, session_id)
+    course = require_course_runner(db, s.course_id, user)
+    db.refresh(s, with_for_update=True)
+    now = clock.now()
+    if not s.is_live(now):
+        raise HTTPException(status.HTTP_409_CONFLICT, "that session is over; start a new one")
+    s.expires_at = min(
+        s.expires_at + timedelta(minutes=body.minutes), now + _longest(settings, None)
+    )
+    db.commit()
+    log.info("session extended session=%s by=%s minutes=%d", s.id, user.id, body.minutes)
+    return _session_out(s, course)
 
 
 @router.get("/active")

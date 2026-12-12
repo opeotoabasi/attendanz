@@ -378,6 +378,18 @@ class EnrolmentPhoto(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class PushToken(Base):
+    """Where to tell a student that their class is open (ADR 0022). Only if they asked."""
+
+    __tablename__ = "push_tokens"
+
+    token: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class OtpCode(Base):
     __tablename__ = "otp_codes"
 
