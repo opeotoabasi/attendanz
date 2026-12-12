@@ -165,7 +165,7 @@ private fun FrontCamera(onTaken: (ByteArray) -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(MaterialTheme.shapes.medium).background(Color(0xFF15171F))) {
+    Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(MaterialTheme.shapes.medium).background(Color(0xFF15151A))) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
         // A guide for the face: a dashed oval in the middle.
         Box(

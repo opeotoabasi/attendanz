@@ -1,5 +1,8 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithCache
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -36,7 +39,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -82,46 +84,62 @@ fun Radar(
 ) {
     val c = App.colors
     val moving = sweeping && !LocalReducedMotion.current
-    val angle by if (moving) {
+    val angle = if (moving) {
         rememberInfiniteTransition(label = "radar").animateFloat(
             0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "sweep",
         )
     } else {
         remember { mutableFloatStateOf(-45f) }
     }
-    Box(
-        modifier.drawBehind {
-            val r = size.minDimension / 2
-            val line = 1.dp.toPx()
-            if (sweeping) {
-                rotate(angle) {
-                    drawArc(
-                        Brush.sweepGradient(0f to c.signal.copy(alpha = 0f), 0.82f to c.signal.copy(alpha = 0f), 1f to c.signal.copy(alpha = 0.38f), center = center),
-                        startAngle = 290f, sweepAngle = 70f, useCenter = true,
-                        topLeft = Offset(center.x - r, center.y - r), size = Size(2 * r, 2 * r),
-                    )
-                }
-            }
-            if (left != null) {
-                val edge = 4.dp.toPx()
-                val inset = Offset(center.x - r + edge / 2, center.y - r + edge / 2)
-                drawArc(c.signal, -90f, 360f * left().coerceIn(0f, 1f), false, inset, Size(2 * r - edge, 2 * r - edge), style = Stroke(edge, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            }
-            drawCircle(c.ink, r * 0.44f, style = Stroke(line))
-            drawCircle(c.ink.copy(alpha = 0.22f), r * 0.72f, style = Stroke(line))
-            drawCircle(
-                c.ink.copy(alpha = 0.32f), r - line,
-                style = Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 6.dp.toPx()))),
+    // Each part is its own layer, drawn once. Only the beam moves, and it moves by turning its
+    // finished picture, which costs the phone almost nothing a frame.
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (sweeping) Beam(c.signal, 0.38f, Modifier.matchParentSize().graphicsLayer { rotationZ = angle.value })
+        if (left != null) {
+            Box(
+                Modifier.matchParentSize().graphicsLayer {}.drawBehind {
+                    val edge = 4.dp.toPx()
+                    val d = size.minDimension - edge
+                    drawArc(c.signal, -90f, 360f * left().coerceIn(0f, 1f), false, Offset((size.width - d) / 2, (size.height - d) / 2), Size(d, d), style = Stroke(edge, cap = StrokeCap.Round))
+                },
             )
-        },
-        contentAlignment = Alignment.Center,
-    ) {
+        }
+        Rings(c.ink, 0.44f, 0.72f, Modifier.matchParentSize())
         Box(Modifier.size(coreSize).clip(CircleShape).background(c.ink), contentAlignment = Alignment.Center) {
             Icon(painterResource(icon), null, Modifier.size(coreSize * 0.45f), tint = c.page)
         }
         content()
     }
 }
+
+/** The radar's three rings; [inner] and [middle] are parts of its radius. Drawn once. */
+@Composable
+internal fun Rings(color: Color, inner: Float, middle: Float, modifier: Modifier) = Box(
+    modifier.graphicsLayer {}.drawWithCache {
+        val r = size.minDimension / 2
+        val line = Stroke(1.dp.toPx())
+        val dashes = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 6.dp.toPx())))
+        onDrawBehind {
+            drawCircle(color, r * inner, style = line)
+            drawCircle(color.copy(alpha = 0.22f), r * middle, style = line)
+            drawCircle(color.copy(alpha = 0.32f), r - line.width, style = dashes)
+        }
+    },
+)
+
+/** The beam, its bright edge pointing right. [modifier] turns it. */
+@Composable
+internal fun Beam(color: Color, strength: Float, modifier: Modifier) = Box(
+    modifier.drawWithCache {
+        val r = size.minDimension / 2
+        val middle = Offset(size.width / 2, size.height / 2)
+        val faint = color.copy(alpha = 0f)
+        val brush = Brush.sweepGradient(0f to faint, 0.80f to faint, 1f to color.copy(alpha = strength), center = middle)
+        onDrawBehind {
+            drawArc(brush, startAngle = 288f, sweepAngle = 72f, useCenter = true, topLeft = Offset(middle.x - r, middle.y - r), size = Size(2 * r, 2 * r))
+        }
+    },
+)
 
 /** A class the phone can hear: an orange dot with its course code, springing in. */
 @Composable

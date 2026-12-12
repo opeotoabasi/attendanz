@@ -32,7 +32,7 @@ private const val TEST_MILLIS = 120_000L
  */
 @Composable
 fun SoundTestCard(soundIn: () -> SoundIn) {
-    if (!BuildConfig.DEBUG) return
+    if (!BuildConfig.TEST_TOOLS) return
     val context = LocalContext.current
     var running by remember { mutableStateOf(false) }
     var lines by remember { mutableStateOf(emptyList<SoundTestLine>()) }

@@ -53,10 +53,21 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // A changeable server address and the sound test.
+            buildConfigField("boolean", "TEST_TOOLS", "true")
             buildConfigField("String", "API_BASE_URL", "\"${prop("attendanz.apiBaseUrl.debug")}\"")
             firebaseFields("dev.attendanz.app.debug").forEach { (k, v) -> buildConfigField("String", k, "\"$v\"") }
         }
+        // The debug app for real phones: the same id, signature, server and tools, but not
+        // debuggable, because Android runs debuggable apps several times slower. Build with
+        // :app:assemblePilot; it updates an installed debug app in place.
+        create("pilot") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            matchingFallbacks += "release"
+        }
         release {
+            buildConfigField("boolean", "TEST_TOOLS", "false")
             buildConfigField("String", "API_BASE_URL", "\"${prop("attendanz.apiBaseUrl.release")}\"")
             firebaseFields("dev.attendanz.app").forEach { (k, v) -> buildConfigField("String", k, "\"$v\"") }
             optimization {
@@ -72,6 +83,8 @@ android {
         compose = true
         buildConfig = true
     }
+    // Plain HTTP to this phone's own loopback address, as in debug.
+    sourceSets.getByName("pilot").res.directories.add("src/debug/res")
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }

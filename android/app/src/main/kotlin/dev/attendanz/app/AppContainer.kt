@@ -58,7 +58,7 @@ class AppContainer(val app: Application) {
     private var savedOffset = 0L
 
     /** Fixed in release builds; a debug build can be pointed elsewhere (ServerAddress). */
-    val serverAddress = ServerAddress(BuildConfig.API_BASE_URL, editable = BuildConfig.DEBUG)
+    val serverAddress = ServerAddress(BuildConfig.API_BASE_URL, editable = BuildConfig.TEST_TOOLS)
 
     val api = buildApi(BuildConfig.API_BASE_URL, tokens, clock, serverAddress) { offset ->
         if (abs(offset - savedOffset) > 250) {

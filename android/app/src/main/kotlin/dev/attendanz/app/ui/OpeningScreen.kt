@@ -19,15 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
@@ -88,31 +85,29 @@ fun OpeningView(turn: () -> Float, leave: () -> Float) {
             },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                Modifier.size(280.dp).drawBehind {
-                    val t = turn()
-                    val r = size.minDimension / 2
-                    val line = 1.dp.toPx()
-                    drawCircle(c.ink, r * 0.40f, style = Stroke(line))
-                    drawCircle(c.ink.copy(alpha = 0.22f), r * 0.70f, style = Stroke(line))
-                    drawCircle(c.ink.copy(alpha = 0.32f), r - line, style = Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 6.dp.toPx()))))
-                    // The beam is round by 80% of the time; the last student has the rest to be ticked.
-                    val beam = (t / 0.80f).coerceAtMost(1f)
-                    val fade = 1f - ((t - 0.80f) / 0.12f).coerceIn(0f, 1f)
-                    rotate(BEAM_FROM + beam * 360f) {
-                        drawArc(
-                            Brush.sweepGradient(0f to c.signal.copy(alpha = 0f), 0.78f to c.signal.copy(alpha = 0f), 1f to c.signal.copy(alpha = 0.42f * fade), center = center),
-                            startAngle = 280f, sweepAngle = 80f, useCenter = true,
-                            topLeft = Offset(center.x - r, center.y - r), size = Size(2 * r, 2 * r),
-                        )
-                    }
-                    drawCircle(c.ink, 26.dp.toPx())
-                    // The logo's square, beating once a round.
-                    val square = 13.dp.toPx() * (1f + 0.16f * kotlin.math.sin(t * Math.PI.toFloat()))
-                    drawRect(c.signal, Offset(center.x - square / 2, center.y - square / 2), Size(square, square))
-                    Found.forEachIndexed { i, spot -> student(center + spot.offset(r), foundAt(t, i), c.signal, c.present, c.page) }
-                },
-            )
+            Box(Modifier.size(280.dp)) {
+                Rings(c.ink, 0.40f, 0.70f, Modifier.matchParentSize())
+                // The beam is round by 80% of the time; the last student has the rest to be ticked.
+                Beam(
+                    c.signal, 0.42f,
+                    Modifier.matchParentSize().graphicsLayer {
+                        val t = turn()
+                        rotationZ = BEAM_FROM + (t / 0.80f).coerceAtMost(1f) * 360f
+                        alpha = 1f - ((t - 0.80f) / 0.12f).coerceIn(0f, 1f)
+                    },
+                )
+                Box(
+                    Modifier.matchParentSize().graphicsLayer {}.drawBehind {
+                        val t = turn()
+                        val r = size.minDimension / 2
+                        drawCircle(c.ink, 26.dp.toPx())
+                        // The logo's square, beating once a round.
+                        val square = 13.dp.toPx() * (1f + 0.16f * kotlin.math.sin(t * Math.PI.toFloat()))
+                        drawRect(c.signal, Offset(center.x - square / 2, center.y - square / 2), Size(square, square))
+                        Found.forEachIndexed { i, spot -> student(center + spot.offset(r), foundAt(t, i), c.signal, c.present, c.page) }
+                    },
+                )
+            }
             Spacer(Modifier.height(36.dp))
             Wordmark()
             Spacer(Modifier.height(4.dp))

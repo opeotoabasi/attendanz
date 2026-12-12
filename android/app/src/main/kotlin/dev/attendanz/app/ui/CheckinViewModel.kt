@@ -1,5 +1,8 @@
 package dev.attendanz.app.ui
 
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -206,12 +209,12 @@ class CheckinViewModel(
                 val source = soundIn()
                 val ears = SoundEars(source.sampleRate)
                 withTimeoutOrNull(SCAN_MILLIS) {
-                    source.chunks().collect { chunk ->
-                        ears.feed(chunk)?.let { frame ->
-                            val heard = HeardSignal.fromSound(frame, c.clock)
-                            soundHeard[heard.shortId] = heard
-                            updateNearby()
-                        }
+                    // Decoding takes tens of milliseconds twice a second. Never on the main
+                    // thread: it froze the radar each time.
+                    source.chunks().mapNotNull { ears.feed(it) }.flowOn(Dispatchers.Default).collect { frame ->
+                        val heard = HeardSignal.fromSound(frame, c.clock)
+                        soundHeard[heard.shortId] = heard
+                        updateNearby()
                     }
                 }
             } catch (e: IllegalStateException) {

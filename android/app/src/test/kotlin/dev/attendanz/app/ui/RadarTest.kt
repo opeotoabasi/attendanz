@@ -64,4 +64,13 @@ class RadarTest {
         assertEquals(listOf(Tab.TODAY, Tab.CLASS, Tab.ME), tabsFor(runs = true))
         assertEquals(listOf(Tab.TODAY, Tab.HISTORY, Tab.ME), tabsFor(runs = false))
     }
+
+    @Test
+    fun theIslandsHighlightStretchesOnTheWayAndIsWholeOnArrival() {
+        assertEquals(0f to 1f, dropAt(0f))
+        assertEquals(2f to 3f, dropAt(2f))
+        val (start, end) = dropAt(0.5f)
+        assertEquals(0.25f, start, 0.001f)
+        assertEquals(1.75f, end, 0.001f)
+    }
 }

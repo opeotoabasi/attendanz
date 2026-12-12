@@ -99,7 +99,7 @@ fun QrScanScreen(onText: (String) -> Boolean, onDone: () -> Unit, onBack: () -> 
     }
 
     Page("Scan QR", onBack) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium).background(Color(0xFF15171F))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium).background(Color(0xFF15151A))) {
             AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
             // Four corner brackets: where to put the code.
             Box(

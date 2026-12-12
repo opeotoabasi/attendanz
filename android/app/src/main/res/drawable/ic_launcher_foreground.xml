@@ -1,11 +1,10 @@
-<!-- The radar from the opening screen: an orange square in the middle, rings around it. -->
+<!-- The logo (LogoMark in AppShell.kt): the radar's ring open at one corner, the rep's square in
+     the middle, and a student found in the gap. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#F0EFEA" android:strokeWidth="3" android:fillColor="#00000000"
-        android:strokeAlpha="0.35" android:pathData="M54,25 A29,29 0 1,1 53.99,25 Z" />
-    <path android:strokeColor="#F0EFEA" android:strokeWidth="3.5" android:fillColor="#00000000"
-        android:strokeAlpha="0.85" android:pathData="M54,37 A17,17 0 1,1 53.99,37 Z" />
-    <path android:fillColor="#F05A22" android:pathData="M47,47 H61 V61 H47 Z" />
-    <path android:fillColor="#F05A22" android:pathData="M74.5,28.5 A5,5 0 1,1 74.49,28.5 Z" />
+    <path android:strokeColor="#F0EFEA" android:strokeWidth="5.4" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M54,30 A24,24 0 1,0 78,54" />
+    <path android:fillColor="#F05A22" android:pathData="M45,45 H63 V63 H45 Z" />
+    <path android:fillColor="#F05A22" android:pathData="M72,30.2 A5.8,5.8 0 1,1 71.99,30.2 Z" />
 </vector>

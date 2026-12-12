@@ -1,22 +1,26 @@
 package dev.attendanz.app.ui
 
+import kotlinx.coroutines.flow.filterNotNull
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Size
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +40,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,11 +58,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +76,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.attendanz.app.R
@@ -102,8 +102,8 @@ val EnterEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 val ExitEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
 /**
- * The main screen: a fixed top bar (clear of the camera and the status icons), the current tab
- * scrolling beneath it, and the island floating over the bottom. Reps get the round Start
+ * The main screen: a fixed top bar (clear of the camera and the status icons), the tabs side by
+ * side beneath it (swipe, or tap the island), each scrolling on its own, and the island floating over the bottom. Reps get the round Start
  * button beside the island, on its own, so the tabs never squeeze.
  */
 @Composable
@@ -117,23 +117,23 @@ fun MainShell(
     content: @Composable ColumnScope.(Tab) -> Unit,
 ) {
     val reduced = LocalReducedMotion.current
+    val tabs = tabsFor(runs)
+    val index = tabs.indexOf(tab).coerceAtLeast(0)
+    val pager = rememberPagerState(initialPage = index) { tabs.size }
+    val choose by rememberUpdatedState(onTab)
+    val places by rememberUpdatedState(tabs)
+    // A tap moves the pages; a swipe moves them first, and the tab follows once they rest.
+    LaunchedEffect(index) {
+        if (pager.currentPage != index) if (reduced) pager.scrollToPage(index) else pager.animateScrollToPage(index, animationSpec = tween(320, easing = EnterEasing))
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { if (pager.isScrollInProgress) null else pager.currentPage }.drop(1).filterNotNull().collect { choose(places[it]) }
+    }
     AppBackground {
         Column(Modifier.fillMaxSize()) {
             TopBar(name, runs, onMe = if (tab == Tab.ME) null else { { onTab(Tab.ME) } })
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = {
-                    val forward = targetState.ordinal > initialState.ordinal
-                    if (reduced) {
-                        fadeIn(tween(100)) togetherWith fadeOut(tween(100))
-                    } else {
-                        (fadeIn(tween(220, easing = EnterEasing)) + slideInHorizontally(tween(220, easing = EnterEasing)) { if (forward) 48 else -48 }) togetherWith
-                            fadeOut(tween(120, easing = ExitEasing))
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                label = "tab",
-            ) { shown ->
+            // The neighbour is kept ready, so the first swipe does not stumble.
+            HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1, verticalAlignment = Alignment.Top, key = { tabs[it] }) { page ->
                 Column(
                     Modifier
                         .fillMaxSize()
@@ -142,7 +142,7 @@ fun MainShell(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Spacer(Modifier.height(4.dp))
-                    content(shown)
+                    content(tabs[page])
                     Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars).height(IslandClearance))
                 }
             }
@@ -152,7 +152,7 @@ fun MainShell(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            GlassIsland(tabsFor(runs), tab, onTab)
+            GlassIsland(tabs, pager.currentPage, at = { pager.currentPage + pager.currentPageOffsetFraction }, onTab)
             if (runs) StartButton(live = broadcast is BroadcastStatus.Live, onClick = onStartSession)
         }
     }
@@ -179,11 +179,29 @@ private fun TopBar(name: String?, runs: Boolean, onMe: (() -> Unit)?) {
     }
 }
 
-/** An orange square and the app's name: the whole logo. */
+/**
+ * The logo: the radar's ring open at one corner, the rep's square in the middle, and a student
+ * found in the gap. The same drawing as ic_launcher_foreground and ic_notice.
+ */
+@Composable
+fun LogoMark(modifier: Modifier = Modifier) {
+    val c = App.colors
+    Box(
+        modifier.drawBehind {
+            val u = size.minDimension / 60f // the mark is 60 units across
+            val ring = 27f * u
+            drawArc(c.ink, 0f, 270f, false, Offset(center.x - ring, center.y - ring), Size(2 * ring, 2 * ring), style = Stroke(6f * u, cap = StrokeCap.Round))
+            drawRect(c.signal, Offset(center.x - 10f * u, center.y - 10f * u), Size(20f * u, 20f * u))
+            drawCircle(c.signal, 6.5f * u, Offset(center.x + 20f * u, center.y - 20f * u))
+        },
+    )
+}
+
+/** The logo and the app's name. */
 @Composable
 fun Wordmark(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(12.dp).background(App.colors.signal))
+        LogoMark(Modifier.size(24.dp))
         Text("attendanz", style = MaterialTheme.typography.titleLarge, maxLines = 1)
     }
 }
@@ -226,33 +244,28 @@ fun Modifier.glass(shape: Shape, elevation: Dp = 18.dp): Modifier {
 private val ItemWidth = 80.dp
 
 /**
- * The floating island. The tint behind the chosen tab moves like a drop of liquid: its leading
- * edge sets off first and the trailing edge catches up, so it stretches on the way and settles
- * round. With animations off, it fades between tabs instead of travelling.
+ * Where the island's highlight starts and ends, in tabs, when the pages stand at [at] (0 is the
+ * first, 0.5 halfway to the second). Like a drop of liquid, its leading edge runs ahead and its
+ * trailing edge catches up, so it stretches on the way and is round again on arrival.
  */
-@Composable
-private fun GlassIsland(tabs: List<Tab>, tab: Tab, onTab: (Tab) -> Unit, modifier: Modifier = Modifier) {
-    val index = tabs.indexOf(tab).coerceAtLeast(0)
-    val last = remember { mutableIntStateOf(index) }
-    val right = index >= last.intValue
-    SideEffect { last.intValue = index }
-    val reduced = LocalReducedMotion.current
-    val fast = spring<Dp>(dampingRatio = 0.75f, stiffness = 700f)
-    val slow = spring<Dp>(dampingRatio = 0.8f, stiffness = 230f)
-    val target = ItemWidth * index
-    val start by animateDpAsState(target, if (reduced) tween(0) else if (right) slow else fast, label = "start")
-    val end by animateDpAsState(target + ItemWidth, if (reduced) tween(0) else if (right) fast else slow, label = "end")
+fun dropAt(at: Float): Pair<Float, Float> {
+    val from = kotlin.math.floor(at)
+    val f = at - from
+    return (from + f * f) to (from + 1 + f * (2 - f))
+}
 
+/** The floating island. Its highlight follows the pages, so it moves with the finger. */
+@Composable
+private fun GlassIsland(tabs: List<Tab>, nearest: Int, at: () -> Float, onTab: (Tab) -> Unit, modifier: Modifier = Modifier) {
+    val color = App.colors.onHero
     Box(modifier.glass(RoundedCornerShape(34.dp)).padding(6.dp)) {
-        Box(
-            Modifier
-                .offset { IntOffset(start.roundToPx(), 0) }
-                .width(end - start)
-                .height(56.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(App.colors.onHero),
-        )
-        Row { tabs.forEach { t -> IslandItem(t, t == tab) { onTab(t) } } }
+        Row(
+            Modifier.drawBehind {
+                val (start, end) = dropAt(at().coerceIn(0f, tabs.size - 1f))
+                val item = ItemWidth.toPx()
+                drawRoundRect(color, Offset(start * item, 0f), Size((end - start) * item, size.height), CornerRadius(28.dp.toPx()))
+            },
+        ) { tabs.forEachIndexed { i, t -> IslandItem(t, i == nearest) { onTab(t) } } }
     }
 }
 

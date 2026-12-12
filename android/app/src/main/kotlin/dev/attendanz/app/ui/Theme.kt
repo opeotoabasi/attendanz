@@ -162,18 +162,13 @@ object App {
     val colors: AppColors @Composable get() = LocalAppColors.current
 }
 
-/** Accepted, present. */
-val Leaf: Color @Composable get() = App.colors.present
-
-/** Waiting for a person to review. */
-val Amber: Color @Composable get() = App.colors.review
-
-/** The action colour. */
-val Cobalt: Color @Composable get() = App.colors.signal
-
 private fun scheme(c: AppColors, dark: Boolean) = (if (dark) darkColorScheme() else lightColorScheme()).copy(
     primary = c.signal, onPrimary = c.onSignal, primaryContainer = c.signalTint, onPrimaryContainer = c.signalText,
-    secondary = c.inkSoft, onSecondary = c.surface, tertiary = c.review,
+    // Every role is set: Material's own defaults are purple.
+    inversePrimary = c.signal, surfaceTint = c.signal,
+    secondary = c.inkSoft, onSecondary = c.surface, secondaryContainer = c.signalTint, onSecondaryContainer = c.signalText,
+    tertiary = c.review, onTertiary = c.surface, tertiaryContainer = c.reviewTint, onTertiaryContainer = c.review,
+    inverseSurface = c.ink, inverseOnSurface = c.page, surfaceBright = c.surface, surfaceDim = c.sunken,
     background = c.page, onBackground = c.ink, surface = c.surface, onSurface = c.ink,
     surfaceVariant = c.sunken, onSurfaceVariant = c.inkSoft, outline = c.inkSoft, outlineVariant = c.hairline,
     error = c.refused, onError = c.surface, errorContainer = c.refusedTint, onErrorContainer = c.refused,

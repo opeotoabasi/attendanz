@@ -1,5 +1,7 @@
 package dev.attendanz.app.broadcast
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import dev.attendanz.app.prepared.PreparedWorker
 import android.app.Notification
 import android.app.NotificationChannel
@@ -126,7 +128,10 @@ class BroadcastService : LifecycleService() {
                 val profile = effectiveSound(tier, chosen).profile ?: return@collectLatest
                 soundProblem = null
                 try {
-                    SoundBroadcaster(schedule, AndroidSoundOut(), SoundModem(SOUND_SAMPLE_RATE, profile)).run()
+                    // Making the sound is heavy; on the main thread it made the live radar stutter.
+                    withContext(Dispatchers.Default) {
+                        SoundBroadcaster(schedule, AndroidSoundOut(), SoundModem(SOUND_SAMPLE_RATE, profile)).run()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -260,7 +265,8 @@ class BroadcastService : LifecycleService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notice)
+            .setColor(getColor(R.color.signal))
             .setContentTitle("Taking attendance")
             .setContentText("Broadcasting for $label. Keep this phone in the room.")
             .setContentIntent(open)

@@ -88,6 +88,8 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 ## Interface (2026-12-12, second redesign the same day)
 - The owner's second design: paper, ink black and one orange; Bricolage Grotesque for titles, IBM Plex Sans for text, IBM Plex Mono for facts (bundled, SIL OFL, licences in `android/licenses/`). Tokens and components in `android/.../ui/Theme.kt`. Every status is colour + glyph + word. Button labels never wrap: they shrink to 13sp at most.
 - Black floating island with three tabs: Today, History, Me (reps: Today, Class, Me), and the rep's round orange Start/Live button beside it.
+- Tabs change by swiping or tapping; the island's highlight follows the finger. Logo: the radar's ring open at one corner, an orange square, and a student found in the gap (`LogoMark`, `ic_launcher_foreground`, `ic_notice`: change together).
+- Phones get the `pilot` build (`:app:assemblePilot`): the debug app but not debuggable, so it runs smoothly. Heavy work (sound) never runs on the main thread.
 - Check in listens for Bluetooth and sound together, on its own page with a radar; the result floods the screen. The radar shows no distance or direction: phones cannot measure them.
 - Rep's live screen: each arrival pops up on the radar as a circle with the first name and flies into the count. It asks `GET /sessions/{id}/arrivals` every 3 s (newest only, to spare data).
 - Opening radar (finds students, ticks them; skipped when opened from a notice). Screens clear the status bar and camera with `topClearance()`.

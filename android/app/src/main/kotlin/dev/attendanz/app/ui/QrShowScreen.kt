@@ -69,7 +69,7 @@ fun QrShowScreen(status: StateFlow<BroadcastStatus>, onBack: () -> Unit) {
         // Always black on white, whatever the theme: scanners need the contrast.
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium).background(Color.White)
-                .border(2.dp, Color(0xFF15171F), MaterialTheme.shapes.medium).padding(12.dp),
+                .border(2.dp, Color(0xFF15151A), MaterialTheme.shapes.medium).padding(12.dp),
         ) {
             Image(bitmap = image, contentDescription = "QR code for ${live.label}", filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
         }
