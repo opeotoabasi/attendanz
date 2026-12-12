@@ -6,11 +6,13 @@ from datetime import date, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from attendanz import pdf, register
-from attendanz.classes import get_class, get_course, require_course_runner
-from attendanz.deps import DB, AppClock, AppSettings, CurrentUser
-from attendanz.models import ClassSession, Course, Tier
+from attendanz.classes import enrolled_courses, get_class, get_course, require_course_runner
+from attendanz.deps import DB, AppClock, AppSettings, CurrentUser, Student
+from attendanz.models import Checkin, ClassSession, Course, SchoolClass, Tier, User
+from attendanz.timetable import WAT
 
 router = APIRouter(tags=["register"])
 
@@ -91,6 +93,112 @@ def session_register(session_id: uuid.UUID, user: CurrentUser, db: DB) -> list[R
         )
         for e in register.session_entries(db, course, s)
     ]
+
+
+class ArrivalOut(BaseModel):
+    checkin_id: uuid.UUID
+    name: str | None
+    matric_no: str | None
+    received_at: datetime
+    state: register.State
+
+
+class ArrivalsOut(BaseModel):
+    students: int
+    checked_in: int
+    to_review: int
+    arrivals: list[ArrivalOut]  # newest first
+
+
+@router.get("/sessions/{session_id}/arrivals")
+def session_arrivals(
+    session_id: uuid.UUID, user: CurrentUser, db: DB, after: datetime | None = None
+) -> ArrivalsOut:
+    """Who has just checked in, for the rep's live screen: small enough to ask for every few
+    seconds. `after` leaves out earlier ones (at most 50 are listed). Ask for a little overlap
+    and skip the ids already seen: a check-in is dated when it arrives, not when it is saved."""
+    if after is not None and after.tzinfo is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "after needs a time zone")
+    course, s = _session(db, session_id, user)
+    states = [
+        register.state_of(c)
+        for c in db.scalars(select(Checkin).where(Checkin.session_id == session_id))
+    ]
+    students, _ = register.register(db, course, [s])
+    newest = select(Checkin, User).join(User, User.id == Checkin.user_id)
+    newest = newest.where(Checkin.session_id == session_id)
+    if after is not None:
+        newest = newest.where(Checkin.received_at > after)
+    rows = db.execute(newest.order_by(Checkin.received_at.desc()).limit(50)).all()
+    return ArrivalsOut(
+        students=len(students),
+        checked_in=len(states),
+        to_review=states.count("to_review"),
+        arrivals=[
+            ArrivalOut(
+                checkin_id=c.id,
+                name=u.name,
+                matric_no=u.matric_no,
+                received_at=c.received_at,
+                state=register.state_of(c),
+            )
+            for c, u in rows
+        ],
+    )
+
+
+class MyCourseOut(BaseModel):
+    course_id: uuid.UUID
+    code: str
+    title: str
+    held: int
+    present: int
+    to_review: int
+
+
+@router.get("/me/attendance")
+def my_attendance(user: Student, db: DB, clock: AppClock) -> list[MyCourseOut]:
+    """My own attendance in each course I take: classes held this semester (all of them if the
+    class has no semester dates) and how many I was accepted at. A session still open counts
+    only once I have checked in to it."""
+    now = clock.now()
+    out = []
+    courses = db.scalars(
+        select(Course).where(Course.id.in_(enrolled_courses(user))).order_by(Course.code)
+    ).all()
+    for course in courses:
+        klass = get_class(db, course.class_id)
+        sessions = {
+            s.id: s
+            for s in register.held_sessions(db, course)
+            if _in_semester(s.started_at.astimezone(WAT).date(), klass)
+        }
+        mine = {
+            c.session_id: register.state_of(c)
+            for c in db.scalars(
+                select(Checkin).where(
+                    Checkin.user_id == user.id, Checkin.session_id.in_(list(sessions))
+                )
+            )
+        }
+        held = [s for s in sessions.values() if s.id in mine or s.closes_at() <= now]
+        out.append(
+            MyCourseOut(
+                course_id=course.id,
+                code=course.code,
+                title=course.title,
+                held=len(held),
+                present=list(mine.values()).count("present"),
+                to_review=list(mine.values()).count("to_review"),
+            )
+        )
+    return out
+
+
+def _in_semester(day: date, klass: SchoolClass) -> bool:
+    if klass.semester_start is None or klass.semester_end is None:
+        return True
+    return klass.semester_start <= day <= klass.semester_end
 
 
 @router.get("/sessions/{session_id}/register.csv")

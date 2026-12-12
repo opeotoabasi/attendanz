@@ -47,6 +47,8 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/sessions/{id}/checkins` | rep, assistant | The check-ins of a session |
 | GET | `/courses/{id}/sessions` | rep, assistant | Sessions held for the course, newest first, with counts |
 | GET | `/sessions/{id}/register` | rep, assistant | Everyone on the course: `present`, `to_review`, `not_accepted` or `absent` |
+| GET | `/sessions/{id}/arrivals?after=` | rep, assistant | Totals and the newest check-ins (at most 50) since a moment, for the live screen; names and matric numbers, no emails |
+| GET | `/me/attendance` | student | My own classes held and attended, per course, this semester |
 | GET | `/sessions/{id}/register.csv` | rep, assistant | The same as a CSV file |
 | GET | `/courses/{id}/register.csv` | rep, assistant | One row a student, one column a session, and totals |
 | GET | `/sessions/{id}/register.pdf` | rep, assistant | The printed sheet for one class (ADR 0021). `absent=true` lists absent students |

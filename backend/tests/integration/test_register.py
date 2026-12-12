@@ -73,3 +73,52 @@ def test_only_reps_and_assistants(api: Api, course: Course) -> None:
         f"/courses/{course.id}/sessions",
     ):
         assert api.client.get(url, headers=headers).status_code == 403, url
+
+
+def test_arrivals_are_newest_first_and_can_skip_earlier_ones(api: Api, course: Course) -> None:
+    session, headers = _attend(api, course)
+    url = f"/sessions/{session.id}/arrivals"
+    first = api.client.get(url, headers=course.rep).json()
+    assert (first["students"], first["checked_in"], first["to_review"]) == (4, 1, 0)
+    [bello] = first["arrivals"]
+    assert (bello["matric_no"], bello["state"]) == ("CSC/2021/045", "present")
+    assert "email" not in bello
+
+    api.clock.advance(seconds=20)
+    other, phone = api.sign_in(STUDENT2), FakePhone()
+    api.bind(other, phone)
+    api.checkin(other, phone.checkin(session=session, window=window_at(api.clock.now())))
+    both = api.client.get(url, headers=course.rep).json()
+    assert [a["matric_no"] for a in both["arrivals"]] == ["CSC/2021/067", "CSC/2021/045"]
+    later = api.client.get(url, params={"after": bello["received_at"]}, headers=course.rep).json()
+    assert [a["matric_no"] for a in later["arrivals"]] == ["CSC/2021/067"]
+    assert later["checked_in"] == 2  # the totals are always of everyone
+
+    assert api.client.get(url, headers=headers).status_code == 403
+    naive = api.client.get(url, params={"after": "2026-12-03T09:00:00"}, headers=course.rep)
+    assert naive.status_code == 422
+
+
+def test_a_student_sees_their_own_attendance(api: Api, course: Course) -> None:
+    session, headers = _attend(api, course)
+    absent = api.sign_in(STUDENT2)
+
+    def mine(who: dict[str, str]) -> tuple[int, int]:
+        [row] = api.client.get("/me/attendance", headers=who).json()
+        assert row["code"] == "CSC401"
+        return row["held"], row["present"]
+
+    # While the session is open, only those already in have it counted.
+    assert mine(headers) == (1, 1)
+    assert mine(absent) == (0, 0)
+    api.client.post(f"/sessions/{session.id}/end", headers=course.rep)
+    assert mine(absent) == (1, 0)
+
+    # Classes outside the semester dates are left out.
+    r = api.client.patch(
+        f"/classes/{course.class_id}",
+        json={"semester_start": "2027-01-11", "semester_end": "2027-04-30"},
+        headers=course.rep,
+    )
+    assert r.status_code == 200, r.text
+    assert mine(headers) == (0, 0)
