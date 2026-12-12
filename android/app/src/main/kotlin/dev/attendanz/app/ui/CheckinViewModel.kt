@@ -215,6 +215,11 @@ class CheckinViewModel(
         }
     }
 
+    /** Back to the radar after a result has been read. */
+    fun clearOutcome() {
+        outcome = null
+    }
+
     /** A message for the screen, from outside the view model (a refused permission). */
     fun say(message: String) {
         error = message

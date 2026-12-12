@@ -1,49 +1,62 @@
 package dev.attendanz.app.ui
 
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import dev.attendanz.app.R
 
 /** The student's class, or how to set it up with a rep code (ADR 0013). */
 @Composable
 fun ClassCard(vm: ClassViewModel, onManage: () -> Unit) {
     when (val s = vm.state) {
-        ClassState.Loading -> Section("Your class") { CircularProgressIndicator() }
-        is ClassState.Failed -> Section("Your class") {
+        ClassState.Loading -> Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) {
+            CircularProgressIndicator(color = App.colors.signal)
+        }
+        is ClassState.Failed -> {
             ErrorText(s.message)
-            QuietButton(onClick = vm::refresh) { Text("Try again") }
+            QuietButton(onClick = vm::refresh) { ButtonLabel("Try again") }
         }
-        ClassState.NotSetUp -> Section("Your class") {
-            Text("Your class rep has not set up your class yet. When they do, your courses and timetable appear here by themselves.")
-            QuietButton(onClick = vm::refresh, enabled = !vm.busy) { Text("Refresh") }
-            ClaimForm(vm)
-        }
-        is ClassState.Ready -> Section(s.klass.name) {
-            val k = s.klass
-            Text(
-                when (k.myRole) {
-                    "rep" -> "You are the class rep."
-                    "assistant" -> "You are an assistant rep." + (k.repName?.let { " Class rep: $it." } ?: "")
-                    else -> k.repName?.let { "Class rep: $it" } ?: "No class rep at the moment."
-                },
+        ClassState.NotSetUp -> {
+            EmptyState(
+                R.drawable.ic_users,
+                "Your class is not set up",
+                "Your class rep has not set up your class yet. Ask them to, then check again.",
+                action = { SecondaryButton(onClick = vm::refresh, enabled = !vm.busy) { ButtonLabel("Refresh") } },
             )
-            if (k.runs) PrimaryButton(onClick = onManage) { Text("Manage class") } else ClaimForm(vm, compact = true)
+            ClaimForm(vm, compact = true)
+        }
+        is ClassState.Ready -> {
+            val k = s.klass
+            GroupCard {
+                ListRow(
+                    title = k.name,
+                    subtitle = when (k.myRole) {
+                        "rep" -> "You are the class rep."
+                        "assistant" -> "You are an assistant rep." + (k.repName?.let { " Class rep: $it." } ?: "")
+                        else -> k.repName?.let { "Class rep: $it" } ?: "No class rep at the moment."
+                    },
+                    leading = { Avatar(k.name, 44.dp) },
+                )
+                if (k.runs) {
+                    PrimaryButton(onClick = onManage, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                        ButtonLabel("Manage class")
+                    }
+                }
+            }
+            if (!k.runs) ClaimForm(vm, compact = true)
         }
     }
 }
@@ -54,57 +67,42 @@ private fun ClaimForm(vm: ClassViewModel, compact: Boolean = false) {
     var open by remember { mutableStateOf(!compact) }
     var code by remember { mutableStateOf("") }
     if (!open) {
-        QuietButton(onClick = { open = true }) { Text("I have a class rep code") }
+        QuietButton(onClick = { open = true }) { ButtonLabel("I have a class rep code") }
         return
     }
-    Text(
-        "Class rep? Enter the code you were given. It works once, and only for your own class.",
-        style = MaterialTheme.typography.bodySmall,
-    )
-    OutlinedTextField(
-        value = code,
-        onValueChange = { code = it.uppercase().take(24) },
-        label = { Text("Rep code, e.g. EEG25-K7QM-4XHD") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PrimaryButton(onClick = { vm.claim(code) }, enabled = !vm.busy && code.length >= 8) { Text("Become class rep") }
-        if (compact) QuietButton(onClick = { open = false }) { Text("Cancel") }
+    Section("I have a class rep code") {
+        Hint("Enter the code you were given. It works once, and only for your own class.")
+        LabeledField(
+            "Class rep code",
+            value = code,
+            onValueChange = { code = it.uppercase().take(24) },
+            placeholder = "e.g. EEG25-K7QM-4XHD",
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton(onClick = { vm.claim(code) }, enabled = !vm.busy && code.length >= 8, modifier = Modifier.weight(1f)) { ButtonLabel("Use code") }
+            if (compact) QuietButton(onClick = { open = false }) { ButtonLabel("Cancel") }
+        }
+        ErrorText(vm.message)
     }
-    if (vm.busy) CircularProgressIndicator()
-    ErrorText(vm.message)
 }
 
-/** Lectures of the courses this student takes, today and the next six days. */
+/** Lectures of the courses this student takes, today and the next six days, a group a day. */
 @Composable
 fun WeekSection(vm: ClassViewModel) {
     val week = vm.week ?: return
     val mine = week.filter { it.takes }
-    if (mine.isEmpty()) {
-        Section("This week") { Hint("Nothing planned. Your class rep sets the timetable.") }
-        return
-    }
     val today = todayInLagos().toString()
     mine.groupBy { it.date }.forEach { (date, lectures) ->
-        Section(if (date == today) "Today" else dayLabel(date)) {
-            lectures.forEach { lec ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Column(Modifier.width(56.dp)) {
-                        Text(clockTime(lec.startsAt), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        Hint(clockTime(lec.endsAt))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(lec.courseCode, style = MaterialTheme.typography.titleSmall)
-                        Hint(listOfNotNull(lec.courseTitle, lec.venue).joinToString(", "))
-                    }
-                    when {
-                        lec.cancelled -> Pill("Cancelled", MaterialTheme.colorScheme.error)
-                        lec.live -> Pill("Open", Leaf)
-                    }
-                }
+        GroupLabel(if (date == today) "Today" else dayLabel(date))
+        GroupCard {
+            lectures.forEachIndexed { i, lec ->
+                if (i > 0) RowDivider()
+                LectureRow(lec)
             }
         }
     }
-    QuietButton(onClick = vm::refresh) { Text("Refresh") }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        QuietButton(onClick = vm::refresh) { ButtonLabel("Refresh") }
+    }
 }

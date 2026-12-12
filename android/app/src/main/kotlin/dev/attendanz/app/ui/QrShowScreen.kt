@@ -1,5 +1,11 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -53,26 +59,25 @@ fun QrShowScreen(status: StateFlow<BroadcastStatus>, onBack: () -> Unit) {
             }
         }
     }
-    Page("QR code", onBack) {
+    Page("Show QR", onBack) {
         val live = s as? BroadcastStatus.Live
         if (live == null || live.qrText.isEmpty()) {
             Text("No session is being broadcast from this phone.")
             return@Page
         }
         val image = remember(live.qrText) { bitmapFor(live.qrText).asImageBitmap() }
-        Image(
-            bitmap = image,
-            contentDescription = "QR code for ${live.label}",
-            filterQuality = FilterQuality.None,
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-        )
+        // Always black on white, whatever the theme: scanners need the contrast.
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium).background(Color.White)
+                .border(2.dp, Color(0xFF15171F), MaterialTheme.shapes.medium).padding(12.dp),
+        ) {
+            Image(bitmap = image, contentDescription = "QR code for ${live.label}", filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
+        }
         Text(
-            "Students open Attendanz, tap Scan QR code and point their camera at this. " +
-                "The code changes every 15 seconds, so it only works in this room, now.",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 8.dp),
+            "Students scan this code with Attendanz to check in. It changes every 15 seconds, so it only works in this room, now.",
+            style = MaterialTheme.typography.bodyLarge,
         )
-        Text("Session code ${live.shortId}", style = MaterialTheme.typography.bodySmall)
+        Text("Session code ${live.shortId}", style = MaterialTheme.typography.titleMedium)
     }
 }
 

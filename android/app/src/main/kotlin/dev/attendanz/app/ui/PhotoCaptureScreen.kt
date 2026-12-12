@@ -1,5 +1,20 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import dev.attendanz.app.R
 import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -77,23 +92,35 @@ fun PhotoCaptureScreen(
     LaunchedEffect(Unit) { if (!allowed) permission.launch(Manifest.permission.CAMERA) }
 
     Page(title, onBack) {
-        Text(instruction, style = MaterialTheme.typography.titleMedium)
+        Text(instruction, style = MaterialTheme.typography.headlineMedium)
         val photo = taken
         if (photo != null) {
             val picture = remember(photo) { BitmapFactory.decodeByteArray(photo, 0, photo.size).asImageBitmap() }
-            Image(picture, contentDescription = "Your photo", modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PrimaryButton(onClick = { onPhoto(photo) }) { Text("Use this photo") }
-                SecondaryButton(onClick = { taken = null }) { Text("Take again") }
-            }
+            Image(
+                picture,
+                contentDescription = "Your photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(MaterialTheme.shapes.medium),
+            )
+            PrimaryButton(onClick = { onPhoto(photo) }, icon = R.drawable.ic_check, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Use this photo") }
+            SecondaryButton(onClick = { taken = null }, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Take again") }
         } else if (allowed) {
             FrontCamera { taken = it }
         } else {
-            Text("Attendanz needs the camera permission to take this photo.")
-            PrimaryButton(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text("Allow the camera") }
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(MaterialTheme.shapes.medium).background(App.colors.sunken),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    IconBadge(R.drawable.ic_camera, size = 56.dp)
+                    Text("Attendanz needs the camera to take this photo.", style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                    PrimaryButton(onClick = { permission.launch(Manifest.permission.CAMERA) }) { ButtonLabel("Allow camera") }
+                }
+            }
         }
         if (onSkip != null) {
-            QuietButton(onClick = onSkip) { Text("Check in without a photo (a person will review it)") }
+            Hint("No photo? You can still check in; a person will review it.", Modifier.fillMaxWidth(), align = TextAlign.Center)
+            QuietButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Check in without a photo") }
         }
     }
 }
@@ -138,8 +165,24 @@ private fun FrontCamera(onTaken: (ByteArray) -> Unit) {
         }
     }
 
-    AndroidView(factory = { previewView }, modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f))
-    PrimaryButton(enabled = !busy, onClick = {
+    Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(MaterialTheme.shapes.medium).background(Color(0xFF15171F))) {
+        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        // A guide for the face: a dashed oval in the middle.
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                val w = size.width * 0.56f
+                val h = size.height * 0.56f
+                drawOval(
+                    Color.White.copy(alpha = 0.8f),
+                    topLeft = Offset((size.width - w) / 2, (size.height - h) / 2.3f),
+                    size = androidx.compose.ui.geometry.Size(w, h),
+                    style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))),
+                )
+            },
+        )
+        Pill("Front camera", Color.White, Modifier.align(Alignment.BottomStart).padding(12.dp), tint = Color.Black.copy(alpha = 0.55f))
+    }
+    PrimaryButton(modifier = Modifier.fillMaxWidth(), icon = R.drawable.ic_camera, enabled = !busy, onClick = {
         busy = true
         problem = null
         capture.takePicture(
@@ -161,6 +204,6 @@ private fun FrontCamera(onTaken: (ByteArray) -> Unit) {
                 }
             },
         )
-    }) { Text("Take photo") }
+    }) { ButtonLabel("Take photo") }
     ErrorText(problem)
 }

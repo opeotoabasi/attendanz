@@ -32,16 +32,19 @@ import androidx.compose.ui.unit.dp
 
 /** A page with a back button and a title. */
 @Composable
-fun Page(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+fun Page(title: String, onBack: () -> Unit, subtitle: String? = null, content: @Composable () -> Unit) {
     AppBackground {
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 GlassIconButton(R.drawable.ic_back, "Back", onBack)
-                Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (subtitle != null) Hint(subtitle)
+                }
             }
             Column(
                 Modifier
@@ -49,115 +52,155 @@ fun Page(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Spacer(Modifier.height(4.dp))
                 content()
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(28.dp))
             }
         }
     }
 }
 
-/** For the class rep and assistants: name, semester, courses, assistants, members. */
+/** "Saved" or "Not saved" at the top right of a setup card. */
+@Composable
+private fun SavedPill(saved: Boolean) {
+    if (saved) StatusPill("Saved", Status.PRESENT) else StatusPill("Not saved", Status.REVIEW)
+}
+
+/** For the class rep and assistants: setup progress, name, department, semester, courses, people. */
 @Composable
 fun ClassScreen(vm: ClassViewModel, onOpenCourse: (String) -> Unit, onBack: () -> Unit) {
-    val k = vm.klass ?: return Page("Class", onBack) { CircularProgressIndicator() }
+    val k = vm.klass ?: return Page("Manage class", onBack) { CircularProgressIndicator(color = App.colors.signal) }
     LaunchedEffect(k.id) { vm.loadMembers() }
-    Page(k.name, onBack) {
-        if (vm.busy) CircularProgressIndicator()
+    val courses = vm.courses.filter { it.classId == k.id }
+    val steps = listOf(true, !k.departmentName.isNullOrBlank(), k.semesterStart != null, courses.isNotEmpty())
+    val done = steps.count { it }
+    Page("Manage class", onBack, subtitle = k.name) {
         ErrorText(vm.message)
+        SetupStrip(
+            done,
+            steps.size,
+            when {
+                done == steps.size -> "All set. Students see the timetable, and you can take attendance."
+                k.departmentName.isNullOrBlank() -> "Add the department's full name, for printed registers."
+                k.semesterStart == null -> "Set the semester dates so lectures can be planned."
+                else -> "Add the courses your class takes."
+            },
+        )
 
-        Section("Name") {
+        Section("Name", trailing = { SavedPill(true) }) {
             var name by remember(k.name) { mutableStateOf(k.name) }
-            OutlinedTextField(value = name, onValueChange = { name = it.take(100) }, label = { Text("Class name") }, singleLine = true)
-            PrimaryButton(onClick = { vm.rename(name) }, enabled = !vm.busy && name.isNotBlank() && name != k.name) { Text("Save name") }
+            LabeledField("Class name", value = name, onValueChange = { name = it.take(100) })
+            PrimaryButton(onClick = { vm.rename(name) }, enabled = !vm.busy && name.isNotBlank() && name != k.name, modifier = Modifier.fillMaxWidth()) {
+                ButtonLabel("Save name")
+            }
         }
 
-        Section("Department") {
-            Hint("Printed at the top of attendance PDFs, under the school's name.")
+        Section("Department", trailing = { SavedPill(!k.departmentName.isNullOrBlank()) }) {
+            Hint("Full name, printed at the top of attendance PDFs.")
             var dept by remember(k.departmentName) { mutableStateOf(k.departmentName.orEmpty()) }
-            OutlinedTextField(
+            LabeledField(
+                "Department",
                 value = dept,
                 onValueChange = { dept = it.take(150) },
-                label = { Text("Full name, e.g. Electronic and Electrical Engineering") },
-                modifier = Modifier.fillMaxWidth(),
+                placeholder = "Electronic and Electrical Engineering",
+                singleLine = false,
             )
-            PrimaryButton(
-                onClick = { vm.setDepartmentName(dept) },
-                enabled = !vm.busy && dept.trim() != k.departmentName.orEmpty(),
-            ) { Text("Save department") }
+            PrimaryButton(onClick = { vm.setDepartmentName(dept) }, enabled = !vm.busy && dept.trim() != k.departmentName.orEmpty(), modifier = Modifier.fillMaxWidth()) {
+                ButtonLabel("Save department")
+            }
         }
 
-        Section("Semester") {
-            Text(
-                "Lectures are planned from the weekly timetable between these dates.",
-                style = MaterialTheme.typography.bodySmall,
-            )
+        Section("Semester", trailing = { SavedPill(k.semesterStart != null) }) {
+            Hint("Lectures are planned from the weekly timetable between these dates.")
             var start by remember(k.semesterStart) { mutableStateOf(k.semesterStart) }
             var end by remember(k.semesterEnd) { mutableStateOf(k.semesterEnd) }
-            DateButton("Starts", start) { start = it }
-            DateButton("Ends", end) { end = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DateButton("Starts", start, Modifier.weight(1f)) { start = it }
+                DateButton("Ends", end, Modifier.weight(1f)) { end = it }
+            }
             val changed = start != k.semesterStart || end != k.semesterEnd
-            PrimaryButton(
-                onClick = { vm.setSemester(start!!, end!!) },
-                enabled = !vm.busy && start != null && end != null && changed,
-            ) { Text("Save semester") }
+            PrimaryButton(onClick = { vm.setSemester(start!!, end!!) }, enabled = !vm.busy && start != null && end != null && changed, modifier = Modifier.fillMaxWidth()) {
+                ButtonLabel("Save semester")
+            }
         }
 
-        Section("Courses") {
-            val courses = vm.courses.filter { it.classId == k.id }
-            if (courses.isEmpty()) Text("No courses yet. Add one below.")
-            courses.forEach { c ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${c.code} · ${c.title}", Modifier.weight(1f))
-                    QuietButton(onClick = { onOpenCourse(c.id) }) { Text("Open") }
+        Section("Courses", trailing = { Text("${courses.size}", style = MaterialTheme.typography.labelMedium, color = App.colors.inkSoft) }) {
+            if (courses.isEmpty()) Hint("No courses yet. Add the first one below.")
+            if (courses.isNotEmpty()) {
+                GroupCard {
+                    courses.forEachIndexed { i, c ->
+                        if (i > 0) RowDivider()
+                        ListRow(title = "${c.code} · ${c.title}", onClick = { onOpenCourse(c.id) })
+                    }
                 }
             }
-            HorizontalDivider()
             var code by remember { mutableStateOf("") }
             var title by remember { mutableStateOf("") }
-            OutlinedTextField(value = code, onValueChange = { code = it.uppercase().take(32) }, label = { Text("Course code, e.g. EEG201") }, singleLine = true)
-            OutlinedTextField(value = title, onValueChange = { title = it.take(200) }, label = { Text("Course title") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LabeledField("Code", value = code, onValueChange = { code = it.uppercase().take(32) }, placeholder = "EEG305", modifier = Modifier.weight(0.8f))
+                LabeledField("Title", value = title, onValueChange = { title = it.take(200) }, placeholder = "Electronics", modifier = Modifier.weight(1.2f))
+            }
             PrimaryButton(
                 onClick = { vm.createCourse(code, title) { code = ""; title = "" } },
                 enabled = !vm.busy && code.trim().length >= 2 && title.isNotBlank(),
-            ) { Text("Add course") }
+                icon = R.drawable.ic_add,
+                modifier = Modifier.fillMaxWidth(),
+            ) { ButtonLabel("Add course") }
         }
 
         val members = vm.members
         Section("Assistant reps") {
-            Text(
-                "Assistants can do everything you can, except appoint or remove assistants.",
-                style = MaterialTheme.typography.bodySmall,
-            )
             val assistants = members.orEmpty().filter { it.role == "assistant" }
-            if (assistants.isEmpty()) Text("None yet.")
-            assistants.forEach { a ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(a.name ?: a.email, Modifier.weight(1f))
-                    if (k.isRep) QuietButton(onClick = { vm.removeAssistant(a.userId) }, enabled = !vm.busy) { Text("Remove") }
+            if (assistants.isEmpty()) Hint("None yet. Assistants can do everything you can, except appoint or remove assistants.")
+            if (assistants.isNotEmpty()) {
+                GroupCard {
+                    assistants.forEachIndexed { i, a ->
+                        if (i > 0) RowDivider()
+                        ListRow(
+                            title = a.name ?: a.email,
+                            subtitle = a.matricNo,
+                            trailing = if (k.isRep) {
+                                { SecondaryButton(onClick = { vm.removeAssistant(a.userId) }, enabled = !vm.busy, danger = true) { ButtonLabel("Remove") } }
+                            } else {
+                                null
+                            },
+                        )
+                    }
                 }
             }
             if (k.isRep) {
                 var email by remember { mutableStateOf("") }
-                OutlinedTextField(value = email, onValueChange = { email = it.trim() }, label = { Text("Classmate's school email") }, singleLine = true)
-                PrimaryButton(onClick = { vm.addAssistant(email) { email = "" } }, enabled = !vm.busy && "@" in email) { Text("Make assistant") }
+                LabeledField("School email of the new assistant", value = email, onValueChange = { email = it.trim() }, placeholder = "name.dept2025001@student.oauife.edu.ng")
+                PrimaryButton(onClick = { vm.addAssistant(email) { email = "" } }, enabled = !vm.busy && "@" in email, modifier = Modifier.fillMaxWidth()) {
+                    ButtonLabel("Make assistant")
+                }
+            } else {
+                Hint("Only the class rep can appoint assistants.")
             }
         }
 
         Section("Members") {
             if (members == null) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = App.colors.signal)
             } else {
                 val signedUp = members.count { it.signedUp }
-                Text("${members.size} in the class, $signedUp signed up. Classmates join by themselves when they sign in.")
-                members.forEach { m ->
-                    Text(
-                        listOfNotNull(m.matricNo, m.name ?: m.email, m.role.takeIf { it != "member" }).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                Hint("${members.size} in the class, $signedUp signed up. Classmates join by themselves when they sign in.")
+                GroupCard {
+                    members.forEachIndexed { i, m ->
+                        if (i > 0) RowDivider()
+                        ListRow(
+                            title = m.name ?: m.email.substringBefore('@'),
+                            subtitle = m.matricNo,
+                            trailing = when (m.role) {
+                                "rep" -> { { Pill("Class rep", App.colors.signal, tint = App.colors.signalTint) } }
+                                "assistant" -> { { Pill("Assistant rep", App.colors.signal, tint = App.colors.signalTint) } }
+                                else -> null
+                            },
+                        )
+                    }
                 }
             }
         }

@@ -1,5 +1,9 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import dev.attendanz.app.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
@@ -35,29 +39,44 @@ class PhotoViewModel(private val c: AppContainer) : ActionViewModel() {
 
 @Composable
 fun PhotoSection(vm: PhotoViewModel, consented: Boolean, onTake: () -> Unit) {
-    Section("Your photo") {
-        Text(
-            when (vm.status) {
-                "approved" -> "Approved. Your selfies are compared with it."
-                "pending" -> "Sent. Waiting for your class rep or an assistant to approve it."
-                "rejected" -> "Your photo was not accepted. Take another one, facing the camera in good light."
-                "none" -> "Add one photo of your face, so your class rep can check your selfies against it."
-                else -> "…"
-            },
-        )
+    Section("") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconBadge(R.drawable.ic_image, tint = App.colors.inkSoft, background = App.colors.sunken, size = 52.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                when (vm.status) {
+                    "approved" -> StatusPill("Approved", Status.PRESENT)
+                    "pending" -> StatusPill("Pending", Status.REVIEW)
+                    "rejected" -> StatusPill("Rejected", Status.REFUSED)
+                    else -> Unit
+                }
+                Hint(
+                    when (vm.status) {
+                        "approved" -> "Your selfies are compared with it."
+                        "pending" -> "Waiting for your class rep."
+                        "rejected" -> "Your class rep did not accept this photo. Take another, facing the camera in good light."
+                        "none" -> "You have no photo yet. Add one so your class rep can check your selfies."
+                        else -> "…"
+                    },
+                )
+            }
+        }
         if (!consented) {
-            Text("Agree to the new consent text (under Check in) first.")
+            Notice("Agree to the new privacy text (on Home) first.", NoticeKind.INFO)
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (vm.status != null && vm.status != "approved") {
-                    PrimaryButton(onClick = onTake, enabled = !vm.busy) {
-                        Text(if (vm.status == "none") "Take photo" else "Take a new one")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (vm.status != null && vm.status != "approved" && vm.status != "pending") {
+                    PrimaryButton(onClick = onTake, enabled = !vm.busy, modifier = Modifier.weight(1f)) {
+                        ButtonLabel(if (vm.status == "none") "Take photo" else "Take a new one")
                     }
                 }
+                if (vm.status == "approved") {
+                    SecondaryButton(onClick = onTake, enabled = false, modifier = Modifier.weight(1f)) { ButtonLabel("Take a new one") }
+                }
                 if (vm.status == "approved" || vm.status == "pending") {
-                    QuietButton(onClick = vm::delete, enabled = !vm.busy) { Text("Delete my photo") }
+                    SecondaryButton(onClick = vm::delete, enabled = !vm.busy, danger = true, modifier = Modifier.weight(1f)) { ButtonLabel("Delete my photo") }
                 }
             }
+            if (vm.status == "approved") Hint("To change an approved photo, delete it first.")
         }
         ErrorText(vm.message)
     }

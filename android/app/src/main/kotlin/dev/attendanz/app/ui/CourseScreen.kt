@@ -1,5 +1,11 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import dev.attendanz.app.R
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,97 +34,116 @@ import dev.attendanz.app.net.SlotDto
 @Composable
 fun CourseScreen(vm: CourseViewModel, onBack: () -> Unit) {
     val course = vm.course
-    Page(course?.code ?: "Course", onBack) {
-        if (vm.busy) CircularProgressIndicator()
+    Page(course?.code ?: "Course", onBack, subtitle = course?.title) {
+        if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = App.colors.signal, trackColor = App.colors.sunken)
         ErrorText(vm.message)
         if (course == null) return@Page
 
         Section("Course") {
             var code by remember(course.code) { mutableStateOf(course.code) }
             var title by remember(course.title) { mutableStateOf(course.title) }
-            OutlinedTextField(value = code, onValueChange = { code = it.uppercase().take(32) }, label = { Text("Code") }, singleLine = true)
-            OutlinedTextField(value = title, onValueChange = { title = it.take(200) }, label = { Text("Title") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LabeledField("Code", value = code, onValueChange = { code = it.uppercase().take(32) }, modifier = Modifier.weight(0.8f))
+                LabeledField("Title", value = title, onValueChange = { title = it.take(200) }, modifier = Modifier.weight(1.2f))
+            }
             PrimaryButton(
                 onClick = { vm.rename(code, title) {} },
                 enabled = !vm.busy && code.length >= 2 && title.isNotBlank() && (code != course.code || title != course.title),
-            ) { Text("Save") }
+                modifier = Modifier.fillMaxWidth(),
+            ) { ButtonLabel("Save") }
         }
 
         Section("Weekly timetable") {
-            Text("Times are Nigerian time. Lectures are planned every week between the semester dates.", style = MaterialTheme.typography.bodySmall)
+            Hint("Nigerian time. Lectures are planned every week between the semester dates.")
             var editing by remember { mutableStateOf<SlotDto?>(null) }
             var adding by remember { mutableStateOf(false) }
-            vm.slots.forEach { slot ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        listOfNotNull("${weekdayName(slot.weekday)} ${shortTime(slot.start)}–${shortTime(slot.end)}", slot.venue).joinToString(" · "),
-                        Modifier.weight(1f),
-                    )
-                    QuietButton(onClick = { editing = slot; adding = false }) { Text("Edit") }
-                    QuietButton(onClick = { vm.deleteSlot(slot) }, enabled = !vm.busy) { Text("Delete") }
+            if (vm.slots.isEmpty()) Hint("No weekly lectures yet.")
+            if (vm.slots.isNotEmpty()) {
+                GroupCard {
+                    vm.slots.forEachIndexed { i, slot ->
+                        if (i > 0) RowDivider()
+                        ListRow(
+                            title = "${weekdayName(slot.weekday)} ${shortTime(slot.start)}–${shortTime(slot.end)}",
+                            subtitle = slot.venue,
+                            trailing = {
+                                Row {
+                                    IconAction(R.drawable.ic_pencil, "Edit", { editing = slot; adding = false })
+                                    IconAction(R.drawable.ic_trash, "Delete", { vm.deleteSlot(slot) }, tint = App.colors.refused, enabled = !vm.busy)
+                                }
+                            },
+                        )
+                    }
                 }
             }
-            if (vm.slots.isEmpty()) Text("No weekly lectures yet.")
             val current = editing
             if (current != null || adding) {
                 SlotForm(current, busy = vm.busy, onCancel = { editing = null; adding = false }) { body ->
                     vm.saveSlot(current, body) { editing = null; adding = false }
                 }
             } else {
-                SecondaryButton(onClick = { adding = true }) { Text("Add a weekly lecture") }
+                SecondaryButton(onClick = { adding = true }, icon = R.drawable.ic_add, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Add a weekly lecture") }
             }
         }
 
         Section("Coming lectures") {
-            if (vm.lectures.isEmpty()) Text("None in the next month. Set the semester dates and the weekly timetable.")
-            vm.lectures.forEachIndexed { i, lec ->
-                if (i > 0) HorizontalDivider()
-                Text(dayLabel(lec.date), style = MaterialTheme.typography.labelLarge)
-                LectureLine(lec)
-                when {
-                    lec.sessionId != null -> Text("Attendance taken", style = MaterialTheme.typography.bodySmall)
-                    lec.cancelled -> QuietButton(onClick = { vm.setCancelled(lec, false) }, enabled = !vm.busy) { Text("Undo cancel") }
-                    else -> QuietButton(onClick = { vm.setCancelled(lec, true) }, enabled = !vm.busy) { Text("Cancel this lecture") }
+            if (vm.lectures.isEmpty()) Hint("None in the next month. Set the semester dates and the weekly timetable.")
+            if (vm.lectures.isNotEmpty()) {
+                GroupCard {
+                    vm.lectures.forEachIndexed { i, lec ->
+                        if (i > 0) RowDivider()
+                        ListRow(
+                            title = "${clockTime(lec.startsAt)}–${clockTime(lec.endsAt)}" + (lec.venue?.let { " · $it" } ?: ""),
+                            subtitle = dayLabel(lec.date) + if (lec.extra) " · extra lecture" else "",
+                            extra = if (lec.cancelled) { { StatusPill("Cancelled", Status.REFUSED, Modifier.padding(top = 4.dp)) } } else null,
+                            trailing = {
+                                when {
+                                    lec.sessionId != null -> StatusPill("Taken", Status.PRESENT)
+                                    lec.cancelled -> SecondaryButton(onClick = { vm.setCancelled(lec, false) }, enabled = !vm.busy) { ButtonLabel("Undo") }
+                                    else -> SecondaryButton(onClick = { vm.setCancelled(lec, true) }, enabled = !vm.busy, danger = true) { ButtonLabel("Cancel") }
+                                }
+                            },
+                        )
+                    }
                 }
             }
-            HorizontalDivider()
             var open by remember { mutableStateOf(false) }
             if (open) {
                 ExtraForm(busy = vm.busy, onCancel = { open = false }) { body -> vm.addExtra(body) { open = false } }
             } else {
-                SecondaryButton(onClick = { open = true }) { Text("Add an extra lecture") }
+                SecondaryButton(onClick = { open = true }, icon = R.drawable.ic_add, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Add an extra lecture") }
             }
         }
 
-        Section("Students") {
+        Section("Students", trailing = { vm.students?.let { Text("${it.size}", style = MaterialTheme.typography.labelMedium, color = App.colors.inkSoft) } }) {
             val students = vm.students
             if (students == null) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = App.colors.signal)
             } else {
-                Text(
-                    "Everyone in the class takes this course. Remove those who do not (electives); add students from other classes (carry-overs) by email.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text("${students.size} students")
-                students.forEach { s ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            listOfNotNull(s.matricNo, s.name ?: s.email, "carry-over".takeIf { s.source == "extra" }).joinToString(" · "),
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        QuietButton(onClick = { vm.removeStudent(s) }, enabled = !vm.busy) { Text("Remove") }
+                Hint("Everyone in the class takes this course. Remove those who do not (electives); add students from other classes (carry-overs) by email.")
+                if (students.isNotEmpty()) {
+                    GroupCard {
+                        students.forEachIndexed { i, s ->
+                            if (i > 0) RowDivider()
+                            ListRow(
+                                title = s.name ?: s.email.substringBefore('@'),
+                                subtitle = listOfNotNull(s.matricNo, "carry-over".takeIf { s.source == "extra" }).joinToString(" · "),
+                                trailing = { SecondaryButton(onClick = { vm.removeStudent(s) }, enabled = !vm.busy, danger = true) { ButtonLabel("Remove") } },
+                            )
+                        }
                     }
                 }
                 var emails by remember { mutableStateOf("") }
-                OutlinedTextField(
+                LabeledField(
+                    "Carry-over students",
                     value = emails,
                     onValueChange = { emails = it },
-                    label = { Text("School emails, one per line or comma-separated") },
+                    placeholder = "One school email per line",
+                    singleLine = false,
+                    minLines = 3,
                 )
                 val list = emails.split(',', '\n', ' ').map { it.trim() }.filter { "@" in it }
-                PrimaryButton(onClick = { vm.addStudents(list) { emails = "" } }, enabled = !vm.busy && list.isNotEmpty()) {
-                    Text("Add ${list.size.takeIf { it > 0 } ?: ""} student(s)")
+                PrimaryButton(onClick = { vm.addStudents(list) { emails = "" } }, enabled = !vm.busy && list.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                    ButtonLabel(if (list.size == 1) "Add 1 student" else "Add ${list.size} students")
                 }
             }
         }
@@ -131,22 +156,30 @@ private fun SlotForm(existing: SlotDto?, busy: Boolean, onCancel: () -> Unit, on
     var start by remember { mutableStateOf(existing?.start?.let(::shortTime) ?: "") }
     var end by remember { mutableStateOf(existing?.end?.let(::shortTime) ?: "") }
     var venue by remember { mutableStateOf(existing?.venue ?: "") }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (existing == null) "New weekly lecture" else "Change weekly lecture", style = MaterialTheme.typography.titleSmall)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            (1..7).forEach { d ->
-                FilterChip(selected = weekday == d, onClick = { weekday = d }, label = { Text(weekdayName(d)) })
+    GroupCard(border = App.colors.signal.copy(alpha = 0.6f)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (existing == null) "Add a weekly lecture" else "Change weekly lecture", style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (1..7).forEach { d ->
+                    FilterChip(
+                        selected = weekday == d,
+                        onClick = { weekday = d },
+                        label = { Text(weekdayName(d)) },
+                        shape = RoundedCornerShape(50),
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = App.colors.ink, selectedLabelColor = App.colors.surface),
+                    )
+                }
             }
-        }
-        TimeFields(start, end, { start = it }, { end = it })
-        OutlinedTextField(value = venue, onValueChange = { venue = it.take(100) }, label = { Text("Venue (optional)") }, singleLine = true)
-        val s = parseClockTime(start)
-        val e = parseClockTime(end)
-        val valid = s != null && e != null && e > s
-        if (start.isNotBlank() && end.isNotBlank() && !valid) ErrorText("Times like 10:00 and 12:00, ending after the start.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryButton(onClick = { onSave(SlotBody(weekday, s!!, e!!, venue.ifBlank { null })) }, enabled = !busy && valid) { Text("Save") }
-            QuietButton(onClick = onCancel) { Text("Cancel") }
+            TimeFields(start, end, { start = it }, { end = it })
+            LabeledField("Venue (optional)", value = venue, onValueChange = { venue = it.take(100) }, placeholder = "LT1")
+            val s = parseClockTime(start)
+            val e = parseClockTime(end)
+            val valid = s != null && e != null && e > s
+            if (start.isNotBlank() && end.isNotBlank() && !valid) ErrorText("Times like 10:00 and 12:00, ending after the start.")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(onClick = { onSave(SlotBody(weekday, s!!, e!!, venue.ifBlank { null })) }, enabled = !busy && valid, modifier = Modifier.weight(1f)) { ButtonLabel("Save") }
+                SecondaryButton(onClick = onCancel, modifier = Modifier.weight(1f)) { ButtonLabel("Cancel") }
+            }
         }
     }
 }
@@ -157,25 +190,27 @@ private fun ExtraForm(busy: Boolean, onCancel: () -> Unit, onSave: (ExtraLecture
     var start by remember { mutableStateOf("") }
     var end by remember { mutableStateOf("") }
     var venue by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Extra lecture (e.g. a make-up class)", style = MaterialTheme.typography.titleSmall)
-        DateButton("Date", date) { date = it }
-        TimeFields(start, end, { start = it }, { end = it })
-        OutlinedTextField(value = venue, onValueChange = { venue = it.take(100) }, label = { Text("Venue (optional)") }, singleLine = true)
-        val s = parseClockTime(start)
-        val e = parseClockTime(end)
-        val valid = date != null && s != null && e != null && e > s
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryButton(onClick = { onSave(ExtraLectureBody(date!!, s!!, e!!, venue.ifBlank { null })) }, enabled = !busy && valid) { Text("Add") }
-            QuietButton(onClick = onCancel) { Text("Cancel") }
+    GroupCard(border = App.colors.signal.copy(alpha = 0.6f)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Extra lecture (for example a make-up class)", style = MaterialTheme.typography.titleSmall)
+            DateButton("Pick the date", date, Modifier.fillMaxWidth()) { date = it }
+            TimeFields(start, end, { start = it }, { end = it })
+            LabeledField("Venue (optional)", value = venue, onValueChange = { venue = it.take(100) }, placeholder = "LT1")
+            val s = parseClockTime(start)
+            val e = parseClockTime(end)
+            val valid = date != null && s != null && e != null && e > s
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(onClick = { onSave(ExtraLectureBody(date!!, s!!, e!!, venue.ifBlank { null })) }, enabled = !busy && valid, modifier = Modifier.weight(1f)) { ButtonLabel("Add") }
+                SecondaryButton(onClick = onCancel, modifier = Modifier.weight(1f)) { ButtonLabel("Cancel") }
+            }
         }
     }
 }
 
 @Composable
 private fun TimeFields(start: String, end: String, onStart: (String) -> Unit, onEnd: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(value = start, onValueChange = { onStart(it.take(5)) }, label = { Text("Starts (10:00)") }, singleLine = true, modifier = Modifier.weight(1f))
-        OutlinedTextField(value = end, onValueChange = { onEnd(it.take(5)) }, label = { Text("Ends (12:00)") }, singleLine = true, modifier = Modifier.weight(1f))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LabeledField("Starts", value = start, onValueChange = { onStart(it.take(5)) }, placeholder = "10:00", modifier = Modifier.weight(1f))
+        LabeledField("Ends", value = end, onValueChange = { onEnd(it.take(5)) }, placeholder = "12:00", modifier = Modifier.weight(1f))
     }
 }

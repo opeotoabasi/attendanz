@@ -1,5 +1,8 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,9 +58,10 @@ fun SoundTestCard(soundIn: () -> SoundIn) {
         running = false
     }
 
-    QuietSection("Sound test (testing build)") {
-        Text("Run a session with sound on the other phone, then listen here.")
-        SecondaryButton(onClick = {
+    DevToolsBox {
+        Text("Sound test", style = MaterialTheme.typography.titleMedium)
+        Hint("Run a session with sound on the other phone, then listen here.")
+        SecondaryButton(modifier = Modifier.fillMaxWidth(), onClick = {
             problem = null
             if (running) {
                 running = false
@@ -66,9 +70,9 @@ fun SoundTestCard(soundIn: () -> SoundIn) {
                 if (SoundPermissions.hasMicrophone(context)) running = true
                 else microphone.launch(Manifest.permission.RECORD_AUDIO)
             }
-        }) { Text(if (running) "Stop" else "Start") }
-        if (running && lines.isEmpty()) Text("Listening…")
-        lines.forEach { Text(it.words()) }
+        }) { ButtonLabel(if (running) "Stop listening" else "Start listening") }
+        if (running && lines.isEmpty()) Hint("Listening…")
+        lines.forEach { Text(it.words(), style = MaterialTheme.typography.bodySmall) }
         ErrorText(problem)
     }
 }

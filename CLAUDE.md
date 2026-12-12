@@ -85,6 +85,11 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Printed attendance registers as PDF (2026-12-10, ADR 0021): made on request by the server with ReportLab and Noto Sans, never stored; the rep types the department's full name once.
 - The local test server uses the PostgreSQL already on this laptop (moved 2026-12-08 with a script kept outside the repo).
 
+## Interface (2026-12-12)
+- Design from the owner's redesign ("One loud moment. Everything else, quiet."): tokens, type and components in `android/.../ui/Theme.kt`. Fonts Bricolage Grotesque and Figtree, bundled and trimmed (SIL OFL, licences in `android/licenses/`). Every status is colour + glyph + word. Button labels never wrap: they shrink to 13sp at most.
+- Three tabs (Home, Timetable, Class) in a floating island; reps get a separate round Start button beside it (green and pulsing while live). Activity lives on Home ("Recent check-ins", See all).
+- Screenshot tests (test-only, Robolectric + Roborazzi): `./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest' -Proborazzi.test.record=true` writes `app/build/screenshots`.
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.

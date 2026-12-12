@@ -1,5 +1,11 @@
 package dev.attendanz.app.ui
 
+import dev.attendanz.app.R
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
@@ -101,44 +107,59 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        BrandMark()
-        Text("Attendanz", style = MaterialTheme.typography.headlineLarge)
-        Hint("Sign in with your school email. We send you a 6-digit code.")
-        OutlinedTextField(
-            value = vm.email,
-            onValueChange = { vm.email = it },
-            label = { Text("School email") },
-            singleLine = true,
-            enabled = !vm.codeSent,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            modifier = Modifier.fillMaxWidth(),
-        )
         if (!vm.codeSent) {
-            PrimaryButton(onClick = vm::sendCode, enabled = !vm.busy && "@" in vm.email) { Text("Send code") }
+            BrandMark(Modifier.padding(top = 40.dp), big = true)
+            Text("Attendanz", style = MaterialTheme.typography.headlineLarge)
+            Text("Sign in with your school email. We send you a 6-digit code.", style = MaterialTheme.typography.bodyLarge, color = App.colors.inkSoft)
+            LabeledField(
+                "School email",
+                value = vm.email,
+                onValueChange = { vm.email = it },
+                placeholder = "name.dept2025001@student.oauife.edu.ng",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            )
+            PrimaryButton(onClick = vm::sendCode, enabled = !vm.busy && "@" in vm.email, modifier = Modifier.fillMaxWidth()) {
+                ButtonLabel(if (vm.busy) "Sending…" else "Send code")
+            }
         } else {
-            OutlinedTextField(
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BrandMark(Modifier, big = false)
+                Spacer(Modifier.weight(1f))
+                Text("Attendanz", style = MaterialTheme.typography.headlineSmall)
+            }
+            Hint("We sent a code to ${vm.email}.")
+            LabeledField(
+                "6-digit code",
                 value = vm.code,
                 onValueChange = { v -> vm.code = v.filter(Char::isDigit).take(6) },
-                label = { Text("6-digit code") },
-                singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                modifier = Modifier.fillMaxWidth(),
+                isError = vm.error != null,
+                textStyle = MaterialTheme.typography.headlineSmall.copy(letterSpacing = 8.sp),
             )
+            ErrorText(vm.error)
             if (vm.consentNeeded) ConsentCard(vm.consentGiven) { vm.consentGiven = it }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PrimaryButton(
-                    onClick = vm::verify,
-                    enabled = !vm.busy && vm.code.length == 6 && (!vm.consentNeeded || vm.consentGiven),
-                ) { Text(if (vm.consentNeeded) "Agree and sign in" else "Sign in") }
-                QuietButton(onClick = vm::changeEmail, enabled = !vm.busy) { Text("Change email") }
+            PrimaryButton(
+                onClick = vm::verify,
+                enabled = !vm.busy && vm.code.length == 6 && (!vm.consentNeeded || vm.consentGiven),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (vm.busy) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                    Spacer(Modifier.width(10.dp))
+                    ButtonLabel("Signing in…")
+                } else {
+                    ButtonLabel(if (vm.consentNeeded) "Agree and sign in" else "Sign in")
+                }
             }
-            QuietButton(onClick = vm::sendCode, enabled = !vm.busy) { Text("Send a new code") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                QuietButton(onClick = vm::changeEmail, enabled = !vm.busy) { ButtonLabel("Change email") }
+                QuietButton(onClick = vm::sendCode, enabled = !vm.busy) { ButtonLabel("Send a new code") }
+            }
         }
-        if (vm.busy) CircularProgressIndicator()
-        ErrorText(vm.error)
+        if (!vm.codeSent) ErrorText(vm.error)
         extra()
     }
     }
@@ -146,10 +167,11 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
 
 /** The app's mark: a dot sending out rings, as a session phone does in a lecture room. */
 @Composable
-private fun BrandMark() {
-    Box(Modifier.padding(top = 32.dp).size(96.dp), contentAlignment = Alignment.Center) {
-        SignalRings(active = true, modifier = Modifier.matchParentSize())
-        Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+private fun BrandMark(modifier: Modifier, big: Boolean) {
+    val size = if (big) 120.dp else 48.dp
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        SignalRings(active = big, modifier = Modifier.matchParentSize())
+        Box(Modifier.size(size * 0.28f).clip(CircleShape).background(App.colors.signal))
     }
 }
 
@@ -180,17 +202,16 @@ internal const val CONSENT_PHOTO_TEXT =
         "no software recognises faces. Both are stored encrypted. A selfie is deleted once reviewed, " +
         "or after 7 days. Your photo is kept until you delete it."
 
-/** First sign-in only. */
+/** First sign-in only: the consent text, in three parts that can be scanned. Wording unchanged. */
 @Composable
 private fun ConsentCard(checked: Boolean, onChecked: (Boolean) -> Unit) {
     Section("Before you start") {
-        Text(
-            listOf(CONSENT_TEXT, CONSENT_SOUND_QR_TEXT, CONSENT_PHOTO_TEXT).joinToString("\n\n"),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = checked, onCheckedChange = onChecked)
-            Text("I agree to Attendanz keeping this data")
-        }
+        ConsentParagraph(R.drawable.ic_lock, "Data we keep", CONSENT_TEXT)
+        ConsentParagraph(R.drawable.ic_speaker, "Sound and camera", CONSENT_SOUND_QR_TEXT)
+        ConsentParagraph(R.drawable.ic_image, "Photos of your face", CONSENT_PHOTO_TEXT)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = onChecked, colors = CheckboxDefaults.colors(checkedColor = App.colors.signal))
+        Text("I agree to Attendanz keeping this data", style = MaterialTheme.typography.bodyLarge)
     }
 }

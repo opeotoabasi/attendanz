@@ -1,5 +1,9 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import dev.attendanz.app.R
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
@@ -154,83 +158,117 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
     val context = LocalContext.current
     val course = vm.course
     val session = vm.session
-    Page(course?.code ?: "Attendance", back) {
-        if (vm.busy) CircularProgressIndicator()
-        vm.message?.let { Text(it) }
+    Page(
+        title = when {
+            session != null -> dateTimeLabel(session.startedAt).substringBeforeLast(' ')
+            course != null -> course.code
+            else -> "Attendance register"
+        },
+        onBack = back,
+        subtitle = when {
+            session != null && course != null -> "${course.code} · ${session.present} present" + (if (session.toReview > 0) " · ${session.toReview} to review" else "")
+            course != null -> course.title
+            else -> null
+        },
+    ) {
+        if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = App.colors.signal, trackColor = App.colors.sunken)
+        vm.message?.let { Notice(it, if (it == "Saved.") NoticeKind.INFO else NoticeKind.ERROR, icon = if (it == "Saved.") R.drawable.ic_check else null) }
         when {
-            course == null -> Section("Courses") {
-                if (vm.courses.isEmpty() && !vm.busy) Text("No courses yet.")
-                vm.courses.forEach { c ->
-                    QuietButton(onClick = { vm.open(c) }) { Text("${c.code} · ${c.title}") }
+            course == null -> {
+                if (vm.courses.isEmpty() && !vm.busy) {
+                    EmptyState(R.drawable.ic_document, "No courses yet", "Add courses under Manage class first.")
+                } else {
+                    GroupLabel("Courses")
+                    GroupCard {
+                        vm.courses.forEachIndexed { i, c ->
+                            if (i > 0) RowDivider()
+                            ListRow(title = c.code, subtitle = c.title, onClick = { vm.open(c) })
+                        }
+                    }
                 }
             }
             session == null -> {
                 if (vm.sessions.isEmpty()) {
-                    Section("Sessions") { Text("No attendance has been taken for this course yet.") }
+                    EmptyState(R.drawable.ic_document, "No attendance yet", "When you take attendance for this course, each class appears here.")
                 } else {
                     Section("Whole course") {
-                        Hint("Each student's attendance across the classes, with the school and department at the top.")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PdfRange.entries.forEach { r ->
-                                FilterChip(selected = vm.range == r, onClick = { vm.range = r }, label = { Text(r.label) })
+                                FilterChip(
+                                    selected = vm.range == r,
+                                    onClick = { vm.range = r },
+                                    label = { Text(r.label) },
+                                    shape = RoundedCornerShape(50),
+                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = App.colors.ink, selectedLabelColor = App.colors.surface),
+                                )
                             }
                         }
                         OptionRow("Add a sheet for every class", vm.everySheet) { vm.everySheet = it }
                         OptionRow("List absent students on those sheets", vm.includeAbsent) { vm.includeAbsent = it }
-                        ExportButtons(
-                            busy = vm.busy,
-                            onSavePdf = { pdfCourse.launch(vm.suggestedPdfName(true)) },
-                            onShare = { vm.sharePdf(true) },
-                            onPrint = { vm.printPdf(context, true) },
-                            onCsv = { saveCourse.launch("${course.code}-attendance.csv") },
-                        )
+                        PrimaryButton(onClick = { pdfCourse.launch(vm.suggestedPdfName(true)) }, enabled = !vm.busy, icon = R.drawable.ic_document, modifier = Modifier.fillMaxWidth()) {
+                            ButtonLabel("Save PDF")
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SecondaryButton(onClick = { vm.sharePdf(true) }, enabled = !vm.busy, icon = R.drawable.ic_share, modifier = Modifier.weight(1f)) { ButtonLabel("Share") }
+                            SecondaryButton(onClick = { vm.printPdf(context, true) }, enabled = !vm.busy, icon = R.drawable.ic_print, modifier = Modifier.weight(1f)) { ButtonLabel("Print") }
+                        }
+                        QuietButton(onClick = { saveCourse.launch("${course.code}-attendance.csv") }, enabled = !vm.busy) {
+                            ButtonLabel("Save as CSV for a spreadsheet")
+                        }
+                    }
+                    GroupLabel("Classes")
+                    GroupCard {
+                        vm.sessions.forEachIndexed { i, s ->
+                            if (i > 0) RowDivider()
+                            ListRow(
+                                title = dateTimeLabel(s.startedAt),
+                                subtitle = "${s.present} present" +
+                                    (if (s.toReview > 0) " · ${s.toReview} to review" else "") +
+                                    (if (s.notAccepted > 0) " · ${s.notAccepted} not accepted" else ""),
+                                onClick = { vm.open(s) },
+                            )
+                        }
                     }
                 }
-                Section("Classes") {
-                vm.sessions.forEach { s ->
-                    HorizontalDivider()
-                    QuietButton(onClick = { vm.open(s) }) { Text(dateTimeLabel(s.startedAt)) }
-                    Text(
-                        "${s.present} present" +
-                            (if (s.toReview > 0) " · ${s.toReview} to review" else "") +
-                            (if (s.notAccepted > 0) " · ${s.notAccepted} not accepted" else ""),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                }
             }
-            else -> Section(dateTimeLabel(session.startedAt)) {
+            else -> {
                 val missing = vm.rows.filter { it.state == "absent" }
-                if (vm.rows.isNotEmpty()) {
-                    Text("Not checked in (${missing.size} of ${vm.rows.size})", style = MaterialTheme.typography.titleSmall)
-                    Hint("Copy this list to paste into the class WhatsApp group.")
+                Section("Not checked in (${missing.size} of ${vm.rows.size})") {
                     CopyShareButtons(
                         missingMessage("${course.code}: ${course.title}", dateTimeLabel(session.startedAt), missing, vm.rows.size),
+                        enabled = vm.rows.isNotEmpty(),
                     )
-                    HorizontalDivider()
+                    RowDivider()
+                    OptionRow("List absent students in the PDF", vm.includeAbsent) { vm.includeAbsent = it }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SecondaryButton(onClick = { pdfSession.launch(vm.suggestedPdfName(false)) }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { ButtonLabel("Save PDF") }
+                        SecondaryButton(onClick = { vm.sharePdf(false) }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { ButtonLabel("Share") }
+                        SecondaryButton(onClick = { vm.printPdf(context, false) }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { ButtonLabel("Print") }
+                    }
+                    QuietButton(onClick = { saveSession.launch("${course.code}-${lagosDate(session.startedAt)}.csv") }, enabled = !vm.busy) {
+                        ButtonLabel("Save as CSV for a spreadsheet")
+                    }
                 }
-                OptionRow("List absent students in the PDF", vm.includeAbsent) { vm.includeAbsent = it }
-                ExportButtons(
-                    busy = vm.busy,
-                    onSavePdf = { pdfSession.launch(vm.suggestedPdfName(false)) },
-                    onShare = { vm.sharePdf(false) },
-                    onPrint = { vm.printPdf(context, false) },
-                    onCsv = { saveSession.launch("${course.code}-${lagosDate(session.startedAt)}.csv") },
-                )
-                vm.rows.forEach { r ->
-                    HorizontalDivider()
-                    Text("${r.matricNo ?: r.email} · ${r.name.orEmpty()}", style = MaterialTheme.typography.titleSmall)
-                    Pill(
-                        stateWords(r.state),
-                        when (r.state) {
-                            "present" -> Leaf
-                            "to_review" -> MaterialTheme.colorScheme.tertiary
-                            "not_accepted" -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                    if (r.state == "to_review" || r.state == "not_accepted") {
-                        Text(r.flags.joinToString("; ") { reasonWords(it) }, style = MaterialTheme.typography.bodySmall)
+                GroupLabel("Register")
+                GroupCard {
+                    vm.rows.forEachIndexed { i, r ->
+                        if (i > 0) RowDivider()
+                        val status = when (r.state) {
+                            "present" -> Status.PRESENT
+                            "to_review" -> Status.REVIEW
+                            "not_accepted" -> Status.REFUSED
+                            else -> Status.ABSENT
+                        }
+                        ListRow(
+                            title = r.name?.takeIf { it.isNotBlank() } ?: r.email.substringBefore('@'),
+                            subtitle = r.matricNo,
+                            extra = if (status == Status.REVIEW || status == Status.REFUSED) {
+                                { Text(r.flags.joinToString("; ") { reasonWords(it) }, style = MaterialTheme.typography.bodySmall, color = look(status).color) }
+                            } else {
+                                null
+                            },
+                            trailing = { StatusPill(stateWords(r.state), status) },
+                        )
                     }
                 }
             }
@@ -241,18 +279,8 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
 @Composable
 private fun OptionRow(text: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked, onChecked)
-        Text(text, style = MaterialTheme.typography.bodyMedium)
+        Checkbox(checked, onChecked, colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = App.colors.signal))
+        Text(text, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
-/** Save, share and print the PDF, and save the spreadsheet (CSV) version. */
-@Composable
-private fun ExportButtons(busy: Boolean, onSavePdf: () -> Unit, onShare: () -> Unit, onPrint: () -> Unit, onCsv: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PrimaryButton(onClick = onSavePdf, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Save PDF") }
-        SecondaryButton(onClick = onShare, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Share") }
-        SecondaryButton(onClick = onPrint, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Print") }
-    }
-    QuietButton(onClick = onCsv, enabled = !busy) { Text("Save as CSV for a spreadsheet") }
-}

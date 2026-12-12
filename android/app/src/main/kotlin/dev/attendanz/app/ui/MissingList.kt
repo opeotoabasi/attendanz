@@ -1,5 +1,7 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.foundation.layout.width
+import dev.attendanz.app.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -14,13 +16,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,10 +68,11 @@ fun CopyShareButtons(message: String, enabled: Boolean = true) {
                 copied = true
             },
             enabled = enabled,
-            modifier = Modifier.weight(1f),
-        ) { Text(if (copied) "Copied" else "Copy for WhatsApp") }
-        SecondaryButton(onClick = { shareText(context, message) }, enabled = enabled, modifier = Modifier.weight(1f)) {
-            Text("Share")
+            icon = if (copied) R.drawable.ic_check else R.drawable.ic_copy,
+            modifier = Modifier.weight(1.6f),
+        ) { ButtonLabel(if (copied) "Copied" else "Copy for WhatsApp") }
+        SecondaryButton(onClick = { shareText(context, message) }, enabled = enabled, icon = R.drawable.ic_share, modifier = Modifier.weight(1f)) {
+            ButtonLabel("Share")
         }
     }
     if (copied) Hint("Copied. Open the class group and paste it.")
@@ -84,7 +82,6 @@ fun CopyShareButtons(message: String, enabled: Boolean = true) {
  * Who has not checked in to the running session, kept fresh every 10 seconds while open,
  * with the message ready to copy into WhatsApp.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MissingSheet(
     vm: RunnerViewModel,
@@ -99,12 +96,11 @@ fun MissingSheet(
             delay(10_000)
         }
     }
-    val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     val missing = vm.notYet
     val total = vm.register.size
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = MaterialTheme.colorScheme.background) {
+    AppSheet(onDismiss) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Not checked in yet", style = PageTitle)
@@ -114,17 +110,21 @@ fun MissingSheet(
             )
             CopyShareButtons(missingMessage(course, whenLabel, missing, total), enabled = total > 0)
             Column(Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false)) {
-                missing.forEachIndexed { i, r ->
-                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("${i + 1}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-                        Column {
-                            Text(r.name?.takeIf { it.isNotBlank() } ?: r.email.substringBefore('@'), style = MaterialTheme.typography.titleSmall)
-                            Hint(r.matricNo ?: r.email)
+                if (missing.isNotEmpty()) {
+                    GroupCard {
+                        missing.forEachIndexed { i, r ->
+                            if (i > 0) RowDivider()
+                            ListRow(
+                                title = r.name?.takeIf { it.isNotBlank() } ?: r.email.substringBefore('@'),
+                                subtitle = r.matricNo ?: "",
+                                leading = { Text("${i + 1}", Modifier.width(22.dp), style = MaterialTheme.typography.bodySmall, color = App.colors.inkSoft) },
+                            )
                         }
                     }
                 }
-                if (total > 0 && missing.isEmpty()) Text("Everyone has checked in.", style = MaterialTheme.typography.titleSmall)
+                if (total > 0 && missing.isEmpty()) {
+                    EmptyState(R.drawable.ic_check, "Everyone has checked in", "Nobody is missing from this class.")
+                }
                 Spacer(Modifier.navigationBarsPadding().height(24.dp))
             }
         }

@@ -1,10 +1,10 @@
 package dev.attendanz.app.ui
 
 import android.provider.Settings
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -26,15 +27,31 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,100 +60,149 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.attendanz.app.R
 
-// --- Palette: white and cobalt, navy ink -------------------------------------------------------
+// --- Colour: warm paper, ink, and one electric blue signal ------------------------------------
 
-/** The action colour: buttons, the check-in radar, links. */
-val Cobalt = Color(0xFF2251CC)
-private val CobaltDeep = Color(0xFF16388F)
-private val Sky = Color(0xFFDCE6FF)
-private val Ink = Color(0xFF0F1E3D)
-private val InkSoft = Color(0xFF4A5878)
-private val Mist = Color(0xFFF3F6FC)
-private val Line = Color(0xFFD7DFEF)
-
-/** Accepted, present. */
-val Leaf = Color(0xFF1F8A5B)
-
-/** Waiting for a person to review. */
-val Amber = Color(0xFFB86E00)
-
-private val Light = lightColorScheme(
-    primary = Cobalt,
-    onPrimary = Color.White,
-    primaryContainer = Sky,
-    onPrimaryContainer = CobaltDeep,
-    secondary = InkSoft,
-    tertiary = Amber,
-    background = Mist,
-    onBackground = Ink,
-    surface = Color.White,
-    onSurface = Ink,
-    surfaceVariant = Color(0xFFEDF1FA),
-    onSurfaceVariant = InkSoft,
-    outline = Color(0xFF9AA8C4),
-    outlineVariant = Line,
-    error = Color(0xFFC2362B),
-    errorContainer = Color(0xFFFCE4E1),
-    onErrorContainer = Color(0xFF7A1A12),
+/** Every colour the app uses, by role. Status colours always come with their glyph and word. */
+@Immutable
+data class AppColors(
+    val page: Color,
+    val surface: Color,
+    val sunken: Color,
+    val ink: Color,
+    val inkSoft: Color,
+    val hairline: Color,
+    val signal: Color,
+    val onSignal: Color,
+    val signalTint: Color,
+    val liveCard: Color,
+    val present: Color,
+    val presentTint: Color,
+    val review: Color,
+    val reviewTint: Color,
+    val refused: Color,
+    val refusedTint: Color,
+    val waiting: Color,
+    val waitingTint: Color,
+    val absent: Color,
+    val absentTint: Color,
 )
 
-private val Dark = darkColorScheme(
-    primary = Color(0xFF8EADFF),
-    onPrimary = Color(0xFF0A2066),
-    primaryContainer = Color(0xFF1E3A85),
-    onPrimaryContainer = Color(0xFFDCE6FF),
-    secondary = Color(0xFFB3BFD8),
-    tertiary = Color(0xFFFFB95C),
-    background = Color(0xFF0B1426),
-    onBackground = Color(0xFFE6ECF8),
-    surface = Color(0xFF121E36),
-    onSurface = Color(0xFFE6ECF8),
-    surfaceVariant = Color(0xFF1A2844),
-    onSurfaceVariant = Color(0xFFB3BFD8),
-    outline = Color(0xFF5D6E91),
-    outlineVariant = Color(0xFF26365A),
-    error = Color(0xFFFFB4AA),
-    errorContainer = Color(0xFF5C1710),
-    onErrorContainer = Color(0xFFFFDAD5),
+private val LightColors = AppColors(
+    page = Color(0xFFF5F3EC), surface = Color(0xFFFFFFFF), sunken = Color(0xFFECE9DE),
+    ink = Color(0xFF15171F), inkSoft = Color(0xFF4B4F5E), hairline = Color(0xFFDAD6C9),
+    signal = Color(0xFF2538F5), onSignal = Color(0xFFFFFFFF), signalTint = Color(0xFFE3E6FF), liveCard = Color(0xFF2538F5),
+    present = Color(0xFF0F7A4A), presentTint = Color(0xFFDDF3E7),
+    review = Color(0xFF8F5200), reviewTint = Color(0xFFFCEBD0),
+    refused = Color(0xFFB3261E), refusedTint = Color(0xFFFADDDA),
+    waiting = Color(0xFF2F5FAF), waitingTint = Color(0xFFDEE8F8),
+    absent = Color(0xFF565B6B), absentTint = Color(0xFFE6E3D8),
 )
 
-/** One family (the phone's own), a clear scale: tight, heavy headings; calm body text. */
-private val Type = Typography().let { t ->
-    t.copy(
-        headlineLarge = t.headlineLarge.copy(fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.8).sp),
-        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.5).sp),
-        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-0.3).sp),
-        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp, letterSpacing = 0.sp),
-        titleSmall = t.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.sp),
-        bodyLarge = t.bodyLarge.copy(lineHeight = 24.sp, letterSpacing = 0.15.sp),
-        bodyMedium = t.bodyMedium.copy(lineHeight = 21.sp),
-        bodySmall = t.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
-        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.1.sp),
-    )
+private val DarkColors = AppColors(
+    page = Color(0xFF0E1018), surface = Color(0xFF171A26), sunken = Color(0xFF1F2331),
+    ink = Color(0xFFF1F0EA), inkSoft = Color(0xFFA9ADBC), hairline = Color(0xFF2B3042),
+    signal = Color(0xFF8E9BFF), onSignal = Color(0xFF0E1018), signalTint = Color(0xFF232A66), liveCard = Color(0xFF3140E0),
+    present = Color(0xFF4FD08F), presentTint = Color(0xFF11301F),
+    review = Color(0xFFF0B04A), reviewTint = Color(0xFF33260A),
+    refused = Color(0xFFFF8A80), refusedTint = Color(0xFF3A1512),
+    waiting = Color(0xFF8DB4FF), waitingTint = Color(0xFF14264A),
+    absent = Color(0xFFA9ADBC), absentTint = Color(0xFF252A3A),
+)
+
+val LocalAppColors = staticCompositionLocalOf { LightColors }
+
+/** The current palette: `App.colors.present`. */
+object App {
+    val colors: AppColors @Composable get() = LocalAppColors.current
 }
 
+/** Accepted, present. */
+val Leaf: Color @Composable get() = App.colors.present
+
+/** Waiting for a person to review. */
+val Amber: Color @Composable get() = App.colors.review
+
+/** The action colour. */
+val Cobalt: Color @Composable get() = App.colors.signal
+
+private fun scheme(c: AppColors, dark: Boolean) = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+    primary = c.signal, onPrimary = c.onSignal, primaryContainer = c.signalTint, onPrimaryContainer = if (dark) c.ink else c.signal,
+    secondary = c.inkSoft, onSecondary = c.surface, tertiary = c.review,
+    background = c.page, onBackground = c.ink, surface = c.surface, onSurface = c.ink,
+    surfaceVariant = c.sunken, onSurfaceVariant = c.inkSoft, outline = c.inkSoft, outlineVariant = c.hairline,
+    error = c.refused, onError = c.surface, errorContainer = c.refusedTint, onErrorContainer = c.refused,
+    surfaceContainerLowest = c.surface, surfaceContainerLow = c.surface, surfaceContainer = c.surface,
+    surfaceContainerHigh = c.surface, surfaceContainerHighest = c.sunken, scrim = Color.Black,
+)
+
+// --- Type: Bricolage Grotesque for display, Figtree for text ---------------------------------
+
+private val Bricolage = FontFamily(Font(R.font.bricolage_bold, FontWeight.Bold))
+private val BricolageDisplay = FontFamily(Font(R.font.bricolage_display, FontWeight.Bold))
+private val Figtree = FontFamily(
+    Font(R.font.figtree_regular, FontWeight.Normal),
+    Font(R.font.figtree_semibold, FontWeight.SemiBold),
+    Font(R.font.figtree_bold, FontWeight.Bold),
+)
+
+private fun style(family: FontFamily, weight: FontWeight, size: Int, line: Int, spacing: Double = 0.0) =
+    TextStyle(fontFamily = family, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = spacing.sp)
+
+private val Type = Typography(
+    displayLarge = style(BricolageDisplay, FontWeight.Bold, 88, 88, -2.0).copy(fontFeatureSettings = "tnum"),
+    displayMedium = style(BricolageDisplay, FontWeight.Bold, 56, 58, -1.5).copy(fontFeatureSettings = "tnum"),
+    displaySmall = style(Bricolage, FontWeight.Bold, 34, 40, -0.8),
+    headlineLarge = style(Bricolage, FontWeight.Bold, 34, 40, -0.8),
+    headlineMedium = style(Bricolage, FontWeight.Bold, 26, 32, -0.5),
+    headlineSmall = style(Bricolage, FontWeight.Bold, 20, 26, -0.3),
+    titleLarge = style(Bricolage, FontWeight.Bold, 24, 30, -0.4),
+    titleMedium = style(Figtree, FontWeight.SemiBold, 17, 24),
+    titleSmall = style(Figtree, FontWeight.SemiBold, 15, 20),
+    bodyLarge = style(Figtree, FontWeight.Normal, 16, 24),
+    bodyMedium = style(Figtree, FontWeight.Normal, 14, 20),
+    bodySmall = style(Figtree, FontWeight.Normal, 13, 18),
+    labelLarge = style(Figtree, FontWeight.SemiBold, 16, 20),
+    labelMedium = style(Figtree, FontWeight.Bold, 13, 18, 0.2),
+    labelSmall = style(Figtree, FontWeight.SemiBold, 13, 16),
+)
+
 private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(14.dp), // text fields
     small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
+    medium = RoundedCornerShape(20.dp), // cards and groups
+    large = RoundedCornerShape(28.dp), // the stage, the live card, sheet tops
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 /** True when the person has turned animations off (Settings → Accessibility). */
@@ -148,200 +214,513 @@ fun AttendanzTheme(content: @Composable () -> Unit) {
     val reduced = remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
-        typography = Type,
-        shapes = AppShapes,
-    ) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalReducedMotion provides reduced, content = content)
+    val dark = isSystemInDarkTheme()
+    val colors = if (dark) DarkColors else LightColors
+    MaterialTheme(colorScheme = scheme(colors, dark), typography = Type, shapes = AppShapes) {
+        CompositionLocalProvider(LocalAppColors provides colors, LocalReducedMotion provides reduced, content = content)
     }
 }
 
-// --- Background: the room's signal, as faint rings from the top corner -------------------------
+/** Page titles: "Good evening, Edet", "Timetable". */
+val PageTitle: TextStyle @Composable get() = MaterialTheme.typography.headlineMedium
 
-private fun DrawScope.rings(center: Offset, color: Color, from: Float, gap: Float, count: Int, phase: Float = 0f) {
-    for (i in 0 until count) {
-        val r = from + (i + phase) * gap
-        // Fade in as a ring is born, out as it reaches the edge.
-        val fade = (1f - (i + phase) / count) * ((i + phase) * 2f).coerceAtMost(1f)
-        if (r > 0f && fade > 0.01f) drawCircle(color.copy(alpha = color.alpha * fade), r, center, style = Stroke(1.dp.toPx()))
-    }
+// --- The motif: a dot sending out rings ---------------------------------------------------------
+
+private fun DrawScope.ring(center: Offset, radius: Float, color: Color, width: Float) {
+    if (radius > 0f && color.alpha > 0.005f) drawCircle(color, radius, center, style = Stroke(width))
 }
 
-/** The page behind every screen: pale blue-white with signal rings, never plain. */
+/** The page behind every screen: warm paper, with the faintest rings in the top corner. */
 @Composable
 fun AppBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    val colors = MaterialTheme.colorScheme
+    val c = App.colors
     Box(
         modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(c.page)
             .drawBehind {
-                drawRect(
-                    Brush.radialGradient(
-                        listOf(colors.primary.copy(alpha = 0.10f), Color.Transparent),
-                        center = Offset(size.width, 0f),
-                        radius = size.width * 1.1f,
-                    ),
-                )
-                rings(Offset(size.width * 0.95f, -size.width * 0.05f), colors.primary.copy(alpha = 0.10f), 60.dp.toPx(), 44.dp.toPx(), 12)
+                val center = Offset(size.width * 1.02f, -size.width * 0.08f)
+                for (i in 0 until 7) {
+                    ring(center, size.width * (0.35f + i * 0.16f), c.signal.copy(alpha = 0.05f * (1f - i / 7f)), 1.dp.toPx())
+                }
             },
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalContentColor provides c.ink) { content() }
+    }
 }
 
 /**
- * Rings spreading from the centre while [active]: a session broadcasting, or a phone
- * listening for one. Still when animations are turned off.
+ * The halo around the radar, the live count and empty states. Still: two soft discs. While
+ * [active]: three rings grow and fade, 600 ms apart, on an 1800 ms loop. Still again when
+ * animations are off; the caption then carries the state.
  */
 @Composable
-fun SignalRings(active: Boolean, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+fun SignalRings(active: Boolean, modifier: Modifier = Modifier, color: Color = App.colors.signal) {
     val moving = active && !LocalReducedMotion.current
     val phase by if (moving) {
         rememberInfiniteTransition(label = "rings").animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
-            label = "phase",
+            0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "phase",
         )
     } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        remember { mutableFloatStateOf(0f) }
     }
-    val alpha by animateFloatAsState(if (active) 0.35f else 0.14f, tween(400), label = "alpha")
     Box(
         modifier.drawBehind {
             val c = Offset(size.width / 2, size.height / 2)
-            rings(c, color.copy(alpha = alpha), size.minDimension * 0.30f, size.minDimension * 0.05f, 4, phase)
+            val r = size.minDimension / 2
+            drawCircle(color.copy(alpha = 0.10f), r, c)
+            drawCircle(color.copy(alpha = 0.12f), r * 0.80f, c)
+            if (moving) {
+                for (i in 0 until 3) {
+                    val p = (phase + i / 3f) % 1f
+                    ring(c, r * (0.62f + 0.38f * p), color.copy(alpha = 0.45f * (1f - p) * (p * 4f).coerceAtMost(1f)), 2.dp.toPx())
+                }
+            }
         },
     )
 }
 
-// --- Cards --------------------------------------------------------------------------------------
+// --- Labels and text ------------------------------------------------------------------------------
 
-/** A titled card used across screens: white, a hairline edge, no shadow. */
+/** A small heading above a group of rows: "FOUND CLASSES", "YOUR ACCOUNT". */
 @Composable
-fun Section(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
-    }
-}
-
-/** For settings and account details: no edge, so the main cards stand out. */
-@Composable
-fun QuietSection(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            content()
-        }
-    }
-}
-
-/** What went wrong and what to do, on a soft red panel that slides in. */
-@Composable
-fun ErrorText(message: String?) {
-    AnimatedVisibility(message != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-        Surface(
-            Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        ) {
-            Text(message.orEmpty(), Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium)
-        }
-    }
+fun GroupLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(),
+        modifier.padding(start = 4.dp, top = 4.dp),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.8.sp),
+        color = App.colors.inkSoft,
+    )
 }
 
 /** Smaller grey text for explanations under a heading or a row. */
 @Composable
-fun Hint(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun Hint(text: String, modifier: Modifier = Modifier, color: Color = App.colors.inkSoft, align: TextAlign? = null) {
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = color, textAlign = align)
 }
 
-/** A small round-ended label: "Present", "Live", "To be reviewed". */
+/**
+ * A button's words: always one line. If they do not fit, they shrink a little (never below
+ * 13sp) before anything is cut, so no button ever wraps onto two lines.
+ */
 @Composable
-fun Pill(text: String, color: Color, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(50), color = color.copy(alpha = 0.12f), contentColor = color) {
-        Text(text, Modifier.padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)
+fun ButtonLabel(text: String, modifier: Modifier = Modifier) {
+    val style = LocalTextStyle.current.copy(color = LocalContentColor.current, textAlign = TextAlign.Center)
+    val max: TextUnit = style.fontSize.takeIf { it != TextUnit.Unspecified } ?: 16.sp
+    BasicText(
+        text,
+        modifier,
+        style = style,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = max, stepSize = 0.5.sp),
+    )
+}
+
+// --- Surfaces -------------------------------------------------------------------------------------
+
+/** A titled card: white, 20dp corners, a hairline edge, no shadow. [trailing] sits at the title's right. */
+@Composable
+fun Section(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = App.colors.surface,
+        border = BorderStroke(1.dp, App.colors.hairline),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (title.isNotEmpty() || trailing != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    trailing?.invoke()
+                }
+            }
+            content()
+        }
     }
 }
 
-// --- Buttons: they give a little under the finger, and spring back ----------------------------
+/** A group of rows under a [GroupLabel], in one card, separated by hairlines. */
+@Composable
+fun QuietSection(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupLabel(title)
+        GroupCard(content = content)
+    }
+}
+
+/** A card holding rows; put [RowDivider] between them. */
+@Composable
+fun GroupCard(modifier: Modifier = Modifier, border: Color = App.colors.hairline, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = App.colors.surface,
+        border = BorderStroke(1.dp, border),
+    ) { Column(content = content) }
+}
+
+@Composable
+fun RowDivider() = HorizontalDivider(color = App.colors.hairline)
+
+/**
+ * One row in a group: a title and an optional line under it, something on the left, and an
+ * action or status on the right. The text column takes the room left, so a long title wraps
+ * inside the card and never pushes the right side off it.
+ */
+@Composable
+fun ListRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    subtitleColor: Color = App.colors.inkSoft,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    extra: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val source = remember { MutableInteractionSource() }
+    val inner = @Composable {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            leading?.invoke()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = subtitleColor)
+                extra?.invoke(this)
+            }
+            trailing?.invoke()
+            if (onClick != null && trailing == null) {
+                Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = App.colors.inkSoft)
+            }
+        }
+    }
+    if (onClick != null) {
+        Surface(onClick = onClick, modifier = modifier, color = Color.Transparent, interactionSource = source) { inner() }
+    } else {
+        Box(modifier) { inner() }
+    }
+}
+
+/** A round tinted badge holding one icon: the start of a row or an empty state. */
+@Composable
+fun IconBadge(@DrawableRes icon: Int, tint: Color = App.colors.signal, background: Color = App.colors.signalTint, size: Dp = 40.dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(background), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), null, Modifier.size(size * 0.5f), tint = tint)
+    }
+}
+
+/** A round letter: who someone is, at a glance. */
+@Composable
+fun Avatar(name: String?, size: Dp = 44.dp) {
+    Box(Modifier.size(size).clip(CircleShape).background(App.colors.signalTint), contentAlignment = Alignment.Center) {
+        Text((name?.trim()?.firstOrNull() ?: '?').uppercase(), style = MaterialTheme.typography.titleMedium, color = App.colors.signal)
+    }
+}
+
+// --- One status language: colour, glyph and word together ---------------------------------------
+
+enum class Status { PRESENT, REVIEW, WAITING, REFUSED, ABSENT, INFO }
+
+data class StatusLook(val color: Color, val tint: Color, @param:DrawableRes val icon: Int?)
+
+@Composable
+fun look(status: Status): StatusLook {
+    val c = App.colors
+    return when (status) {
+        Status.PRESENT -> StatusLook(c.present, c.presentTint, R.drawable.ic_check)
+        Status.REVIEW -> StatusLook(c.review, c.reviewTint, R.drawable.ic_clock)
+        Status.WAITING -> StatusLook(c.waiting, c.waitingTint, R.drawable.ic_upload)
+        Status.REFUSED -> StatusLook(c.refused, c.refusedTint, R.drawable.ic_cross)
+        Status.ABSENT -> StatusLook(c.absent, c.absentTint, null)
+        Status.INFO -> StatusLook(c.signal, c.signalTint, null)
+    }
+}
+
+/** A small round-ended label with its glyph: "✓ Present", "◷ To be reviewed". */
+@Composable
+fun StatusPill(text: String, status: Status, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null) {
+    val l = look(status)
+    Pill(text, l.color, modifier, tint = l.tint, icon = icon ?: l.icon)
+}
+
+/** A small round-ended label. Never wraps. */
+@Composable
+fun Pill(text: String, color: Color, modifier: Modifier = Modifier, tint: Color = color.copy(alpha = 0.13f), @DrawableRes icon: Int? = null) {
+    Surface(modifier, shape = RoundedCornerShape(50), color = tint, contentColor = color) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (icon != null) Icon(painterResource(icon), null, Modifier.size(14.dp))
+            Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+enum class NoticeKind { ERROR, WARNING, INFO, OFFLINE, QUIET }
+
+/**
+ * A tinted panel with an icon: what is going on, and what to do. Errors are red; being offline
+ * is a calm blue, never red. [title] is set in bold before the text.
+ */
+// The kind comes second because every call names it; the modifier is rarely used.
+@Suppress("ModifierParameter")
+@Composable
+fun Notice(
+    text: String,
+    kind: NoticeKind = NoticeKind.INFO,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    @DrawableRes icon: Int? = null,
+    action: (@Composable () -> Unit)? = null,
+) {
+    val c = App.colors
+    val (fg, bg, glyph) = when (kind) {
+        NoticeKind.ERROR -> Triple(c.refused, c.refusedTint, R.drawable.ic_warning)
+        NoticeKind.WARNING -> Triple(c.review, c.reviewTint, R.drawable.ic_warning)
+        NoticeKind.INFO -> Triple(c.waiting, c.waitingTint, R.drawable.ic_info)
+        NoticeKind.OFFLINE -> Triple(c.waiting, c.waitingTint, R.drawable.ic_wifi_off)
+        NoticeKind.QUIET -> Triple(c.inkSoft, c.sunken, R.drawable.ic_clock)
+    }
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = bg, contentColor = fg) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(icon ?: glyph), null, Modifier.size(20.dp))
+            val words = if (title != null) "$title $text" else text
+            Text(
+                androidx.compose.ui.text.buildAnnotatedString {
+                    if (title != null) {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
+                        append(title)
+                        pop()
+                        append(" ")
+                        append(text)
+                    } else {
+                        append(words)
+                    }
+                },
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            action?.invoke()
+        }
+    }
+}
+
+/** What went wrong and what to do, sliding in and out. */
+@Composable
+fun ErrorText(message: String?) {
+    AnimatedVisibility(message != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        Notice(message.orEmpty(), NoticeKind.ERROR)
+    }
+}
+
+/** An empty page: the motif, one icon, a title and a sentence, and maybe one action. */
+@Composable
+fun EmptyState(@DrawableRes icon: Int, title: String, text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+    Column(
+        modifier.fillMaxWidth().padding(vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(140.dp), contentAlignment = Alignment.Center) {
+            SignalRings(active = false, modifier = Modifier.fillMaxSize())
+            Box(Modifier.size(64.dp).clip(CircleShape).background(App.colors.signal), contentAlignment = Alignment.Center) {
+                Icon(painterResource(icon), null, Modifier.size(28.dp), tint = App.colors.onSignal)
+            }
+        }
+        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = App.colors.inkSoft, textAlign = TextAlign.Center)
+        action?.invoke()
+    }
+}
+
+/** "Class setup · 3 of 4 done", as a row of segments. */
+@Composable
+fun SetupStrip(done: Int, total: Int, text: String) {
+    Section("Class setup", trailing = { Text("$done of $total done", style = MaterialTheme.typography.labelMedium) }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(total) { i ->
+                val on by animateFloatAsState(if (i < done) 1f else 0f, tween(400), label = "seg")
+                Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(App.colors.sunken)) {
+                    Box(Modifier.fillMaxWidth(on).height(6.dp).background(App.colors.present))
+                }
+            }
+        }
+        Hint(text)
+    }
+}
+
+/** A text field with its label above it, as the design has them. */
+@Composable
+fun LabeledField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    singleLine: Boolean = true,
+    enabled: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    isError: Boolean = false,
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    minLines: Int = 1,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = App.colors.inkSoft)
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = placeholder?.let { { Text(it, color = App.colors.inkSoft.copy(alpha = 0.7f)) } },
+            singleLine = singleLine,
+            minLines = minLines,
+            enabled = enabled,
+            isError = isError,
+            textStyle = textStyle,
+            keyboardOptions = keyboardOptions,
+            shape = MaterialTheme.shapes.extraSmall,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = App.colors.surface,
+                unfocusedContainerColor = App.colors.surface,
+                disabledContainerColor = App.colors.sunken,
+                unfocusedBorderColor = App.colors.hairline,
+                focusedBorderColor = App.colors.signal,
+            ),
+        )
+    }
+}
+
+/** A dashed box for developer tools, so nobody mistakes them for the app. */
+@Composable
+fun DevToolsBox(content: @Composable ColumnScope.() -> Unit) {
+    val c = App.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                drawRoundRect(
+                    c.inkSoft.copy(alpha = 0.6f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(20.dp.toPx()),
+                    style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))),
+                )
+            }
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("DEVELOPER TOOLS", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.8.sp))
+            Pill("Testing builds only", c.inkSoft, tint = c.sunken)
+        }
+        content()
+    }
+}
+
+// --- Buttons: pills that give under the finger and spring back ---------------------------------
 
 @Composable
 private fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
     val pressed by source.collectIsPressedAsState()
     val reduced = LocalReducedMotion.current
     val scale by animateFloatAsState(
-        if (pressed && !reduced) 0.95f else 1f,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        if (pressed && !reduced) 0.96f else 1f,
+        spring(dampingRatio = 0.8f, stiffness = 800f),
         label = "press",
     )
     return this.scale(scale)
 }
 
-private val ButtonPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+private val ButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
 
-/** The main action of a card. */
+/** What a filled button is for: the signal blue, a green yes, a red no. */
+enum class Tone { SIGNAL, PRESENT, DANGER }
+
+/** The main action. Full pill, one line of words. */
 @Composable
 fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    tone: Tone = Tone.SIGNAL,
+    @DrawableRes icon: Int? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val c = App.colors
     val source = remember { MutableInteractionSource() }
+    val bg = when (tone) {
+        Tone.SIGNAL -> c.signal
+        Tone.PRESENT -> c.present
+        Tone.DANGER -> c.refused
+    }
     Button(
         onClick = onClick,
-        modifier = modifier.pressScale(source),
+        modifier = modifier.defaultMinSize(minHeight = 52.dp).pressScale(source),
         enabled = enabled,
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(50),
         contentPadding = ButtonPadding,
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = bg, contentColor = c.surface.takeIf { tone != Tone.SIGNAL } ?: c.onSignal,
+            disabledContainerColor = c.sunken, disabledContentColor = c.inkSoft,
+        ),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
         interactionSource = source,
-        content = content,
-    )
+    ) {
+        if (icon != null) {
+            Icon(painterResource(icon), null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        content()
+    }
 }
 
-/** An alternative next to a main action. */
+/** An alternative next to a main action: a pill outline. [danger] makes it red ("Remove"). */
 @Composable
 fun SecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    danger: Boolean = false,
+    @DrawableRes icon: Int? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val c = App.colors
     val source = remember { MutableInteractionSource() }
+    val fg = if (danger) c.refused else c.ink
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.pressScale(source),
+        modifier = modifier.defaultMinSize(minHeight = 48.dp).pressScale(source),
         enabled = enabled,
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(50),
         contentPadding = ButtonPadding,
-        border = BorderStroke(1.dp, if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, if (!enabled) c.hairline else if (danger) c.refused.copy(alpha = 0.7f) else c.ink.copy(alpha = 0.55f)),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = fg, disabledContentColor = c.inkSoft),
         interactionSource = source,
-        content = content,
-    )
+    ) {
+        if (icon != null) {
+            Icon(painterResource(icon), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        content()
+    }
 }
 
-/** A small action in text: "Refresh", "Change name". */
+/** A small action in text: "Refresh", "Change name", "Send now". */
 @Composable
 fun QuietButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    color: Color = App.colors.signal,
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -349,11 +728,51 @@ fun QuietButton(
         onClick = onClick,
         modifier = modifier.pressScale(source),
         enabled = enabled,
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.textButtonColors(contentColor = color),
         interactionSource = source,
         content = content,
     )
 }
 
-/** Text in the brand's style for a title: kept here so every screen uses the same one. */
-val PageTitle: TextStyle @Composable get() = MaterialTheme.typography.headlineMedium
+/** A button on a coloured card (the live card): white, or a soft white outline. */
+@Composable
+fun OnColorButton(text: String, modifier: Modifier = Modifier, filled: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val c = App.colors
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.defaultMinSize(minHeight = 48.dp).pressScale(source),
+        shape = RoundedCornerShape(50),
+        color = if (filled) Color.White else Color.White.copy(alpha = 0.16f),
+        contentColor = if (filled) c.liveCard else Color.White,
+        border = if (filled) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+        interactionSource = source,
+    ) {
+        Box(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), contentAlignment = Alignment.Center) {
+            CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.labelLarge) { ButtonLabel(text) }
+        }
+    }
+}
+
+/** A round icon-only button with a hairline: edit, delete. */
+@Composable
+fun IconAction(@DrawableRes icon: Int, description: String, onClick: () -> Unit, tint: Color = App.colors.ink, enabled: Boolean = true) {
+    val source = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(44.dp).pressScale(source),
+        shape = CircleShape,
+        color = Color.Transparent,
+        interactionSource = source,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), description, Modifier.size(20.dp), tint = if (enabled) tint else App.colors.inkSoft)
+        }
+    }
+}
+
+/** A faint border used where a card needs to stand apart without a shadow. */
+fun Modifier.hairline(color: Color, shape: Shape): Modifier = this.border(1.dp, color, shape)

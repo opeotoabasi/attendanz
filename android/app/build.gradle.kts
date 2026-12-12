@@ -45,6 +45,9 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
     lint {
         warningsAsErrors = false
         abortOnError = true
@@ -58,8 +61,10 @@ kotlin {
     }
 }
 
-// Opt-in end-to-end test against a live backend (see EndToEndTest).
+// Opt-in end-to-end test against a live backend (see EndToEndTest). Screenshots (ScreenshotTest)
+// are only written with -Proborazzi.test.record=true.
 tasks.withType<Test>().configureEach {
+    (project.findProperty("roborazzi.test.record") as String?)?.let { systemProperty("roborazzi.test.record", it) }
     for (key in listOf("attendanz.e2e.url", "attendanz.e2e.log", "attendanz.e2e.backend")) {
         (project.findProperty(key) as String?)?.let { systemProperty(key, it) }
     }
@@ -102,4 +107,10 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

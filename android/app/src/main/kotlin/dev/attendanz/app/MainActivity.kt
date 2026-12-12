@@ -7,7 +7,7 @@ import androidx.compose.runtime.collectAsState
 import dev.attendanz.app.ui.greeting
 import dev.attendanz.app.ui.StartSessionSheet
 import dev.attendanz.app.ui.SettingsScreen
-import dev.attendanz.app.ui.ActivityTab
+import dev.attendanz.app.ui.ActivityScreen
 import dev.attendanz.app.ui.ClassTab
 import dev.attendanz.app.ui.TimetableTab
 import dev.attendanz.app.ui.HomeTab
@@ -148,6 +148,7 @@ class MainActivity : FragmentActivity() {
                                     val course = viewModel(key = "course-$id") { CourseViewModel(container, id) }
                                     CourseScreen(course, onBack = back)
                                 }
+                                page == "activity" -> ActivityScreen(checkin, onBack = back)
                                 page == "settings" -> SettingsScreen(
                                     home,
                                     photo,
@@ -194,6 +195,7 @@ class MainActivity : FragmentActivity() {
                                                 onScanQr = { page = "qr-scan" },
                                                 onReview = { page = "review" },
                                                 onTakePhoto = { page = "my-photo" },
+                                                onActivity = { page = "activity" },
                                             )
                                             Tab.TIMETABLE -> TimetableTab(klass)
                                             Tab.CLASS -> ClassTab(
@@ -203,7 +205,6 @@ class MainActivity : FragmentActivity() {
                                                 onRegister = { page = "register" },
                                                 onReview = { page = "review" },
                                             )
-                                            Tab.ACTIVITY -> ActivityTab(checkin)
                                         }
                                     }
                                     if (sheet) {

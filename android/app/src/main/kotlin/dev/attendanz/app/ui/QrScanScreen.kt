@@ -1,5 +1,14 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -89,12 +98,30 @@ fun QrScanScreen(onText: (String) -> Boolean, onDone: () -> Unit, onBack: () -> 
         }
     }
 
-    Page("Scan QR code", onBack) {
-        Text("Point the camera at the code on the class rep's phone. Nothing is saved or sent.")
-        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f))
-        if (seenOther) {
-            Text("That is not an Attendanz code.", style = MaterialTheme.typography.bodySmall)
+    Page("Scan QR", onBack) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium).background(Color(0xFF15171F))) {
+            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+            // Four corner brackets: where to put the code.
+            Box(
+                Modifier.fillMaxSize().drawBehind {
+                    val side = size.minDimension * 0.62f
+                    val left = (size.width - side) / 2
+                    val top = (size.height - side) / 2
+                    val arm = side * 0.18f
+                    val w = 4.dp.toPx()
+                    val white = Color.White
+                    for ((x, y, dx, dy) in listOf(
+                        listOf(left, top, 1f, 1f), listOf(left + side, top, -1f, 1f),
+                        listOf(left, top + side, 1f, -1f), listOf(left + side, top + side, -1f, -1f),
+                    )) {
+                        drawLine(white, Offset(x, y), Offset(x + dx * arm, y), w, StrokeCap.Round)
+                        drawLine(white, Offset(x, y), Offset(x, y + dy * arm), w, StrokeCap.Round)
+                    }
+                },
+            )
         }
+        Text("Point the camera at the code on the class rep's phone. Nothing is saved or sent.", style = MaterialTheme.typography.bodyLarge)
+        if (seenOther) Notice("That is not an Attendanz code.", NoticeKind.ERROR)
         ErrorText(problem)
     }
 }

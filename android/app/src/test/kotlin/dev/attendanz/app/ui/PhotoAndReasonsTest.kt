@@ -32,4 +32,12 @@ class PhotoAndReasonsTest {
         assertEquals("Thu 3 Dec 10:00", dateTimeLabel("2026-12-03T09:00:00Z"))
         assertEquals("2026-12-04", lagosDate("2026-12-03T23:30:00Z"))
     }
+
+    @Test
+    fun theResultSentenceDoesNotRepeatItsTitle() {
+        assertEquals("You are marked present.", outcomeBody("Checked in."))
+        assertEquals("A person will review this check-in.", outcomeBody("Recorded. A person will review this check-in."))
+        assertEquals("You have already checked in to this session.", outcomeBody("Not recorded: you have already checked in to this session."))
+        assertEquals("Saved on this phone.", outcomeBody("Saved on this phone."))
+    }
 }

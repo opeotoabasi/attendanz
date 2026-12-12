@@ -24,26 +24,23 @@ fun ServerAddressCard(address: ServerAddress, onChange: (String) -> String?) {
     var text by remember { mutableStateOf(address.text) }
     var result by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
-    QuietSection("Server address (testing build)") {
-        OutlinedTextField(
+    DevToolsBox {
+        LabeledField(
+            "Server address",
             value = text,
             onValueChange = {
                 text = it
                 result = null
             },
-            label = { Text("Server") },
-            singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
         )
-        PrimaryButton(onClick = {
+        SecondaryButton(modifier = Modifier.fillMaxWidth(), onClick = {
             val problem = onChange(text)
             failed = problem != null
             result = problem ?: "Saved. The app now uses ${address.text}"
             if (problem == null) text = address.text
-        }) { Text("Use this address") }
-        result?.let {
-            Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        }
+        }) { ButtonLabel("Use this address") }
+        result?.let { Notice(it, if (failed) NoticeKind.ERROR else NoticeKind.INFO) }
     }
 }
