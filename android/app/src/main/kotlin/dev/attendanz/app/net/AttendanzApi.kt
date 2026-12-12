@@ -112,6 +112,15 @@ interface AttendanzApi {
     @GET("sessions/{id}/broadcast")
     suspend fun broadcast(@Path("id") sessionId: String): BroadcastDto
 
+    @POST("sessions/{id}/extend")
+    suspend fun extendSession(@Path("id") sessionId: String, @Body body: ExtendBody): SessionDto
+
+    @PUT("me/push-token")
+    suspend fun savePushToken(@Body body: PushTokenBody): Response<Unit>
+
+    @DELETE("me/push-token")
+    suspend fun forgetPushToken(): Response<Unit>
+
     @POST("sessions/{id}/end")
     suspend fun endSession(@Path("id") sessionId: String): SessionDto
 

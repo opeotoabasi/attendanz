@@ -1,5 +1,5 @@
 <resources>
-    <!-- The window shows this colour before the app draws: the same pale blue as the app. -->
+    <!-- The window shows this colour before the app draws: the app's own paper. -->
     <style name="Theme.Attendanz" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
     </style>

@@ -1,5 +1,6 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,11 +72,16 @@ fun LightStatusIcons() {
 
 /** The rep's live screen: who is in, as it happens. */
 @Composable
-fun LiveScreen(vm: RunnerViewModel, onShowQr: () -> Unit, onReview: () -> Unit, onBack: () -> Unit) {
+fun LiveScreen(vm: RunnerViewModel, onShowQr: () -> Unit, onReview: () -> Unit, onRegister: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val status by vm.broadcast.collectAsState()
     val s = status as? BroadcastStatus.Live
     if (s == null) {
+        val closed = status as? BroadcastStatus.Stopped
+        if (closed != null) return ClosedPage(closed.label, closed.reason, vm.lastCount, onRegister) {
+            vm.dismissStopped()
+            onBack()
+        }
         Page("Session", onBack) {
             SessionStatus(vm, onOpen = {})
             if (status is BroadcastStatus.Idle) {
@@ -104,6 +109,9 @@ fun LiveScreen(vm: RunnerViewModel, onShowQr: () -> Unit, onReview: () -> Unit, 
     var showMissing by remember { mutableStateOf(false) }
     var showSound by remember { mutableStateOf(false) }
     val info = vm.running.firstOrNull { it.sessionId == s.sessionId }
+    val closesIn = (s.closesAtMillis - vm.serverNowFrom(now)).coerceAtLeast(0)
+    // Found running after a restart: the most it can have been given is from its start.
+    val whole = vm.openForMillis ?: info?.let { s.closesAtMillis - epochMillis(it.startedAt) } ?: closesIn
     val secondsLeft = ((s.nextChangeAtMillis - vm.serverNowFrom(now)) / 1000).coerceAtLeast(0)
     LightStatusIcons()
     DarkScope {
@@ -121,6 +129,8 @@ fun LiveScreen(vm: RunnerViewModel, onShowQr: () -> Unit, onReview: () -> Unit, 
                 SoundMode.NEAR_ULTRASOUND -> "quiet tone"
                 SoundMode.AUDIBLE -> "chirping"
             },
+            closesIn = closesIn,
+            left = if (whole <= 0) 0f else closesIn / whole.toFloat(),
             problem = s.problem,
             warning = s.soundProblem ?: s.volumeWarning,
             busy = vm.busy,
@@ -130,6 +140,7 @@ fun LiveScreen(vm: RunnerViewModel, onShowQr: () -> Unit, onReview: () -> Unit, 
             onMissing = { showMissing = true },
             onShowQr = onShowQr,
             onReview = onReview,
+            onMore = { vm.extend(s.sessionId, 5) },
             onEnd = { vm.end(context, s.sessionId) },
         )
     }
@@ -170,6 +181,8 @@ fun LiveView(
     latest: List<ArrivalDto>,
     codeLine: String,
     soundLine: String,
+    closesIn: Long,
+    left: Float,
     problem: String?,
     warning: String?,
     busy: Boolean,
@@ -179,6 +192,7 @@ fun LiveView(
     onMissing: () -> Unit,
     onShowQr: () -> Unit,
     onReview: () -> Unit,
+    onMore: () -> Unit,
     onEnd: () -> Unit,
     /** What is drawn over the radar; tests put circles frozen in mid-flight here. */
     overlay: @Composable (centre: Offset, radius: Float, target: Offset) -> Unit = { centre, radius, target ->
@@ -186,6 +200,8 @@ fun LiveView(
     },
 ) {
     val c = App.colors
+    // Between the seconds it glides; "+5 min" makes it sweep back up.
+    val ring by animateFloatAsState(left, tween(if (LocalReducedMotion.current) 0 else 900, easing = LinearEasing), label = "left")
     // The number waits for the circles: it counts up as each one lands.
     val shown = checkedIn?.let { (it - flights.size).coerceAtLeast(0) }
     var root by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -196,7 +212,7 @@ fun LiveView(
         root?.takeIf { r -> r.isAttached }?.localPositionOf(it, Offset(it.size.width / 2f, it.size.height / 2f)) ?: Offset.Unspecified
 
     Box(Modifier.fillMaxSize().background(c.page).onGloballyPositioned { root = it }) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().topClearance().navigationBarsPadding()) {
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -205,7 +221,7 @@ fun LiveView(
                     GlassIconButton(R.drawable.ic_back, "Back", onBack)
                     LiveDot(on = problem == null)
                     Mono("Live · $course", Modifier.weight(1f), color = c.ink, size = 14.sp, caps = true)
-                    Mono(tier, caps = true)
+                    Countdown(closesIn)
                 }
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     LandingCount(shown, Modifier.onGloballyPositioned { target = middleOf(it) })
@@ -220,12 +236,13 @@ fun LiveView(
                 Radar(
                     sweeping = problem == null,
                     icon = R.drawable.ic_broadcast,
+                    left = { ring },
                     modifier = Modifier.align(Alignment.CenterHorizontally).size(268.dp).onGloballyPositioned {
                         centre = middleOf(it)
                         radius = it.size.width / 2f
                     },
                 )
-                Mono(codeLine, Modifier.align(Alignment.CenterHorizontally))
+                Mono("$tier · $codeLine", Modifier.align(Alignment.CenterHorizontally))
                 problem?.let { Notice(it, NoticeKind.ERROR, icon = R.drawable.ic_bluetooth) }
                 warning?.let { Notice(it, NoticeKind.WARNING, icon = R.drawable.ic_speaker) }
                 if (toReview > 0) {
@@ -258,7 +275,10 @@ fun LiveView(
                     SecondaryButton(onClick = onMissing, modifier = Modifier.weight(1f)) { ButtonLabel("Who's missing") }
                     SecondaryButton(onClick = onShowQr, icon = R.drawable.ic_qr, modifier = Modifier.weight(1f)) { ButtonLabel("Show QR") }
                 }
-                PrimaryButton(onClick = onEnd, enabled = !busy, modifier = Modifier.fillMaxWidth()) { ButtonLabel("End session") }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryButton(onClick = onMore, enabled = !busy, modifier = Modifier.weight(1f)) { ButtonLabel("+5 min") }
+                    PrimaryButton(onClick = onEnd, enabled = !busy, modifier = Modifier.weight(1.5f)) { ButtonLabel("End session") }
+                }
             }
         }
         overlay(centre, radius, target)
@@ -290,6 +310,55 @@ private fun LandingCount(count: Int?, modifier: Modifier) {
         style = MaterialTheme.typography.displayLarge,
         color = if (bump.value > 1.04f) c.signal else c.ink,
     )
+}
+
+/** "04:12 left", turning orange and beating in the last half minute. */
+@Composable
+private fun Countdown(millis: Long) {
+    val c = App.colors
+    val soon = millis in 1..30_000
+    val beat = remember { Animatable(1f) }
+    val reduced = LocalReducedMotion.current
+    LaunchedEffect(millis / 1000) {
+        if (soon && !reduced) {
+            beat.snapTo(1.14f)
+            beat.animateTo(1f, tween(450))
+        }
+    }
+    Mono(
+        "${clockLeft(millis)} left",
+        Modifier.graphicsLayer {
+            scaleX = beat.value
+            scaleY = beat.value
+            transformOrigin = TransformOrigin(1f, 0.5f)
+        },
+        color = if (soon) c.signalText else c.ink,
+        size = 15.sp,
+    )
+}
+
+/** Attendance has closed: how many came, and the way to the register. */
+@Composable
+fun ClosedPage(label: String, reason: String, count: Pair<Int, Int>?, onRegister: () -> Unit, onDone: () -> Unit) {
+    Page("", onDone, trailing = { Mono("$label · closed", caps = true) }) {
+        Text(if (reason.startsWith("Time is up")) "Time is up." else "Broadcast stopped.", style = PageTitle)
+        if (!reason.startsWith("Time is up")) Notice(reason, NoticeKind.WARNING)
+        if (count != null) {
+            val c = App.colors
+            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = c.hero, contentColor = c.onHero) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Mono("Checked in", color = c.heroSoft, caps = true)
+                    Text("${count.first}", style = MaterialTheme.typography.displayLarge)
+                    if (count.second > 0) {
+                        Progress(count.first / count.second.toFloat(), track = c.heroLine)
+                        Text("of ${count.second} students", color = c.heroSoft)
+                    }
+                }
+            }
+        }
+        PrimaryButton(onClick = onRegister, modifier = Modifier.fillMaxWidth()) { ButtonLabel("See the register") }
+        SecondaryButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Done") }
+    }
 }
 
 /** A thin bar that fills with [part], 0 to 1. */

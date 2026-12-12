@@ -1,5 +1,6 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.CompositionLocalProvider
@@ -79,7 +80,7 @@ fun SessionStatus(vm: RunnerViewModel, onOpen: () -> Unit) {
  * with no internet, and a session outside the timetable. Shown in the Start session sheet.
  */
 @Composable
-fun StartSession(vm: RunnerViewModel, lectures: List<LectureDto>?, onScheduleChanged: () -> Unit) {
+fun ColumnScope.StartSession(vm: RunnerViewModel, lectures: List<LectureDto>?, onScheduleChanged: () -> Unit) {
     val context = LocalContext.current
     val status by vm.broadcast.collectAsState()
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -153,7 +154,7 @@ private fun OfflineReady(vm: RunnerViewModel, status: BroadcastStatus, withBluet
 
 /** A clock for screens that change with time, ticking every [millis]. */
 @Composable
-private fun ticking(millis: Long): Long {
+fun ticking(millis: Long): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(millis) {
         while (true) {
@@ -317,11 +318,17 @@ private const val EARLY_START_MILLIS = 15 * 60 * 1000L
 
 /** How the next session is run: its kind (ADR 0015) and which signals this phone sends. */
 @Composable
-private fun SessionOptions(vm: RunnerViewModel) {
+private fun ColumnScope.SessionOptions(vm: RunnerViewModel) {
     val sound by vm.soundMode.collectAsState()
     Text("What kind of class", style = MaterialTheme.typography.titleSmall)
     SegmentedChoice(Tier.entries.map { it.label }, Tier.entries.indexOf(vm.tier)) { vm.chooseTier(Tier.entries[it]) }
     Hint(vm.tier.help)
+    Text("Keep it open for", style = MaterialTheme.typography.titleSmall)
+    val now = vm.serverNowFrom(ticking(10_000))
+    TimerDial(vm.minutes, vm::chooseMinutes, Modifier.align(Alignment.CenterHorizontally), detail = "until ${millisClock(now + vm.minutes * 60_000L)}")
+    val quick = listOf(5, 10, 15, 30)
+    SegmentedChoice(quick.map { "$it min" }, quick.indexOf(vm.minutes)) { vm.chooseMinutes(quick[it]) }
+    Hint("It closes by itself. You can add time or end it early while it runs.")
     Text("How students check in", style = MaterialTheme.typography.titleSmall)
     GroupCard {
         SignalRow(R.drawable.ic_bluetooth, "Bluetooth", "Phones near you") { Pill("Always on", App.colors.ink, tint = App.colors.sunken) }
@@ -380,13 +387,15 @@ private fun SignalRow(icon: Int, title: String, detail: String, trailing: @Compo
 fun SegmentedChoice(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val c = App.colors
     val at by animateFloatAsState(
-        selected.toFloat(),
+        selected.coerceAtLeast(0).toFloat(),
         if (LocalReducedMotion.current) tween(0) else spring(dampingRatio = 0.75f, stiffness = 500f),
         label = "segment",
     )
+    // Nothing chosen (the dial is between them): the tile fades out.
+    val there by animateFloatAsState(if (selected < 0) 0f else 1f, tween(180), label = "chosen")
     BoxWithConstraints(Modifier.fillMaxWidth().height(54.dp).clip(ButtonShape).background(c.sunken).padding(4.dp)) {
         val one = maxWidth / options.size
-        Box(Modifier.offset { IntOffset((one * at).roundToPx(), 0) }.size(one, 46.dp).clip(RoundedCornerShape(14.dp)).background(c.surface))
+        Box(Modifier.offset { IntOffset((one * at).roundToPx(), 0) }.size(one, 46.dp).clip(RoundedCornerShape(14.dp)).background(c.surface.copy(alpha = there)))
         Row {
             options.forEachIndexed { i, text ->
                 Box(

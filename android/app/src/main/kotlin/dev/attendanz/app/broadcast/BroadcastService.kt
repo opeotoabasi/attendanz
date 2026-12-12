@@ -1,5 +1,6 @@
 package dev.attendanz.app.broadcast
 
+import dev.attendanz.app.prepared.PreparedWorker
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -61,6 +62,8 @@ sealed interface BroadcastStatus {
         val volumeWarning: String? = null,
         /** The text of this window's QR code, for the Show QR page. */
         val qrText: String = "",
+        /** When it closes by itself, by server time. */
+        val closesAtMillis: Long = 0,
         /** Set while the radio cannot broadcast (e.g. Bluetooth switched off); resumes by itself. */
         val problem: String? = null,
     ) : BroadcastStatus
@@ -77,6 +80,7 @@ sealed interface BroadcastStatus {
  */
 class BroadcastService : LifecycleService() {
     private var job: Job? = null
+    private var startedHere = false
     private val advertiser by lazy { AndroidAdvertiser(this) }
     private val container get() = (application as AttendanzApp).container
 
@@ -102,7 +106,9 @@ class BroadcastService : LifecycleService() {
         val status = container.broadcast
         status.value = BroadcastStatus.Starting(sessionId, label)
         // A session this phone started with no internet (ADR 0018) runs from what is stored.
-        val details = localDetails(sessionId) ?: fetchDetails(sessionId, label) ?: return
+        val local = localDetails(sessionId)
+        startedHere = local != null
+        val details = local ?: fetchDetails(sessionId, label) ?: return
         advertiser.problem()?.let { return finish(BroadcastStatus.Stopped(label, it.message)) }
 
         val schedule = BroadcastSchedule(
@@ -111,7 +117,7 @@ class BroadcastService : LifecycleService() {
             Base64.getDecoder().decode(details.secret),
             container.clock,
         )
-        val expiresAt = OffsetDateTime.parse(details.expiresAt).toInstant().toEpochMilli()
+        var expiresAt = OffsetDateTime.parse(details.expiresAt).toInstant().toEpochMilli()
         val tier = Tier.fromWire(details.tier)
         var soundProblem: String? = null // written by the sound coroutine, read by the loop below (both on the main thread)
         // The sound token (ADR 0016): follows the rep's choice while the session runs.
@@ -132,8 +138,11 @@ class BroadcastService : LifecycleService() {
         var lastWindow: Long? = null
         try {
             while (lifecycleScope.isActive) {
+                // "+5 min" on the live screen moves the closing time while this runs.
+                container.keptOpen.value?.let { (id, until) -> if (id == sessionId && until > expiresAt) expiresAt = until }
                 if (container.clock.nowMillis() >= expiresAt) {
-                    return finish(BroadcastStatus.Stopped(label, "The session reached its time limit."))
+                    closeOffline(sessionId)
+                    return finish(BroadcastStatus.Stopped(label, "Time is up. Attendance is closed."))
                 }
                 val frame = schedule.current()
                 // Bluetooth can be switched off mid-session: pause, say so, resume when it is back.
@@ -159,14 +168,32 @@ class BroadcastService : LifecycleService() {
                     soundProblem = soundProblem,
                     volumeWarning = if (playing == SoundMode.OFF) null else mediaVolumeWarning(this),
                     qrText = frame.qr.text(),
+                    closesAtMillis = expiresAt,
                     problem = problem?.let { "Not broadcasting: ${it.message}" },
                 )
                 lastWindow = frame.window
                 // Wake at the next window, and at least every 2 s to notice Bluetooth changes.
-                delay(minOf(schedule.millisUntilNextFrame() + 30, 2_000))
+                delay(minOf(schedule.millisUntilNextFrame() + 30, 2_000, (expiresAt - container.clock.nowMillis()).coerceAtLeast(50)))
             }
         } finally {
             sound.cancel()
+        }
+    }
+
+    /**
+     * The server closes a session it timed itself. One started with no internet was timed here, so
+     * the server is told: now if it can be reached, else with the report (ADR 0018).
+     */
+    private suspend fun closeOffline(sessionId: String) {
+        if (!startedHere) return
+        container.prepared.end(sessionId)
+        container.scope.launch {
+            try {
+                api { container.api.endSession(sessionId) }
+            } catch (_: ApiException) {
+                // Reported by the worker when there is internet.
+            }
+            PreparedWorker.syncSoon(container.app)
         }
     }
 

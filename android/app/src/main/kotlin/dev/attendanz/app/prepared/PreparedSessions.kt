@@ -141,7 +141,8 @@ class PreparedSessions(
                     secretEnc = sealer.encrypt(java.util.Base64.getDecoder().decode(dto.secret)),
                     lectureStartsAtMillis = millis(dto.lectureStartsAt),
                     lectureEndsAtMillis = millis(dto.lectureEndsAt),
-                    maxSessionMillis = dto.maxSessionSeconds * 1000L,
+                    // Once started here, the rep's timer stands.
+                    maxSessionMillis = old?.takeIf { it.startedHere }?.maxSessionMillis ?: (dto.maxSessionSeconds * 1000L),
                     startedAtMillis = old?.startedAtMillis,
                     endedAtMillis = old?.endedAtMillis,
                     startReported = old?.startReported ?: false,
@@ -183,10 +184,21 @@ class PreparedSessions(
     fun problem(r: PreparedRecord): String? =
         LectureWindow.problem(nowMillis(), r.lectureStartsAtMillis, r.lectureEndsAtMillis)
 
-    /** Mark it started on this phone, now. */
-    suspend fun start(r: PreparedRecord): PreparedRecord =
-        r.copy(startedAtMillis = nowMillis(), endedAtMillis = null, startReported = false, endReported = false)
-            .also { dao.upsert(it) }
+    /** Mark it started on this phone, now, to close by itself after [lastsMillis]. */
+    suspend fun start(r: PreparedRecord, lastsMillis: Long? = null): PreparedRecord =
+        r.copy(
+            startedAtMillis = nowMillis(),
+            endedAtMillis = null,
+            startReported = false,
+            endReported = false,
+            maxSessionMillis = lastsMillis?.coerceAtMost(r.maxSessionMillis) ?: r.maxSessionMillis,
+        ).also { dao.upsert(it) }
+
+    /** Keep one running here open longer. Returns when it now closes; null if it is not from here. */
+    suspend fun extend(sessionId: String, millis: Long): Long? {
+        val r = dao.get(sessionId)?.takeIf { it.startedHere && it.endedAtMillis == null } ?: return null
+        return r.copy(maxSessionMillis = r.maxSessionMillis + millis).also { dao.upsert(it) }.expiresAtMillis()
+    }
 
     /** Mark it ended on this phone, now. */
     suspend fun end(sessionId: String) {

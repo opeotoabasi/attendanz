@@ -19,6 +19,16 @@ class TimesTest {
     }
 
     @Test
+    fun countsDownInWholeSeconds() {
+        assertEquals("05:00", clockLeft(300_000))
+        assertEquals("04:12", clockLeft(251_001)) // rounded up: 00:00 is only the end
+        assertEquals("00:01", clockLeft(1))
+        assertEquals("00:00", clockLeft(0))
+        assertEquals("00:00", clockLeft(-5_000))
+        assertEquals("1:04:12", clockLeft(3_852_000))
+    }
+
+    @Test
     fun refusesWhatIsNotATime() {
         for (bad in listOf("", " ", "24:00", "9:60", "abc", "9:xx", ":30", "9:05:00", "12345", "-1", "9.30")) {
             assertNull(bad, parseClockTime(bad))

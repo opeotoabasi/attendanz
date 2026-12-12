@@ -107,7 +107,7 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(horizontal = 24.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (!vm.codeSent) {

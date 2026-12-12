@@ -8,6 +8,7 @@ import dev.attendanz.app.net.CourseBody
 import dev.attendanz.app.net.EmailBody
 import dev.attendanz.app.net.ExtraLectureBody
 import dev.attendanz.app.net.ReportBody
+import dev.attendanz.app.net.ExtendBody
 import dev.attendanz.app.net.StartSessionBody
 import dev.attendanz.app.net.StudentEmail
 import dev.attendanz.app.net.StudentsBody
@@ -30,6 +31,7 @@ import dev.attendanz.core.ShortId
 import dev.attendanz.core.SyncSummary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import java.time.OffsetDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -188,8 +190,11 @@ class EndToEndTest {
 
         // Class rep's phone: start, then broadcast by server time, as BroadcastService does.
         val sent = rep.clock.wallMillis()
-        val b = rep.api.startSession(StartSessionBody(course.id, lectureId = lecture?.id, tier = "test"))
+        val b = rep.api.startSession(StartSessionBody(course.id, lectureId = lecture?.id, tier = "test", minutes = 5))
         assertEquals(lecture?.id, b.lectureId)
+        // "+5 min" on the live screen.
+        val longer = rep.api.extendSession(b.sessionId, ExtendBody(5))
+        assertEquals(5L, java.time.Duration.between(OffsetDateTime.parse(b.expiresAt), OffsetDateTime.parse(longer.expiresAt)).toMinutes())
         if (prepared != null) {
             assertEquals(prepared.sessionId, b.sessionId)
             assertEquals(prepared.secret, b.secret)

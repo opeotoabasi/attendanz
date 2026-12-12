@@ -1,5 +1,7 @@
 package dev.attendanz.app.ui
 
+import dev.attendanz.app.net.ExtendBody
+import androidx.compose.runtime.mutableIntStateOf
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -84,6 +86,31 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
 
     val soundMode = c.soundMode
 
+    /** How long the next session stays open. */
+    var minutes by mutableIntStateOf(DEFAULT_MINUTES)
+        private set
+
+    fun chooseMinutes(m: Int) {
+        minutes = m
+    }
+
+    /** The whole time the running session was given, for the ring that runs down. */
+    var openForMillis by mutableStateOf<Long?>(null)
+        private set
+
+    /** The last count of a session that has just closed, for its closing page. */
+    var lastCount by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+
+    /** "+5 min": students can check in for longer. Works with no internet for a session started here. */
+    fun extend(sessionId: String, by: Int) = act {
+        val millis = by * 60_000L
+        val until = c.prepared.extend(sessionId, millis)
+            ?: OffsetDateTime.parse(api { c.api.extendSession(sessionId, ExtendBody(by)) }.expiresAt).toInstant().toEpochMilli()
+        openForMillis = openForMillis?.plus(millis)
+        c.keptOpen.value = sessionId to until
+    }
+
     fun chooseTier(t: Tier) {
         tier = t
     }
@@ -101,6 +128,7 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
                 if (id == null) {
                     poll?.cancel()
                     poll = null
+                    checkedIn?.let { n -> lastCount = n to (students ?: 0) }
                     checkedIn = null
                     register = emptyList()
                     students = null
@@ -108,6 +136,7 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
                     latest = emptyList()
                     landing.clear()
                 } else if (poll == null) {
+                    lastCount = null
                     poll = viewModelScope.launch { pollAttendance(id) }
                 }
             }
@@ -152,7 +181,7 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
     fun start(context: Context, courseId: String, courseCode: String, lectureId: String?, onStarted: () -> Unit = {}) = act {
         val label = courseCode.uppercase()
         val session = try {
-            api { c.api.startSession(StartSessionBody(courseId = courseId, lectureId = lectureId, tier = tier.wire)) }
+            api { c.api.startSession(StartSessionBody(courseId = courseId, lectureId = lectureId, tier = tier.wire, minutes = minutes)) }
         } catch (e: ApiException) {
             // No internet: a planned lecture downloaded earlier can still be started (ADR 0018).
             val ready = if (e.offline && lectureId != null) c.prepared.startable(lectureId) else null
@@ -167,6 +196,7 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
             onStarted()
             return@act
         }
+        openForMillis = minutes * 60_000L
         c.store.setBroadcast(session.sessionId, label)
         BroadcastService.start(context.applicationContext, session.sessionId, label)
         running = api { c.api.runningSessions() }
@@ -186,7 +216,8 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     private suspend fun startOffline(context: Context, record: PreparedRecord) {
-        val started = c.prepared.start(record)
+        val started = c.prepared.start(record, minutes * 60_000L)
+        openForMillis = minutes * 60_000L
         val label = started.courseCode.uppercase()
         c.store.setBroadcast(started.sessionId, label)
         BroadcastService.start(context.applicationContext, started.sessionId, label)

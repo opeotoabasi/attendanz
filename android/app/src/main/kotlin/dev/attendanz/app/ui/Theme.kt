@@ -37,6 +37,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -251,6 +258,11 @@ fun Mono(text: String, modifier: Modifier = Modifier, color: Color = App.colors.
         color = color,
     )
 }
+
+/** Clear of the status bar and the camera cut-out, whichever comes lower, with air under them. */
+@Composable
+fun Modifier.topClearance(): Modifier =
+    windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)).padding(top = 14.dp)
 
 /** Page titles: "Evening, Edet.", "Timetable". */
 val PageTitle: TextStyle @Composable get() = MaterialTheme.typography.headlineMedium

@@ -1,6 +1,13 @@
 package dev.attendanz.app
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.attendanz.app.device.DeviceState
+import dev.attendanz.app.ui.NoticesViewModel
+import dev.attendanz.app.ui.OpeningScreen
+import kotlinx.coroutines.flow.MutableStateFlow
 import dev.attendanz.app.broadcast.BroadcastStatus
 import dev.attendanz.app.ui.tabsFor
 import dev.attendanz.app.ui.LiveScreen
@@ -63,6 +70,22 @@ import dev.attendanz.app.ui.SoundTestCard
 
 // FragmentActivity, because BiometricPrompt needs one.
 class MainActivity : FragmentActivity() {
+    /** "Check in" was pressed on a notice; cleared once the check-in page is open. */
+    private val checkInAsked = MutableStateFlow(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_CHECK_IN) checkInAsked.value = true
+    }
+
+    companion object {
+        private const val ACTION_CHECK_IN = "dev.attendanz.CHECK_IN"
+
+        fun checkInIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+            .setAction(ACTION_CHECK_IN)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+
     private val container get() = (application as AttendanzApp).container
 
     override fun onStart() {
@@ -80,16 +103,22 @@ class MainActivity : FragmentActivity() {
         // Draw behind the status and navigation bars; every screen pads itself clear of them.
         enableEdgeToEdge()
         val container = container
+        // Not again when Android rebuilds the screen or it is reopened from the recent apps.
+        val fromNotice = intent.action == ACTION_CHECK_IN && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        if (savedInstanceState == null && fromNotice) checkInAsked.value = true
         val serverCard: @Composable () -> Unit = { ServerAddressCard(container.serverAddress, container::changeServerAddress) }
         setContent {
             AttendanzTheme {
                 Surface(Modifier.fillMaxSize()) {
                     val vm = viewModel { MainViewModel(container) }
+                    // The radar plays once, when the app is opened; never in the way of a notice.
+                    var opened by rememberSaveable { mutableStateOf(checkInAsked.value) }
+                    if (!opened) OpeningScreen(ready = vm.screen != Screen.Loading) { opened = true }
                     when (val s = vm.screen) {
-                        Screen.Loading -> AppBackground {
-                            CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        Screen.Loading -> if (opened) {
+                            AppBackground { CircularProgressIndicator(Modifier.align(Alignment.Center)) }
                         }
-                        Screen.SignIn -> SignInScreen(vm.signIn, extra = serverCard)
+                        Screen.SignIn -> if (opened)  SignInScreen(vm.signIn, extra = serverCard)
                         is Screen.Home -> {
                             val home = viewModel(key = s.me.id) { HomeViewModel(container, s.me) }
                             val runner = viewModel(key = "runner-" + s.me.id) { RunnerViewModel(container) }
@@ -104,6 +133,7 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
                             val photo = viewModel(key = "photo-" + s.me.id) { PhotoViewModel(container) }
+                            val notices = viewModel(key = "notices-" + s.me.id) { NoticesViewModel(container) }
                             val review = viewModel(key = "review-" + s.me.id) { ReviewViewModel(container) }
                             val register = viewModel(key = "register-" + s.me.id) { RegisterViewModel(container) }
                             // Pages: "home" (the tabs), "finding", "waiting", "live", "week", "history", "class",
@@ -129,10 +159,25 @@ class MainActivity : FragmentActivity() {
                                     page = "home"
                                 }
                             }
+                            val asked by checkInAsked.collectAsStateWithLifecycle()
+                            LaunchedEffect(asked, home.device) {
+                                val device = home.device
+                                if (!asked || device == null) return@LaunchedEffect
+                                checkInAsked.value = false
+                                // A phone not set up yet stays on Today, which says so.
+                                if (device is DeviceState.Bound && checkin.selfieRequest == null) {
+                                    checkin.clearOutcome()
+                                    findMode = FindMode.AUTO
+                                    page = "finding"
+                                }
+                            }
+                            LaunchedEffect(Unit) { container.notices.opened.collect { if (s.me.isStudent) checkin.refreshToday() } }
                             BackHandler(enabled = page != "home", onBack = back)
                             val selfie = checkin.selfieRequest
                             if (selfie != null) BackHandler(onBack = checkin::cancelSelfie)
                             when {
+                                // Everything above is already loading under the radar.
+                                !opened -> Unit
                                 selfie != null -> PhotoCaptureScreen(
                                     title = "Selfie for ${selfie.target.label}",
                                     instruction = "${selfie.gesture.instruction}, facing the camera.",
@@ -173,6 +218,7 @@ class MainActivity : FragmentActivity() {
                                     runner,
                                     onShowQr = { page = "qr-show" },
                                     onReview = { page = "review" },
+                                    onRegister = { page = "register" },
                                     onBack = back,
                                 )
                                 page == "qr-show" -> QrShowScreen(container.broadcast, onBack = back)
@@ -213,7 +259,7 @@ class MainActivity : FragmentActivity() {
                                     ) { shown ->
                                         when (shown) {
                                             Tab.TODAY -> TodayTab(
-                                                home, runner, checkin, klass, photo, review,
+                                                home, runner, checkin, klass, photo, review, notices,
                                                 onFind = {
                                                     checkin.clearOutcome()
                                                     findMode = it
@@ -236,7 +282,7 @@ class MainActivity : FragmentActivity() {
                                             )
                                             Tab.HISTORY -> HistoryTab(checkin)
                                             Tab.ME -> MeTab(
-                                                home, klass, photo,
+                                                home, klass, photo, notices,
                                                 onWeek = { page = "week" },
                                                 onTakePhoto = { page = "my-photo" },
                                                 onSignOut = vm::signOut,

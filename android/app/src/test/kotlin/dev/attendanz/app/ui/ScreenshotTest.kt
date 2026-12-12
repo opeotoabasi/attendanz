@@ -70,7 +70,7 @@ class ScreenshotTest {
     @Composable
     private fun Hero(code: String? = "GET106", offline: Boolean = false, checkedInAt: String? = null) = CheckinHero(
         ready = true, offline = offline, code = code, title = "Engineering Drawing".takeIf { code != null },
-        detail = "Rm 2B · 10:00–12:00".takeIf { code != null }, until = "12:00".takeIf { code != null },
+        detail = "Rm 2B · 10:00–12:00".takeIf { code != null }, until = "closes in 04:12".takeIf { code != null },
         checkedInAt = checkedInAt, toReview = false, onCheckIn = noop, onBluetooth = noop, onSound = noop, onQr = noop,
     )
 
@@ -98,14 +98,15 @@ class ScreenshotTest {
     @Composable
     private fun Live(
         problem: String? = null,
+        closesIn: Long = 222_000,
         overlay: (@Composable (Offset, Float, Offset) -> Unit)? = null,
     ) {
         val latest = listOf(arrival(4, "Okutade Ada"), arrival(3, "Bello Fatima", "to_review"), arrival(2, "Chukwuemeka Nwosu-Okonkwo"))
         DarkScope {
             if (overlay == null) {
-                LiveView("GET106", "Lecture", 47, 120, 2, emptyList(), latest, "code 1a2b3c4d · new in 9 s", "quiet tone", problem, null, false, {}, noop, noop, noop, noop, noop, noop)
+                LiveView("GET106", "Lecture", 47, 120, 2, emptyList(), latest, "code 1a2b3c4d · new in 9 s", "quiet tone", closesIn, closesIn / 300_000f, problem, null, false, {}, noop, noop, noop, noop, noop, noop, noop)
             } else {
-                LiveView("GET106", "Lecture", 47, 120, 0, emptyList(), latest, "code 1a2b3c4d · new in 9 s", "quiet tone", problem, null, false, {}, noop, noop, noop, noop, noop, noop, overlay)
+                LiveView("GET106", "Lecture", 47, 120, 0, emptyList(), latest, "code 1a2b3c4d · new in 9 s", "quiet tone", closesIn, closesIn / 300_000f, problem, null, false, {}, noop, noop, noop, noop, noop, noop, noop, overlay)
             }
         }
     }
@@ -220,6 +221,60 @@ class ScreenshotTest {
             Notice("Could not confirm this phone.", NoticeKind.OFFLINE, title = "Offline.")
             GroupCard { ListRow("Ọlámidé Ṣadé Adéyẹmí", subtitle = "EEG/2025/045", trailing = { StatusPill("Present", Status.PRESENT) }) }
             EmptyState(R.drawable.ic_calendar, "Nothing planned", "Your class rep sets the timetable.")
+        }
+    }
+
+    @Test
+    fun liveLastSeconds() = shot("16-live-last-seconds") { Live(closesIn = 18_000) }
+
+    @Test
+    fun timer() = shot("17-timer") {
+        Page("New session", noop) {
+            GroupLabel("Keep it open for")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { TimerDial(5, {}, detail = "until 10:14") }
+            SegmentedChoice(listOf("5 min", "10 min", "15 min", "30 min"), 0) {}
+        }
+    }
+
+    @Test
+    fun timerTurned() = shot("18-timer-turned", dark = true) {
+        Page("New session", noop) {
+            GroupLabel("Keep it open for")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { TimerDial(37, {}, detail = "until 10:46") }
+            SegmentedChoice(listOf("5 min", "10 min", "15 min", "30 min"), -1) {}
+        }
+    }
+
+    @Test
+    fun opening() {
+        for ((name, at) in listOf("a" to 0.12f, "b" to 0.45f, "c" to 0.78f, "d" to 1f)) {
+            shot("19-opening-$name", dark = name == "c") { OpeningView(turn = { at }, leave = { 0f }) }
+        }
+    }
+
+    @Test
+    fun closed() = shot("20-closed") {
+        ClosedPage("GET106", "Time is up. Attendance is closed.", 47 to 120, noop, noop)
+    }
+
+    @Test
+    fun noticesQuestion() = shot("21-notices") {
+        Shell {
+            Hello()
+            Hero()
+            NoticesQuestion(busy = false, message = null, onTurnOn = noop, onDecline = noop)
+        }
+    }
+
+    /** The small pictures at a size where a mistake shows. */
+    @Test
+    fun pictures() = shot("22-pictures") {
+        Page("Pictures", noop) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (icon in listOf(R.drawable.ic_fingerprint, R.drawable.ic_bell, R.drawable.ic_notice, R.drawable.ic_launcher_foreground)) {
+                    IconBadge(icon, size = 72.dp, tint = androidx.compose.ui.graphics.Color.Unspecified, background = androidx.compose.ui.graphics.Color.Gray)
+                }
+            }
         }
     }
 }

@@ -179,7 +179,18 @@ data class StartSessionBody(
     @SerialName("lecture_id") val lectureId: String? = null,
     val tier: String = "lecture",
     @SerialName("relay_enabled") val relayEnabled: Boolean = false,
+    /** How long students can check in; null until it is ended. */
+    val minutes: Int? = null,
 )
+
+@Serializable
+data class ExtendBody(val minutes: Int)
+
+/** Where Google delivers notices to this phone. */
+@Serializable
+data class PushTokenBody(val token: String) {
+    override fun toString(): String = "PushTokenBody(<hidden>)"
+}
 
 /** Everything the broadcasting phone needs. Holds the session secret: never log it. */
 @Serializable

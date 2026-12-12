@@ -1,5 +1,6 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.runtime.LaunchedEffect
 import dev.attendanz.app.sound.SoundPermissions
 import dev.attendanz.app.net.MyCourseDto
 import androidx.compose.ui.unit.sp
@@ -67,6 +68,7 @@ fun TodayTab(
     klass: ClassViewModel,
     photo: PhotoViewModel,
     review: ReviewViewModel,
+    notices: NoticesViewModel,
     onFind: (FindMode) -> Unit,
     onScanQr: () -> Unit,
     onLive: () -> Unit,
@@ -102,7 +104,11 @@ fun TodayTab(
         code = open?.courseCode?.uppercase(),
         title = open?.courseTitle,
         detail = lecture?.let { listOfNotNull(it.venue, "${clockTime(it.startsAt)}–${clockTime(it.endsAt)}").joinToString(" · ") },
-        until = open?.let { clockTime(it.expiresAt) },
+        until = open?.let {
+            val left = epochMillis(it.expiresAt) - runner.serverNowFrom(ticking(1_000))
+            if (left <= 0) LaunchedEffect(it.sessionId) { checkin.refreshToday() }
+            if (left < 3_600_000) "closes in ${clockLeft(left)}" else "until ${clockTime(it.expiresAt)}"
+        },
         checkedInAt = mine?.let { millisClock(it.createdAtMillis) },
         toReview = mine?.status == "pending_review",
         onCheckIn = { onFind(FindMode.AUTO) },
@@ -121,6 +127,7 @@ fun TodayTab(
         )
     }
     ErrorText(checkin.error)
+    NoticesCard(notices)
     SemesterCards(checkin.semester)
     UpNext(klass.week, onWeek)
     if (vm.consentCurrent && (photo.status == "none" || photo.status == "rejected")) {
@@ -161,7 +168,7 @@ fun CheckinHero(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LiveDot(on = code != null)
                 Mono(if (code != null) "Session open" else if (offline) "No internet" else "Nothing open", Modifier.weight(1f), color = c.onHero, caps = true)
-                if (until != null) Mono("until $until", color = c.heroSoft)
+                if (until != null) Mono(until, color = c.heroSoft)
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -382,6 +389,7 @@ fun MeTab(
     vm: HomeViewModel,
     klass: ClassViewModel,
     photo: PhotoViewModel,
+    notices: NoticesViewModel,
     onWeek: () -> Unit,
     onTakePhoto: () -> Unit,
     onSignOut: () -> Unit,
@@ -405,6 +413,7 @@ fun MeTab(
         }
         GroupLabel("This phone")
         DeviceSection(vm)
+        NoticesRow(notices)
         GroupLabel("Your photo")
         PhotoSection(photo, consented = vm.consentCurrent, onTake = onTakePhoto)
     }

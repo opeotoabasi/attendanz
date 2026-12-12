@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -114,7 +113,7 @@ fun ResultScreen(kind: OutcomeKind, message: String, receipt: Receipt?, matricNo
             drawCircle(color, hypot(size.width, size.height) * flood.value, Offset(size.width / 2, size.height * 0.35f))
         },
     ) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxSize().topClearance().navigationBarsPadding().padding(horizontal = 20.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Mono(
                     listOfNotNull(receipt?.let { millisClock(it.atMillis) }, outcomeTag(kind)).joinToString(" · "),

@@ -1,4 +1,5 @@
 <resources>
-    <color name="launcher_background">#2251CC</color>
-    <color name="window_background">#F3F6FC</color>
+    <color name="launcher_background">#15151A</color>
+    <color name="window_background">#F0EFEA</color>
+    <color name="signal">#F05A22</color>
 </resources>

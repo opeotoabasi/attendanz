@@ -25,6 +25,8 @@ class AuthRepository(
     private val api: AttendanzApi,
     private val tokens: Tokens,
     private val store: Store,
+    /** Runs first, while the server still knows this phone. */
+    private val onSigningOut: suspend () -> Unit = {},
     /** Clears what else is stored for the account (prepared sessions, ADR 0018). */
     private val onSignOut: suspend () -> Unit = {},
 ) {
@@ -66,6 +68,7 @@ class AuthRepository(
         store.profileJson()?.let { runCatching { apiJson.decodeFromString(MeDto.serializer(), it) }.getOrNull() }
 
     suspend fun signOut() {
+        onSigningOut()
         tokens.clear()
         store.clearAccount()
         onSignOut()

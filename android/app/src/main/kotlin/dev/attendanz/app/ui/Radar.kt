@@ -76,6 +76,8 @@ fun Radar(
     @DrawableRes icon: Int,
     modifier: Modifier = Modifier,
     coreSize: Dp = 60.dp,
+    /** Time left, 1 to 0: an orange edge that runs down. Null for none. */
+    left: (() -> Float)? = null,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val c = App.colors
@@ -99,6 +101,11 @@ fun Radar(
                         topLeft = Offset(center.x - r, center.y - r), size = Size(2 * r, 2 * r),
                     )
                 }
+            }
+            if (left != null) {
+                val edge = 4.dp.toPx()
+                val inset = Offset(center.x - r + edge / 2, center.y - r + edge / 2)
+                drawArc(c.signal, -90f, 360f * left().coerceIn(0f, 1f), false, inset, Size(2 * r - edge, 2 * r - edge), style = Stroke(edge, cap = androidx.compose.ui.graphics.StrokeCap.Round))
             }
             drawCircle(c.ink, r * 0.44f, style = Stroke(line))
             drawCircle(c.ink.copy(alpha = 0.22f), r * 0.72f, style = Stroke(line))

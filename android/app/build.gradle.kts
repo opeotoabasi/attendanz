@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -6,6 +8,29 @@ plugins {
 }
 
 fun prop(name: String): String = (project.findProperty(name) as String?) ?: error("missing $name")
+
+/**
+ * The Firebase project that carries notices (ADR 0022), from app/google-services.json, which is
+ * not in the repo. Without the file, or without [packageName] in it, the values are empty and the
+ * app hides everything about notices. Read here instead of with Google's plugin, which fails the
+ * build when the file is missing.
+ */
+fun firebaseFields(packageName: String): Map<String, String> {
+    val empty = listOf("FCM_APP_ID", "FCM_PROJECT_ID", "FCM_SENDER_ID", "FCM_API_KEY").associateWith { "" }
+    val file = file("google-services.json").takeIf { it.exists() } ?: return empty
+    val root = JsonSlurper().parse(file) as Map<*, *>
+    val project = root["project_info"] as Map<*, *>
+    val client = (root["client"] as List<*>).map { it as Map<*, *> }.firstOrNull {
+        val info = it["client_info"] as Map<*, *>
+        (info["android_client_info"] as? Map<*, *>)?.get("package_name") == packageName
+    } ?: return empty
+    return mapOf(
+        "FCM_APP_ID" to (client["client_info"] as Map<*, *>)["mobilesdk_app_id"].toString(),
+        "FCM_PROJECT_ID" to project["project_id"].toString(),
+        "FCM_SENDER_ID" to project["project_number"].toString(),
+        "FCM_API_KEY" to ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"].toString(),
+    )
+}
 
 android {
     namespace = "dev.attendanz.app"
@@ -29,9 +54,11 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             buildConfigField("String", "API_BASE_URL", "\"${prop("attendanz.apiBaseUrl.debug")}\"")
+            firebaseFields("dev.attendanz.app.debug").forEach { (k, v) -> buildConfigField("String", k, "\"$v\"") }
         }
         release {
             buildConfigField("String", "API_BASE_URL", "\"${prop("attendanz.apiBaseUrl.release")}\"")
+            firebaseFields("dev.attendanz.app").forEach { (k, v) -> buildConfigField("String", k, "\"$v\"") }
             optimization {
                 enable = true
             }
@@ -99,6 +126,7 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.biometric)
+    implementation(libs.firebase.messaging)
     implementation(libs.zxing.core)
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)

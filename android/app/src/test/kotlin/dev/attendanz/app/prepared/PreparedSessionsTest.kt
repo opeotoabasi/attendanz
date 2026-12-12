@@ -100,6 +100,22 @@ class PreparedSessionsTest {
     }
 
     @Test
+    fun theTimerStandsThroughDownloadsAndCanBeExtended() = runBlocking {
+        remote.listed = listOf(dto())
+        sessions.download()
+        assertNull(sessions.extend("s1", 5 * MINUTE)) // not running here
+        now = HOUR * 10
+        sessions.start(dao.rows.getValue("s1"), lastsMillis = 5 * MINUTE)
+        assertEquals(HOUR * 10 + 5 * MINUTE, dao.rows.getValue("s1").expiresAtMillis())
+        sessions.download() // the server's own limit is four hours
+        assertEquals(HOUR * 10 + 5 * MINUTE, dao.rows.getValue("s1").expiresAtMillis())
+        assertEquals(HOUR * 10 + 10 * MINUTE, sessions.extend("s1", 5 * MINUTE))
+        assertEquals(HOUR * 10 + 10 * MINUTE, dao.rows.getValue("s1").expiresAtMillis())
+        sessions.end("s1")
+        assertNull(sessions.extend("s1", 5 * MINUTE))
+    }
+
+    @Test
     fun startingNeedsTheLecturesWindow() = runBlocking {
         remote.listed = listOf(dto())
         sessions.download()

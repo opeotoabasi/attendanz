@@ -29,6 +29,13 @@ fun lagosDate(iso: String): String = OffsetDateTime.parse(iso).atZoneSameInstant
 /** A moment as Lagos time: "10:04". */
 fun millisClock(millis: Long): String = clockTime(java.time.Instant.ofEpochMilli(millis).toString())
 
+/** A countdown: "04:12", or "1:04:12" past the hour. Rounded up, so it shows 00:00 only at the end. */
+fun clockLeft(millis: Long): String {
+    val s = (millis.coerceAtLeast(0) + 999) / 1000
+    val ms = "%02d:%02d".format(java.util.Locale.ROOT, s / 60 % 60, s % 60)
+    return if (s >= 3600) "${s / 3600}:$ms" else ms
+}
+
 /** "8 min", "1 h 20 min", "23 h 41 min": how long is left, never below zero. */
 fun timeLeft(millis: Long): String {
     val minutes = (millis.coerceAtLeast(0) + 59_999) / 60_000

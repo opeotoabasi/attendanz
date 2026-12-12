@@ -1,5 +1,6 @@
 package dev.attendanz.app
 
+import dev.attendanz.app.notify.ClassNotices
 import android.app.Application
 import dev.attendanz.app.auth.AuthRepository
 import dev.attendanz.app.broadcast.BroadcastStatus
@@ -66,7 +67,9 @@ class AppContainer(val app: Application) {
         }
     }
 
-    val auth = AuthRepository(api, tokens, store, onSignOut = {
+    val notices = ClassNotices(app, api, store)
+
+    val auth = AuthRepository(api, tokens, store, onSigningOut = { notices.turnOff() }, onSignOut = {
         prepared.clear()
         PdfFiles.clear(app)
         PreparedWorker.cancelAll(app)
@@ -78,6 +81,9 @@ class AppContainer(val app: Application) {
 
     /** What this phone is broadcasting (BroadcastService writes, screens read). */
     val broadcast = MutableStateFlow<BroadcastStatus>(BroadcastStatus.Idle)
+
+    /** A running session kept open longer: its id, and when it now closes. */
+    val keptOpen = MutableStateFlow<Pair<String, Long>?>(null)
 
     /** Whether this phone plays the sound token while broadcasting; kept across restarts. */
     val soundMode = MutableStateFlow(SoundMode.OFF)

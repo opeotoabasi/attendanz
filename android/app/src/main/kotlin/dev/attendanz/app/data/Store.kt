@@ -29,6 +29,7 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         val BROADCAST_LABEL = stringPreferencesKey("broadcast_label")
         val SOUND_MODE = stringPreferencesKey("sound_mode")
         val SERVER_URL = stringPreferencesKey("server_url")
+        val NOTICES = stringPreferencesKey("class_notices")
     }
 
     suspend fun refreshToken(): String? {
@@ -75,6 +76,11 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
     }
 
     suspend fun setDeviceNeedsSelfie(needs: Boolean) = ds.edit { it[K.DEVICE_SELFIE] = if (needs) "yes" else "no" }
+
+    /** Whether this person wants to be told when a class opens: "on", "no", or null if never asked. */
+    suspend fun notices(): String? = ds.data.first()[K.NOTICES]
+
+    suspend fun setNotices(choice: String?) = ds.edit { p -> if (choice == null) p.remove(K.NOTICES) else p[K.NOTICES] = choice }
 
     suspend fun clockOffset(): Long = ds.data.first()[K.CLOCK_OFFSET] ?: 0L
 
