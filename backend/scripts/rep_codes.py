@@ -3,6 +3,7 @@
     uv run python scripts/rep_codes.py issue EEG/2025 CSC/2024 ...
     uv run python scripts/rep_codes.py issue --file classes.txt      # one DEPT/YEAR per line
     uv run python scripts/rep_codes.py list
+    uv run python scripts/rep_codes.py remove EEG/2025      # someone who is not the rep
 
 `issue` prints CSV (class, code, expires). Keep it private, for example in a sheet only you
 can open, and send each rep their own code. Do not commit it: files named rep-codes*.csv
@@ -65,6 +66,28 @@ def _list(db: Session) -> None:
         )
 
 
+def _remove(db: Session, text: str) -> None:
+    """Take away a class's rep, e.g. someone who claimed to be and is not (ADR 0028)."""
+    dept, year = rep_codes.parse_class(text)
+    row = db.scalar(
+        select(ClassRoleRow)
+        .join(SchoolClass, SchoolClass.id == ClassRoleRow.class_id)
+        .where(
+            SchoolClass.dept == dept,
+            SchoolClass.entry_year == year,
+            ClassRoleRow.role == ClassRole.REP,
+        )
+    )
+    if row is None:
+        print(f"{dept}/{year} has no rep")
+        return
+    rep = db.get(User, row.user_id)
+    db.delete(row)
+    db.commit()
+    print(f"removed {rep.email if rep else row.user_id} as rep of {dept}/{year}")
+    print("Check the assistants too (list), and issue a code to the real rep.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -74,6 +97,8 @@ def main() -> None:
     issue.add_argument("classes", nargs="*", metavar="DEPT/YEAR")
     issue.add_argument("--file", type=Path, help="a file with one DEPT/YEAR per line")
     sub.add_parser("list", help="classes, their reps, and unused codes")
+    remove = sub.add_parser("remove", help="take away a class's rep")
+    remove.add_argument("cls", metavar="DEPT/YEAR")
     args = parser.parse_args()
 
     engine = create_engine(str(get_settings().database_url))
@@ -89,6 +114,8 @@ def main() -> None:
                 _issue(db, classes)
             except ValueError as exc:
                 parser.error(str(exc))
+        elif args.command == "remove":
+            _remove(db, args.cls)
         else:
             _list(db)
 

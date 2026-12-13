@@ -6,6 +6,7 @@ Secrets are typed as SecretStr so they never appear in reprs or logs.
 import base64
 import binascii
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, PostgresDsn, SecretStr, model_validator
@@ -52,6 +53,8 @@ class Settings(BaseSettings):
         r"@student\.oauife\.edu\.ng$"
     )
     matric_format: str = "{dept}/{year}/{serial}"
+    # The Android app file offered on a class's invite page (ADR 0028). Unset: no download.
+    app_download_file: Path | None = None
     # Staff recognition is left out for now (2026-12-05): empty means no staff accounts.
     staff_email_domains: Annotated[list[str], NoDecode] = []
 

@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,7 @@ fun ClassCard(vm: ClassViewModel, onManage: () -> Unit) {
                 "Your class rep has not set up your class yet. Ask them to, then check again.",
                 action = { SecondaryButton(onClick = vm::refresh, enabled = !vm.busy) { ButtonLabel("Refresh") } },
             )
+            IAmTheRep(vm)
             ClaimForm(vm, compact = true)
         }
         is ClassState.Ready -> {
@@ -56,8 +59,39 @@ fun ClassCard(vm: ClassViewModel, onManage: () -> Unit) {
                     }
                 }
             }
-            if (!k.runs) ClaimForm(vm, compact = true)
+            if (!k.runs) {
+                if (k.repName == null) IAmTheRep(vm)
+                ClaimForm(vm, compact = true)
+            }
+            if (k.runs) {
+                Section("Invite your class") {
+                    Hint("Post this link in the class group. It shows them how to get in.")
+                    CopyShareButtons(vm.inviteMessage(k))
+                }
+            }
         }
+    }
+}
+
+/** For a class with no rep yet: whoever says so first runs it (ADR 0028). */
+@Composable
+private fun IAmTheRep(vm: ClassViewModel) {
+    var asking by remember { mutableStateOf(false) }
+    PrimaryButton(onClick = { asking = true }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) { ButtonLabel("I'm the class rep") }
+    ErrorText(vm.message)
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Are you the class rep?") },
+            text = { Text("You will run attendance for your class, and everyone in it sees your name as their rep.") },
+            confirmButton = {
+                QuietButton(onClick = {
+                    asking = false
+                    vm.startAsRep()
+                }) { ButtonLabel("Yes, I am") }
+            },
+            dismissButton = { QuietButton(onClick = { asking = false }) { ButtonLabel("No") } },
+        )
     }
 }
 

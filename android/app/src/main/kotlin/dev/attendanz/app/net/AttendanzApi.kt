@@ -36,6 +36,10 @@ interface AttendanzApi {
     @POST("auth/join")
     suspend fun join(@Body body: JoinBody): Response<TokensDto>
 
+    /** "I am the class rep" (ADR 0028). */
+    @POST("classes/start")
+    suspend fun startAsRep(): ClassDto
+
     @GET("classes/{id}/join-requests")
     suspend fun joinRequests(@Path("id") classId: String): List<JoinRequestDto>
 

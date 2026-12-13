@@ -86,6 +86,16 @@ class ClassViewModel(private val c: AppContainer) : ActionViewModel() {
         }
     }
 
+    /** Say you are the rep of your own class; refused if it already has one. */
+    fun startAsRep() = act {
+        state = ClassState.Ready(api { c.api.startAsRep() })
+        refreshSchedule()
+    }
+
+    /** The message with the class's invite link, ready for the class group (ADR 0028). */
+    fun inviteMessage(k: ClassDto): String =
+        "Join ${k.name} on Attendanz: ${c.serverAddress.text}join/${k.dept.lowercase()}-${k.entryYear}"
+
     fun claim(code: String) = act {
         state = ClassState.Ready(api { c.api.claimClass(ClaimBody(code.trim())) })
         refreshSchedule()

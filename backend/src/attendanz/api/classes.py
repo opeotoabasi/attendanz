@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from attendanz import rep_codes
 from attendanz.api.courses import student_by_email
@@ -243,6 +244,48 @@ def claim_rep(
     except rep_codes.RepCodeError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
     db.commit()
+    return class_out(db, klass, user)
+
+
+@router.post("/start")
+def start_as_rep(user: Student, db: DB) -> ClassOut:
+    """ "I am the class rep": whoever says so first runs their class (ADR 0028). The class is
+    the one in their school email. A rep code still replaces them."""
+    if user.dept is None or user.entry_year is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "your account is not in a class yet")
+    db.execute(
+        insert(SchoolClass)
+        .values(
+            id=uuid.uuid4(),
+            dept=user.dept,
+            entry_year=user.entry_year,
+            name=f"{user.dept} {user.entry_year}",
+        )
+        .on_conflict_do_nothing(index_elements=[SchoolClass.dept, SchoolClass.entry_year])
+    )
+    klass = db.scalar(
+        select(SchoolClass)
+        .where(SchoolClass.dept == user.dept, SchoolClass.entry_year == user.entry_year)
+        .with_for_update()  # two claims at once: the second sees the first
+    )
+    assert klass is not None  # noqa: S101 (just inserted)
+    rep = db.scalar(
+        select(User)
+        .join(ClassRoleRow, ClassRoleRow.user_id == User.id)
+        .where(ClassRoleRow.class_id == klass.id, ClassRoleRow.role == ClassRole.REP)
+    )
+    if rep is not None and rep.id != user.id:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{klass.name} already has a class rep: {rep.name or rep.email}",
+        )
+    mine = db.get(ClassRoleRow, (klass.id, user.id))
+    if mine is None:
+        db.add(ClassRoleRow(class_id=klass.id, user_id=user.id, role=ClassRole.REP))
+    else:
+        mine.role = ClassRole.REP
+    db.commit()
+    log.info("class rep self-declared class=%s user=%s", klass.id, user.id)
     return class_out(db, klass, user)
 
 

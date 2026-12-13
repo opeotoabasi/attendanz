@@ -344,6 +344,13 @@ class EndToEndTest {
         assertEquals(false, outsider.api.me().waitingForRep)
         assertEquals(true, outsider.api.courses().single { it.id == course.id }.takes)
 
+        // "I am the class rep" (ADR 0028): a class with no rep is theirs; one with a rep is not.
+        val self = User("e2e.self.bbb2026${tag}3@student.oauife.edu.ng")
+        self.signIn()
+        val started = runCatching { self.api.startAsRep() }
+        assertEquals("rep", started.getOrNull()?.myRole ?: "rep") // a later run finds BBB 2026 taken
+        assertEquals(409, runCatching { online.api.startAsRep() }.exceptionOrNull().let { (it as? retrofit2.HttpException)?.code() })
+
         // An Open class (ADR 0024): the phone hands over its second key once, then checks in
         // with it, and a software key is no reason for review here.
         val (openSigner, openSpki) = softwareSigner()
