@@ -8,7 +8,35 @@ import kotlinx.serialization.Serializable
 // Request and response bodies, mirroring the backend's API (docs/api.md, /openapi.json).
 
 @Serializable
-data class EmailBody(val email: String)
+data class EmailBody(
+    val email: String,
+    /** Asking to join with an address outside the school (ADR 0027). */
+    @SerialName("no_school_email") val noSchoolEmail: Boolean = false,
+)
+
+@Serializable
+data class JoinBody(
+    val email: String,
+    val code: String,
+    val consent: Boolean,
+    val name: String,
+    @SerialName("matric_no") val matricNo: String,
+    val photo: String,
+) {
+    override fun toString(): String = "JoinBody(<hidden>)"
+}
+
+/** Someone waiting for the class rep to approve their matric number. */
+@Serializable
+data class JoinRequestDto(
+    @SerialName("user_id") val userId: String,
+    val name: String? = null,
+    val email: String,
+    @SerialName("matric_no") val matricNo: String,
+    @SerialName("school_email") val schoolEmail: Boolean,
+    @SerialName("has_photo") val hasPhoto: Boolean,
+    @SerialName("held_by") val heldBy: String? = null,
+)
 
 @Serializable
 data class NameBody(val name: String)
@@ -42,6 +70,8 @@ data class MeDto(
     /** False when the consent text changed since this person agreed (ADR 0019). */
     @SerialName("consent_current") val consentCurrent: Boolean = true,
     @SerialName("consent_policy_version") val consentPolicyVersion: String? = null,
+    /** An account with no school email that no rep has approved yet. */
+    @SerialName("waiting_for_rep") val waitingForRep: Boolean = false,
 ) {
     val isStudent: Boolean get() = role == "student"
 }
@@ -90,6 +120,7 @@ data class ClassDto(
     @SerialName("semester_end") val semesterEnd: String? = null,
     @SerialName("my_role") val myRole: String,
     @SerialName("rep_name") val repName: String? = null,
+    @SerialName("join_requests") val joinRequests: Int = 0,
 ) {
     val runs: Boolean get() = myRole == "rep" || myRole == "assistant"
     val isRep: Boolean get() = myRole == "rep"

@@ -3,11 +3,14 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from attendanz.auth import service
-from attendanz.deps import DB, AppClock, AppMailer, AppSettings, CurrentUser
-from attendanz.identity import UnrecognisedEmail
+from attendanz.deps import DB, AppClock, AppMailer, AppSecretBox, AppSettings, CurrentUser
+from attendanz.identity import UnrecognisedEmail, classify_email, parse_matric
 from attendanz.mailer import MailerError
+from attendanz.models import EnrolmentPhoto, JoinRequest, PhotoStatus, SchoolClass
+from attendanz.selfies import decode_jpeg, photo_aad
 
 log = logging.getLogger(__name__)
 
@@ -16,6 +19,17 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 class RequestCodeIn(BaseModel):
     email: str = Field(max_length=320)
+    # Asking to join with an address outside the school (ADR 0027).
+    no_school_email: bool = False
+
+
+class JoinIn(BaseModel):
+    email: str = Field(max_length=320)
+    code: str = Field(pattern=r"^\d{6}$")
+    consent: bool = False
+    name: str = Field(min_length=2, max_length=100)
+    matric_no: str = Field(max_length=20)
+    photo: str  # base64 JPEG: the rep compares it with the face they know
 
 
 class VerifyCodeIn(BaseModel):
@@ -45,6 +59,8 @@ class MeOut(BaseModel):
     # microphone or camera (ADR 0019).
     consent_current: bool
     consent_policy_version: str
+    # True until a class rep approves an account with no school email.
+    waiting_for_rep: bool
 
 
 def _tokens(pair: service.TokenPair) -> TokensOut:
@@ -60,7 +76,7 @@ def request_code(
     body: RequestCodeIn, db: DB, settings: AppSettings, clock: AppClock, mailer: AppMailer
 ) -> dict[str, str]:
     try:
-        service.request_code(db, settings, mailer, clock.now(), body.email)
+        service.request_code(db, settings, mailer, clock.now(), body.email, body.no_school_email)
     except UnrecognisedEmail:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "use your school email address") from None
     except service.RateLimited as exc:
@@ -93,6 +109,53 @@ def verify_code(body: VerifyCodeIn, db: DB, settings: AppSettings, clock: AppClo
     return _tokens(service.issue_tokens(db, settings, now, user))
 
 
+@router.post("/join", status_code=status.HTTP_201_CREATED)
+def join(
+    body: JoinIn, db: DB, settings: AppSettings, clock: AppClock, box: AppSecretBox
+) -> TokensOut:
+    """Sign up with no school email. The account can do nothing until the class rep approves
+    it (ADR 0027)."""
+    now = clock.now()
+    if not body.consent:
+        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "consent is required")
+    try:
+        classify_email(body.email, settings)
+    except UnrecognisedEmail:
+        pass
+    else:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "that is a school email: sign in with it")
+    name = " ".join(body.name.split())
+    try:
+        matric_no, dept, year = parse_matric(body.matric_no)
+        jpeg = decode_jpeg(body.photo)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    if len(name) < 2:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "give your full name")
+    if not db.scalar(
+        select(SchoolClass.id).where(SchoolClass.dept == dept, SchoolClass.entry_year == year)
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"{dept} {year} has no class rep on Attendanz yet"
+        )
+    try:
+        user = service.join(db, settings, now, body.email, body.code, name, matric_no)
+    except UnrecognisedEmail:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "not an email address") from None
+    except service.AuthError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from None
+    db.add(
+        EnrolmentPhoto(
+            user_id=user.id,
+            data_enc=box.seal(jpeg, photo_aad(user.id)),
+            status=PhotoStatus.PENDING,
+            submitted_at=now,
+        )
+    )
+    log.info("join request user_id=%s", user.id)
+    return _tokens(service.issue_tokens(db, settings, now, user))
+
+
 @router.post("/refresh")
 def refresh(body: RefreshIn, db: DB, settings: AppSettings, clock: AppClock) -> TokensOut:
     try:
@@ -107,8 +170,9 @@ class UpdateMeIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
-def _me(user: CurrentUser, settings: AppSettings) -> MeOut:
+def _me(db: DB, user: CurrentUser, settings: AppSettings) -> MeOut:
     return MeOut(
+        waiting_for_rep=user.dept is None and db.get(JoinRequest, user.id) is not None,
         id=str(user.id),
         email=user.email,
         matric_no=user.matric_no,
@@ -120,8 +184,8 @@ def _me(user: CurrentUser, settings: AppSettings) -> MeOut:
 
 
 @router.get("/me")
-def me(user: CurrentUser, settings: AppSettings) -> MeOut:
-    return _me(user, settings)
+def me(user: CurrentUser, db: DB, settings: AppSettings) -> MeOut:
+    return _me(db, user, settings)
 
 
 class ConsentIn(BaseModel):
@@ -146,7 +210,7 @@ def give_consent(
     user.consent_version = settings.consent_policy_version
     db.commit()
     log.info("consent given user_id=%s version=%s", user.id, user.consent_version)
-    return _me(user, settings)
+    return _me(db, user, settings)
 
 
 @router.patch("/me")
@@ -156,4 +220,4 @@ def update_me(body: UpdateMeIn, user: CurrentUser, db: DB, settings: AppSettings
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "name must not be blank")
     user.name = name
     db.commit()
-    return _me(user, settings)
+    return _me(db, user, settings)

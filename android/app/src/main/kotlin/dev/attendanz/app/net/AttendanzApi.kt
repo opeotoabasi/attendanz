@@ -33,6 +33,15 @@ interface AttendanzApi {
     @PATCH("auth/me")
     suspend fun updateMe(@Body body: NameBody): MeDto
 
+    @POST("auth/join")
+    suspend fun join(@Body body: JoinBody): Response<TokensDto>
+
+    @GET("classes/{id}/join-requests")
+    suspend fun joinRequests(@Path("id") classId: String): List<JoinRequestDto>
+
+    @POST("classes/{id}/join-requests/{userId}")
+    suspend fun decideJoin(@Path("id") classId: String, @Path("userId") userId: String, @Body body: DecisionBody): Response<Unit>
+
     @POST("devices/challenge")
     suspend fun deviceChallenge(): ChallengeDto
 

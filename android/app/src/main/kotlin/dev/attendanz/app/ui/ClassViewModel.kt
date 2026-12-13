@@ -6,6 +6,9 @@ import androidx.compose.runtime.setValue
 import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
 import dev.attendanz.app.AppContainer
+import dev.attendanz.app.net.download
+import dev.attendanz.app.net.DecisionBody
+import dev.attendanz.app.net.JoinRequestDto
 import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.ClaimBody
 import dev.attendanz.app.net.ClassDto
@@ -100,7 +103,27 @@ class ClassViewModel(private val c: AppContainer) : ActionViewModel() {
         refreshSchedule()
     }
 
-    fun loadMembers() = withClass { k -> members = api { c.api.classMembers(k.id) } }
+    fun loadMembers() = withClass { k ->
+        members = api { c.api.classMembers(k.id) }
+        requests = api { c.api.joinRequests(k.id) }
+    }
+
+    /** People waiting for their matric number to be approved (ADR 0027). */
+    var requests by mutableStateOf<List<JoinRequestDto>>(emptyList())
+        private set
+    var faces by mutableStateOf<Map<String, ByteArray>>(emptyMap())
+        private set
+
+    fun showFace(userId: String) = act {
+        faces = faces + (userId to download { c.api.photo(userId) })
+    }
+
+    fun decide(userId: String, approve: Boolean) = withClass { k ->
+        val r = api { c.api.decideJoin(k.id, userId, DecisionBody(approve)) }
+        if (!r.isSuccessful) throw ApiException(r.code(), r.errorMessage())
+        requests = api { c.api.joinRequests(k.id) }
+        members = api { c.api.classMembers(k.id) }
+    }
 
     fun addAssistant(email: String, onDone: () -> Unit) = act(onDone) {
         val k = klass ?: return@act

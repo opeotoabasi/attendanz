@@ -3,6 +3,7 @@ package dev.attendanz.app.e2e
 import dev.attendanz.app.checkin.ApiTransport
 import dev.attendanz.app.net.AttendanzApi
 import dev.attendanz.app.net.BindDeviceBody
+import dev.attendanz.app.net.JoinBody
 import dev.attendanz.app.net.MarkBody
 import dev.attendanz.app.net.OpenKeyBody
 import dev.attendanz.app.net.ClaimBody
@@ -325,6 +326,23 @@ class EndToEndTest {
         assertEquals("%PDF", String(download { rep.api.courseSheet(course.id) }.copyOf(4), Charsets.US_ASCII))
         assertEquals(403, runCatching { download { online.api.sessionPdf(b.sessionId) } }.exceptionOrNull().let { (it as? dev.attendanz.app.net.ApiException)?.code })
         assertEquals(204, online.api.deletePhoto().code())
+
+        // No school email (ADR 0027): they ask, the rep sees the photo and approves.
+        val outsider = User("e2e.outside.$tag@example.com")
+        outsider.api.requestCode(EmailBody(outsider.email, noSchoolEmail = true))
+        val outsideFace = fakeJpeg("outside")
+        val joined = outsider.api.join(
+            JoinBody(outsider.email, codeFromLog(outsider.email), true, "Tola Ade", "AAA/2026/${tag % 900 + 100}", Base64.getEncoder().encodeToString(outsideFace)),
+        )
+        assertEquals(joined.errorBody()?.string(), 201, joined.code())
+        outsider.tokens.set(joined.body()!!)
+        assertEquals(true, outsider.api.me().waitingForRep)
+        assertEquals(1, rep.api.myClass().body()!!.joinRequests)
+        val ask = rep.api.joinRequests(klass.id).single()
+        assertArrayEquals(outsideFace, download { rep.api.photo(ask.userId) })
+        assertEquals(204, rep.api.decideJoin(klass.id, ask.userId, DecisionBody(true)).code())
+        assertEquals(false, outsider.api.me().waitingForRep)
+        assertEquals(true, outsider.api.courses().single { it.id == course.id }.takes)
 
         // An Open class (ADR 0024): the phone hands over its second key once, then checks in
         // with it, and a software key is no reason for review here.

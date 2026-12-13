@@ -13,10 +13,12 @@ from sqlalchemy.orm import Session
 
 from attendanz.classes import class_of, enrolled_courses, role_in
 from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, CurrentUser, Student
+from attendanz.identity import parse_matric
 from attendanz.models import (
     ClassRoleRow,
     Course,
     EnrolmentPhoto,
+    JoinRequest,
     PhotoStatus,
     SchoolClass,
     User,
@@ -61,6 +63,14 @@ def may_see_photo(db: Session, viewer: User, student: User) -> bool:
     klass = class_of(db, student)
     if klass is not None and role_in(db, klass.id, viewer) is not None:
         return True
+    asked = db.get(JoinRequest, student.id)  # waiting to join: that class's rep looks
+    if asked is not None:
+        _, dept, year = parse_matric(asked.matric_no)
+        wanted = db.scalar(
+            select(SchoolClass.id).where(SchoolClass.dept == dept, SchoolClass.entry_year == year)
+        )
+        if wanted is not None and role_in(db, wanted, viewer) is not None:
+            return True
     return (
         db.scalar(
             select(Course.id)

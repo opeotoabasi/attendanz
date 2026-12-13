@@ -6,10 +6,12 @@ Not scheduled yet: Phase 5 adds a daily job. Run by hand with
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, or_, update
+from sqlalchemy import delete, exists, or_, select, update
 from sqlalchemy.orm import Session
 
-from attendanz.models import Checkin, Selfie
+from attendanz.models import Checkin, JoinRequest, Selfie, User
+
+JOIN_REQUEST_DAYS = 30
 
 
 def purge_checkin_metadata(db: Session, now: datetime, days: int) -> int:
@@ -34,6 +36,23 @@ def purge_selfies(db: Session, now: datetime, days: int) -> int:
     return int(result.rowcount)  # type: ignore[attr-defined]
 
 
+def purge_join_requests(db: Session, now: datetime) -> int:
+    """An account with no school email that no rep approved within 30 days is deleted, with
+    its photo (ADR 0027)."""
+    old = select(JoinRequest.user_id).where(
+        JoinRequest.created_at < now - timedelta(days=JOIN_REQUEST_DAYS)
+    )
+    result = db.execute(
+        delete(User).where(
+            User.id.in_(old),
+            User.dept.is_(None),
+            ~exists().where(Checkin.user_id == User.id),
+        )
+    )
+    db.commit()
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
 if __name__ == "__main__":
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
@@ -46,4 +65,8 @@ if __name__ == "__main__":
     with sessionmaker(engine)() as session:
         n = purge_checkin_metadata(session, SystemClock().now(), settings.checkin_metadata_days)
         selfies = purge_selfies(session, SystemClock().now(), settings.selfie_days)
-    print(f"cleared metadata on {n} check-ins; deleted {selfies} selfies")
+        requests = purge_join_requests(session, SystemClock().now())
+    print(
+        f"cleared metadata on {n} check-ins; deleted {selfies} selfies, "
+        f"{requests} unapproved accounts"
+    )

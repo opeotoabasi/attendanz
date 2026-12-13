@@ -1,6 +1,7 @@
 package dev.attendanz.app.ui
 
 import dev.attendanz.app.R
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.CheckboxDefaults
@@ -57,6 +58,30 @@ class SignInState(
     var consentNeeded by mutableStateOf(false)
         private set
     var consentGiven by mutableStateOf(false)
+
+    /** Signing up with no school email (ADR 0027). */
+    var joining by mutableStateOf(false)
+        private set
+    var name by mutableStateOf("")
+    var matric by mutableStateOf("")
+    var photo by mutableStateOf<ByteArray?>(null)
+    var takingPhoto by mutableStateOf(false)
+
+    fun startJoining() {
+        joining = true
+        consentGiven = false
+        error = null
+    }
+
+    fun stopJoining() {
+        joining = false
+        photo = null
+        changeEmail()
+    }
+
+    val formReady: Boolean
+        get() = "@" in email && name.trim().length >= 2 && matric.trim().length >= 12 && photo != null && consentGiven
+
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -77,8 +102,13 @@ class SignInState(
         }
     }
 
+    fun join() = run {
+        val taken = photo ?: return@run
+        onSignedIn(auth.join(email, code, name, matric, taken))
+    }
+
     fun sendCode() = run {
-        auth.requestCode(email)
+        auth.requestCode(email, noSchoolEmail = joining)
         codeSent = true
         code = ""
     }
@@ -100,6 +130,21 @@ class SignInState(
 
 @Composable
 fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
+    if (vm.takingPhoto) {
+        BackHandler { vm.takingPhoto = false }
+        AppBackground {
+            PhotoCaptureScreen(
+                title = "Your photo",
+                instruction = "Look straight at the camera",
+                onPhoto = {
+                    vm.photo = it
+                    vm.takingPhoto = false
+                },
+                onBack = { vm.takingPhoto = false },
+            )
+        }
+        return
+    }
     AppBackground {
     Column(
         Modifier
@@ -110,7 +155,9 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
             .padding(horizontal = 24.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (!vm.codeSent) {
+        if (!vm.codeSent && vm.joining) {
+            JoinForm(vm)
+        } else if (!vm.codeSent) {
             BrandMark(Modifier.padding(top = 40.dp), big = true)
             Text("Attendanz", style = MaterialTheme.typography.headlineLarge)
             Text("Sign in with your school email. We send you a 6-digit code.", style = MaterialTheme.typography.bodyLarge, color = App.colors.inkSoft)
@@ -124,6 +171,7 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
             PrimaryButton(onClick = vm::sendCode, enabled = !vm.busy && "@" in vm.email, modifier = Modifier.fillMaxWidth()) {
                 ButtonLabel(if (vm.busy) "Sending…" else "Send code")
             }
+            QuietButton(onClick = vm::startJoining, modifier = Modifier.fillMaxWidth()) { ButtonLabel("No school email?") }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BrandMark(Modifier, big = false)
@@ -142,7 +190,7 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
             ErrorText(vm.error)
             if (vm.consentNeeded) ConsentCard(vm.consentGiven) { vm.consentGiven = it }
             PrimaryButton(
-                onClick = vm::verify,
+                onClick = { if (vm.joining) vm.join() else vm.verify() },
                 enabled = !vm.busy && vm.code.length == 6 && (!vm.consentNeeded || vm.consentGiven),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -151,7 +199,7 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
                     Spacer(Modifier.width(10.dp))
                     ButtonLabel("Signing in…")
                 } else {
-                    ButtonLabel(if (vm.consentNeeded) "Agree and sign in" else "Sign in")
+                    ButtonLabel(if (vm.joining) "Ask to join" else if (vm.consentNeeded) "Agree and sign in" else "Sign in")
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -163,6 +211,38 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
         extra()
     }
     }
+}
+
+/** Name, matric number, any email and a photo, for the class rep to approve. */
+@Composable
+private fun JoinForm(vm: SignInState) {
+    Text("Join without a school email", style = MaterialTheme.typography.headlineMedium)
+    Text(
+        "Your class rep checks these once. Until then you cannot check in.",
+        style = MaterialTheme.typography.bodyLarge,
+        color = App.colors.inkSoft,
+    )
+    LabeledField("Full name", value = vm.name, onValueChange = { vm.name = it.take(100) })
+    LabeledField(
+        "Matric number",
+        value = vm.matric,
+        onValueChange = { vm.matric = it.uppercase().take(20) },
+        placeholder = "EEG/2025/045",
+    )
+    LabeledField(
+        "Email",
+        value = vm.email,
+        onValueChange = { vm.email = it },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+    )
+    SecondaryButton(onClick = { vm.takingPhoto = true }, icon = R.drawable.ic_camera, modifier = Modifier.fillMaxWidth()) {
+        ButtonLabel(if (vm.photo == null) "Take your photo" else "Photo taken. Take again")
+    }
+    ConsentCard(vm.consentGiven) { vm.consentGiven = it }
+    PrimaryButton(onClick = vm::sendCode, enabled = !vm.busy && vm.formReady, modifier = Modifier.fillMaxWidth()) {
+        ButtonLabel(if (vm.busy) "Sending…" else "Send code")
+    }
+    QuietButton(onClick = vm::stopJoining, modifier = Modifier.fillMaxWidth()) { ButtonLabel("I have a school email") }
 }
 
 /** The app's mark: a dot sending out rings, as a session phone does in a lecture room. */

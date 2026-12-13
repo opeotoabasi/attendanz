@@ -102,6 +102,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 
 ## Decisions made 2026-12-13
 - Rep and assistants can mark a student present by hand (never themselves), with a reason; recorded, shown to the student, undoable (ADR 0025).
+- Students with no school email can sign up (name, typed matric, any email, photo); the rep or an assistant approves once; refused or undecided after 30 days is deleted (ADR 0027).
 - Domain: attendanz.com.ng (WhoGoHost), DNS on Cloudflare.
 
 ## Privacy and security rules

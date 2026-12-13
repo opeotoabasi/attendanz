@@ -206,6 +206,20 @@ class RepCodeAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class JoinRequest(Base):
+    """Someone who says they hold a matric number the school email does not prove: a student
+    with no school email, or a second account for a number already taken. The class rep or an
+    assistant decides (ADR 0027)."""
+
+    __tablename__ = "join_requests"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    matric_no: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Course(Base):
     __tablename__ = "courses"
     __table_args__ = (UniqueConstraint("class_id", "code"),)

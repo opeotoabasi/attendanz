@@ -5,8 +5,9 @@
 - The rep appoints and removes assistant reps. Rep and assistants run the class.
 """
 
+import logging
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
@@ -16,11 +17,23 @@ from attendanz import rep_codes
 from attendanz.api.courses import student_by_email
 from attendanz.classes import class_of, get_class, require_class_runner, require_rep, role_in
 from attendanz.deps import DB, AppClock, AppSettings, CurrentUser, Student
-from attendanz.identity import UnrecognisedEmail
-from attendanz.models import ClassRole, ClassRoleRow, Course, SchoolClass, User, UserRole
+from attendanz.identity import UnrecognisedEmail, classify_email
+from attendanz.models import (
+    Checkin,
+    ClassRole,
+    ClassRoleRow,
+    Course,
+    EnrolmentPhoto,
+    JoinRequest,
+    PhotoStatus,
+    SchoolClass,
+    User,
+    UserRole,
+)
 from attendanz.prepared import retire
 from attendanz.timetable import sync_class
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/classes", tags=["classes"])
 
 MAX_SEMESTER_DAYS = 240
@@ -40,6 +53,7 @@ class ClassOut(BaseModel):
     semester_end: date | None
     my_role: str  # "rep", "assistant" or "member"
     rep_name: str | None
+    join_requests: int  # waiting for the rep or an assistant; 0 to everyone else
 
 
 class ClassUpdateIn(BaseModel):
@@ -92,6 +106,129 @@ def class_out(db: DB, klass: SchoolClass, user: User) -> ClassOut:
         semester_end=klass.semester_end,
         my_role=role.value if role else "member",
         rep_name=(rep.name or rep.email) if rep else None,
+        join_requests=len(_waiting(db, klass)) if role else 0,
+    )
+
+
+def _waiting(db: DB, klass: SchoolClass) -> list[tuple[JoinRequest, User]]:
+    rows = db.execute(
+        select(JoinRequest, User)
+        .join(User, User.id == JoinRequest.user_id)
+        .where(JoinRequest.matric_no.like(f"{klass.dept}/{klass.entry_year}/%"))
+        .order_by(JoinRequest.created_at)
+    )
+    return [(r, u) for r, u in rows]
+
+
+class JoinRequestOut(BaseModel):
+    user_id: uuid.UUID
+    name: str | None
+    email: str
+    matric_no: str
+    asked_at: datetime
+    school_email: bool
+    has_photo: bool
+    # Another account that has this matric number now; approving moves it to this one.
+    held_by: str | None
+
+
+class JoinDecisionIn(BaseModel):
+    approve: bool
+
+
+def _holder(db: DB, request: JoinRequest) -> User | None:
+    return db.scalar(
+        select(User).where(User.matric_no == request.matric_no, User.id != request.user_id)
+    )
+
+
+@router.get("/{class_id}/join-requests")
+def join_requests(class_id: uuid.UUID, user: CurrentUser, db: DB) -> list[JoinRequestOut]:
+    require_class_runner(db, class_id, user)
+    out = []
+    for r, u in _waiting(db, get_class(db, class_id)):
+        holder = _holder(db, r)
+        photo = db.get(EnrolmentPhoto, u.id)
+        out.append(
+            JoinRequestOut(
+                user_id=u.id,
+                name=u.name,
+                email=u.email,
+                matric_no=r.matric_no,
+                asked_at=r.created_at,
+                school_email=u.dept is not None,
+                has_photo=photo is not None and photo.data_enc is not None,
+                held_by=None if holder is None else holder.email,
+            )
+        )
+    return out
+
+
+@router.post("/{class_id}/join-requests/{user_id}", status_code=204)
+def decide_join(
+    class_id: uuid.UUID,
+    user_id: uuid.UUID,
+    body: JoinDecisionIn,
+    user: CurrentUser,
+    db: DB,
+    clock: AppClock,
+    settings: AppSettings,
+) -> None:
+    """Approving gives the account its matric number and class. Refusing deletes an account
+    that has no school email, with its photo."""
+    require_class_runner(db, class_id, user)
+    klass = get_class(db, class_id)
+    found = {u.id: (r, u) for r, u in _waiting(db, klass)}.get(user_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such request")
+    if user_id == user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "someone else has to approve you")
+    request, student = found
+    school = student.dept is not None
+    if body.approve:
+        holder = _holder(db, request)
+        if holder is not None:
+            if holder.id == user.id:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, "that matric number is yours: refuse this request"
+                )
+            try:
+                classify_email(holder.email, settings)
+            except UnrecognisedEmail:
+                outside_holder = True  # nothing but a rep's word put them in the class
+            else:
+                outside_holder = False
+            # The school's own email is stronger proof than anything typed.
+            if not outside_holder and not school:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    "that number belongs to a school email account: refuse this request",
+                )
+            holder.matric_no = None
+            if outside_holder:
+                holder.dept = holder.entry_year = None
+                role = db.get(ClassRoleRow, (class_id, holder.id))
+                if role is not None:
+                    db.delete(role)
+            db.flush()
+        student.matric_no = request.matric_no
+        student.dept, student.entry_year = klass.dept, klass.entry_year
+        photo = db.get(EnrolmentPhoto, student.id)
+        if photo is not None and photo.status is PhotoStatus.PENDING:
+            photo.status = PhotoStatus.APPROVED
+            photo.decided_by = user.id
+            photo.decided_at = clock.now()
+        db.delete(request)
+    elif school or db.scalar(select(Checkin.id).where(Checkin.user_id == student.id).limit(1)):
+        db.delete(request)
+    else:
+        db.delete(student)  # takes the request, photo, tokens and phone with it
+    db.commit()
+    log.info(
+        "join request %s student=%s by=%s",
+        "approved" if body.approve else "refused",
+        user_id,
+        user.id,
     )
 
 

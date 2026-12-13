@@ -88,6 +88,15 @@ fun TodayTab(
         if (review.waiting > 0) ReviewRow(review.waiting, onReview)
     }
     if (!vm.me.isStudent) return
+    if (vm.waitingForRep) {
+        Notice(
+            "Your class rep has to approve your matric number. You can check in after that.",
+            NoticeKind.INFO,
+            title = "Waiting for your class rep.",
+            action = { QuietButton(onClick = vm::refresh) { ButtonLabel("Check again") } },
+        )
+        return
+    }
     val bound = vm.device is DeviceState.Bound
     if (vm.device != null && !bound) DeviceSection(vm)
     val records by checkin.recent.collectAsState()
@@ -363,6 +372,16 @@ fun ClassTab(
                 Modifier.weight(1f),
                 onReview,
                 waiting = review.waiting,
+            )
+        }
+    }
+    val asking = klass.klass?.takeIf { it.runs }?.joinRequests ?: 0
+    if (asking > 0) {
+        GroupCard {
+            ListRow(
+                title = "Waiting to join",
+                subtitle = if (asking == 1) "1 person asks to join your class" else "$asking people ask to join your class",
+                onClick = onManageClass,
             )
         }
     }

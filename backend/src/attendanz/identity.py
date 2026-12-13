@@ -65,6 +65,26 @@ def _name_hint(match: re.Match[str]) -> str | None:
     return words[-1].capitalize() if words else None
 
 
+_MATRIC = re.compile(r"^([A-Z]{3})/(\d{4})/(\d{3})$")
+_ANY_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def parse_matric(text: str) -> tuple[str, str, int]:
+    """'eeg/2025/045' -> ('EEG/2025/045', 'EEG', 2025). Typed only by people with no school
+    email (ADR 0027)."""
+    m = _MATRIC.match(re.sub(r"\s", "", text).upper())
+    if not m:
+        raise ValueError("type the matric number like EEG/2025/045")
+    return m.group(0), m.group(1), int(m.group(2))
+
+
+def check_any_email(email: str) -> str:
+    email = normalise_email(email)
+    if len(email) > 320 or not _ANY_EMAIL.match(email):
+        raise UnrecognisedEmail("not an email address")
+    return email
+
+
 def classify_email(email: str, settings: Settings) -> Identity:
     email = normalise_email(email)
     if email.count("@") != 1:

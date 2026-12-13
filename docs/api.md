@@ -47,6 +47,9 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | POST | `/sessions/{id}/marks` | rep, assistant | Mark a student present by hand with a reason (ADR 0025) |
 | DELETE | `/sessions/{id}/marks/{user_id}` | rep, assistant | Undo that |
 | GET | `/sessions/active` | student | Open sessions for courses I take (no secret): live ones, and prepared ones inside their lecture window (ADR 0018). `my_status` and `my_checkin_at` say whether I am already counted |
+| POST | `/auth/join` | none | Sign up with no school email: code, name, matric number, photo (ADR 0027) |
+| GET | `/classes/{id}/join-requests` | rep, assistant | Who is waiting to join |
+| POST | `/classes/{id}/join-requests/{user_id}` | rep, assistant | Approve or refuse |
 | GET | `/sessions/prepared` | rep, assistant | Sessions made ahead for the lectures of my classes in the next 24 hours, **with secrets** and how long a session lasts, so this phone can start one with no internet. Made on first request; the same on every phone. Retired and replaced when the timetable changes, a lecture is cancelled or an assistant is removed (ADR 0018) |
 | POST | `/sessions/{id}/report` | rep, assistant | A phone that started a prepared session offline says so: `started_at`, optional `ended_at`. 409 if the session was replaced meanwhile |
 | GET | `/sessions/running` | rep, assistant | Live sessions of courses I run (no secret), to resume or end them from any phone |

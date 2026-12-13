@@ -22,7 +22,7 @@ from attendanz.classes import (
 )
 from attendanz.config import Settings
 from attendanz.deps import DB, AppSettings, CurrentUser
-from attendanz.identity import UnrecognisedEmail, classify_email
+from attendanz.identity import UnrecognisedEmail, classify_email, normalise_email
 from attendanz.models import (
     ClassRoleRow,
     Course,
@@ -39,6 +39,10 @@ router = APIRouter(tags=["courses"])
 def student_by_email(db: Session, settings: Settings, email: str, name: str | None) -> User:
     """Find the student, or create a placeholder account (completed at first sign-in).
     Raises UnrecognisedEmail for anything but a student school email."""
+    # An approved account with no school email is added by its address too (ADR 0027).
+    known = db.scalar(select(User).where(User.email == normalise_email(email)))
+    if known is not None and known.dept is not None and known.role is UserRole.STUDENT:
+        return known
     identity = classify_email(email, settings)
     if identity.kind != "student":
         raise UnrecognisedEmail("not a student email")

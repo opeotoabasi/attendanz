@@ -12,13 +12,15 @@ from sqlalchemy.orm import Session
 
 from attendanz.auth.tokens import hash_refresh_token, issue_access_token, new_refresh_token
 from attendanz.config import Settings
-from attendanz.identity import Identity, classify_email
+from attendanz.identity import Identity, UnrecognisedEmail, check_any_email, classify_email
 from attendanz.mailer import Mailer
-from attendanz.models import OtpCode, RefreshToken, User, UserRole
+from attendanz.models import JoinRequest, OtpCode, RefreshToken, User, UserRole
 
 log = logging.getLogger(__name__)
 
 CODE_DIGITS = 6
+# Codes sent to addresses outside the school, so the server cannot be used to mail-bomb.
+OUTSIDE_CODES_PER_HOUR = 60
 
 
 class AuthError(Exception):
@@ -45,14 +47,39 @@ def _hash_code(settings: Settings, email: str, code: str) -> bytes:
     return hmac.new(key, f"otp|{email}|{code}".encode(), hashlib.sha256).digest()
 
 
+def _address(db: Session, settings: Settings, email: str, joining: bool) -> tuple[str, bool]:
+    """The normalised address and whether it is a school one. An outside address is taken only
+    from someone asking to join, or who already has an account (ADR 0027)."""
+    try:
+        return classify_email(email, settings).email, True
+    except UnrecognisedEmail:
+        outside = check_any_email(email)
+        if not joining and db.scalar(select(User.id).where(User.email == outside)) is None:
+            raise
+        return outside, False
+
+
 def request_code(
-    db: Session, settings: Settings, mailer: Mailer, now: datetime, email: str
+    db: Session,
+    settings: Settings,
+    mailer: Mailer,
+    now: datetime,
+    email: str,
+    joining: bool = False,
 ) -> None:
-    identity = classify_email(email, settings)  # raises UnrecognisedEmail
+    address, school = _address(db, settings, email, joining)  # raises UnrecognisedEmail
+    if not school:
+        everyone = db.scalar(
+            select(func.count())
+            .select_from(OtpCode)
+            .where(OtpCode.created_at > now - timedelta(hours=1))
+        )
+        if (everyone or 0) >= OUTSIDE_CODES_PER_HOUR:
+            raise RateLimited("too many codes requested; try again later")
     recent = db.scalar(
         select(func.count())
         .select_from(OtpCode)
-        .where(OtpCode.email == identity.email, OtpCode.created_at > now - timedelta(minutes=15))
+        .where(OtpCode.email == address, OtpCode.created_at > now - timedelta(minutes=15))
     )
     if (recent or 0) >= settings.otp_max_per_15_minutes:
         raise RateLimited("too many codes requested; try again later")
@@ -60,35 +87,27 @@ def request_code(
     # A new code replaces any earlier unused one.
     db.execute(
         update(OtpCode)
-        .where(OtpCode.email == identity.email, OtpCode.used_at.is_(None))
+        .where(OtpCode.email == address, OtpCode.used_at.is_(None))
         .values(used_at=now)
     )
     code = f"{secrets.randbelow(10**CODE_DIGITS):0{CODE_DIGITS}d}"
     db.add(
         OtpCode(
-            email=identity.email,
-            code_hash=_hash_code(settings, identity.email, code),
+            email=address,
+            code_hash=_hash_code(settings, address, code),
             created_at=now,
             expires_at=now + timedelta(minutes=settings.otp_minutes),
         )
     )
     db.commit()
-    mailer.send_code(identity.email, code)
+    mailer.send_code(address, code)
 
 
-def verify_code(
-    db: Session,
-    settings: Settings,
-    now: datetime,
-    email: str,
-    code: str,
-    consent: bool,
-) -> User:
-    identity = classify_email(email, settings)
+def _check_code(db: Session, settings: Settings, now: datetime, address: str, code: str) -> OtpCode:
     otp = db.scalar(
         select(OtpCode)
         .where(
-            OtpCode.email == identity.email,
+            OtpCode.email == address,
             OtpCode.used_at.is_(None),
             OtpCode.expires_at > now,
         )
@@ -99,18 +118,36 @@ def verify_code(
     if otp is None or otp.attempts >= settings.otp_max_attempts:
         raise AuthError("code is invalid or expired")
 
-    if not hmac.compare_digest(otp.code_hash, _hash_code(settings, identity.email, code)):
+    if not hmac.compare_digest(otp.code_hash, _hash_code(settings, address, code)):
         otp.attempts += 1
         db.commit()
         raise AuthError("code is invalid or expired")
+    return otp
 
-    user = db.scalar(select(User).where(User.email == identity.email).with_for_update())
+
+def verify_code(
+    db: Session,
+    settings: Settings,
+    now: datetime,
+    email: str,
+    code: str,
+    consent: bool,
+) -> User:
+    address, school = _address(db, settings, email, joining=False)
+    otp = _check_code(db, settings, now, address, code)
+
+    user = db.scalar(select(User).where(User.email == address).with_for_update())
     if user is None or user.consent_at is None:
         if not consent:
             # Do not burn the code: the app asks for consent and retries.
             db.rollback()
             raise ConsentRequired("consent is required to create an account")
-        user = _register(db, settings, now, identity, user)
+        if school:
+            user = _register(db, settings, now, classify_email(address, settings), user)
+        else:  # an outside account exists only once it has consented; this cannot happen
+            assert user is not None  # noqa: S101
+            user.consent_at = now
+            user.consent_version = settings.consent_policy_version
 
     otp.used_at = now
     db.commit()
@@ -118,14 +155,50 @@ def verify_code(
     return user
 
 
+def join(
+    db: Session,
+    settings: Settings,
+    now: datetime,
+    email: str,
+    code: str,
+    name: str,
+    matric_no: str,
+) -> User:
+    """A new account for someone with no school email. It is in no class until the rep
+    approves it (ADR 0027). Caller adds the photo, then commits."""
+    address = check_any_email(email)
+    otp = _check_code(db, settings, now, address, code)
+    if db.scalar(select(User.id).where(User.email == address)) is not None:
+        raise AuthError("you already have an account: sign in with this address")
+    user = User(
+        email=address,
+        name=name,
+        role=UserRole.STUDENT,
+        consent_at=now,
+        consent_version=settings.consent_policy_version,
+    )
+    db.add(user)
+    db.flush()
+    db.add(JoinRequest(user_id=user.id, matric_no=matric_no, created_at=now))
+    otp.used_at = now
+    return user
+
+
 def _register(
     db: Session, settings: Settings, now: datetime, identity: Identity, user: User | None
 ) -> User:
     """Create the account, or complete one made earlier by an enrolment list."""
+    matric_no = identity.matric_no
+    if (
+        user is None
+        and matric_no is not None
+        and db.scalar(select(User.id).where(User.matric_no == matric_no)) is not None
+    ):
+        matric_no = None  # someone else holds it: the class rep decides (ADR 0027)
     if user is None:
         user = User(
             email=identity.email,
-            matric_no=identity.matric_no,
+            matric_no=matric_no,
             name=identity.name_hint,
             dept=identity.dept,
             entry_year=identity.entry_year,
@@ -139,6 +212,8 @@ def _register(
     user.consent_at = now
     user.consent_version = settings.consent_policy_version
     db.flush()
+    if user.matric_no is None and identity.matric_no is not None:
+        db.merge(JoinRequest(user_id=user.id, matric_no=identity.matric_no, created_at=now))
     return user
 
 

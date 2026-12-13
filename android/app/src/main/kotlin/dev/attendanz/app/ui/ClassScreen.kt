@@ -1,5 +1,11 @@
 package dev.attendanz.app.ui
 
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.Image
+import android.graphics.BitmapFactory
 import dev.attendanz.app.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -152,6 +158,7 @@ fun ClassScreen(vm: ClassViewModel, onOpenCourse: (String) -> Unit, onBack: () -
         }
 
         val members = vm.members
+        if (vm.requests.isNotEmpty()) JoinRequests(vm)
         Section("Assistant reps") {
             val assistants = members.orEmpty().filter { it.role == "assistant" }
             if (assistants.isEmpty()) Hint("None yet. Assistants can do everything you can, except appoint or remove assistants.")
@@ -202,6 +209,37 @@ fun ClassScreen(vm: ClassViewModel, onOpenCourse: (String) -> Unit, onBack: () -
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Who is asking to be let in: compare the face with the person you know. */
+@Composable
+private fun JoinRequests(vm: ClassViewModel) {
+    Section("Waiting to join", trailing = { Text("${vm.requests.size}", style = MaterialTheme.typography.labelMedium, color = App.colors.inkSoft) }) {
+        vm.requests.forEachIndexed { i, r ->
+            if (i > 0) RowDivider()
+            Text("${r.name ?: r.email} · ${r.matricNo}", style = MaterialTheme.typography.titleMedium)
+            Hint(r.email + if (r.schoolEmail) " (school email)" else " (not a school email)")
+            r.heldBy?.let { Notice("$it has this matric number now. Approving moves it to this person.", NoticeKind.WARNING) }
+            val face = vm.faces[r.userId]
+            if (face != null) {
+                val picture = remember(face) { BitmapFactory.decodeByteArray(face, 0, face.size)?.asImageBitmap() }
+                if (picture != null) {
+                    Image(
+                        picture,
+                        contentDescription = "Their photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(MaterialTheme.shapes.medium),
+                    )
+                }
+            } else if (r.hasPhoto) {
+                QuietButton(onClick = { vm.showFace(r.userId) }, enabled = !vm.busy) { ButtonLabel("Show photo") }
+            }
+            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(onClick = { vm.decide(r.userId, true) }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { ButtonLabel("Approve") }
+                SecondaryButton(onClick = { vm.decide(r.userId, false) }, enabled = !vm.busy, danger = true, modifier = Modifier.weight(1f)) { ButtonLabel("Refuse") }
             }
         }
     }

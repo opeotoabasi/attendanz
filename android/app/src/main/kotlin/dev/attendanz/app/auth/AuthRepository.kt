@@ -5,6 +5,7 @@ import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.AttendanzApi
 import dev.attendanz.app.net.ConsentBody
 import dev.attendanz.app.net.EmailBody
+import dev.attendanz.app.net.JoinBody
 import dev.attendanz.app.net.MeDto
 import dev.attendanz.app.net.NameBody
 import dev.attendanz.app.net.Tokens
@@ -30,8 +31,21 @@ class AuthRepository(
     /** Clears what else is stored for the account (prepared sessions, ADR 0018). */
     private val onSignOut: suspend () -> Unit = {},
 ) {
-    suspend fun requestCode(email: String) {
-        val r = api { api.requestCode(EmailBody(email.trim().lowercase())) }
+    /** Sign up with no school email; the account waits for the class rep (ADR 0027). */
+    suspend fun join(email: String, code: String, name: String, matricNo: String, photo: ByteArray): MeDto {
+        val body = JoinBody(
+            email.trim().lowercase(), code.trim(), consent = true, name = name.trim(), matricNo = matricNo.trim(),
+            photo = java.util.Base64.getEncoder().encodeToString(photo),
+        )
+        val r = api { api.join(body) }
+        val tokensBody = r.body()
+        if (!r.isSuccessful || tokensBody == null) throw ApiException(r.code(), r.errorMessage())
+        tokens.set(tokensBody)
+        return refreshProfile()
+    }
+
+    suspend fun requestCode(email: String, noSchoolEmail: Boolean = false) {
+        val r = api { api.requestCode(EmailBody(email.trim().lowercase(), noSchoolEmail)) }
         if (!r.isSuccessful) throw ApiException(r.code(), r.errorMessage())
     }
 

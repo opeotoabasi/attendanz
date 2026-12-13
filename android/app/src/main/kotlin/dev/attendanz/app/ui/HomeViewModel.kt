@@ -21,6 +21,10 @@ class HomeViewModel(private val c: AppContainer, val me: MeDto) : ViewModel() {
         private set
     var busy by mutableStateOf(false)
         private set
+
+    /** Signed up with no school email and not yet approved by the class rep. */
+    var waitingForRep by mutableStateOf(me.waitingForRep)
+        private set
     var message by mutableStateOf<String?>(null)
         private set
     var name by mutableStateOf(me.name)
@@ -42,6 +46,15 @@ class HomeViewModel(private val c: AppContainer, val me: MeDto) : ViewModel() {
         biometric = c.keys.biometricStatus()
         if (!me.isStudent) return
         viewModelScope.launch { device = c.devices.state(me.id) }
+        if (waitingForRep) {
+            viewModelScope.launch {
+                try {
+                    waitingForRep = c.auth.refreshProfile().waitingForRep
+                } catch (e: ApiException) {
+                    // Offline: ask again next time.
+                }
+            }
+        }
     }
 
     fun agreeToConsent() {
