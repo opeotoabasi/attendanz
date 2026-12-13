@@ -3,6 +3,7 @@ package dev.attendanz.app.e2e
 import dev.attendanz.app.checkin.ApiTransport
 import dev.attendanz.app.net.AttendanzApi
 import dev.attendanz.app.net.BindDeviceBody
+import dev.attendanz.app.net.OpenKeyBody
 import dev.attendanz.app.net.ClaimBody
 import dev.attendanz.app.net.CourseBody
 import dev.attendanz.app.net.EmailBody
@@ -316,5 +317,21 @@ class EndToEndTest {
         assertEquals("%PDF", String(download { rep.api.coursePdf(course.id, detail = true) }.copyOf(4), Charsets.US_ASCII))
         assertEquals(403, runCatching { download { online.api.sessionPdf(b.sessionId) } }.exceptionOrNull().let { (it as? dev.attendanz.app.net.ApiException)?.code })
         assertEquals(204, online.api.deletePhoto().code())
+
+        // An Open class (ADR 0024): the phone hands over its second key once, then checks in
+        // with it, and a software key is no reason for review here.
+        val (openSigner, openSpki) = softwareSigner()
+        val openKey = Base64.getEncoder().encodeToString(openSpki)
+        val signed = signer1.sign("attendanz-open-key-v1\n$device1\n$openKey".toByteArray())
+        val withKey = online.api.addOpenKey(OpenKeyBody(device1.toString(), openKey, Base64.getEncoder().encodeToString(signed)))
+        assertEquals(true, withKey.hasOpenKey)
+        val open = rep.api.startSession(StartSessionBody(course.id, tier = "open", minutes = 5))
+        assertEquals("open", online.api.activeSessions().single { it.sessionId == open.sessionId }.tier)
+        val openSchedule = BroadcastSchedule(UUID.fromString(open.sessionId), ShortId.parse(open.shortId), Base64.getDecoder().decode(open.secret), rep.clock)
+        val heardOpen = listOf(HeardAdvert.from(openSchedule.current().payload, -60, online.clock)!!.toSignal())
+        val openService = CheckinService({ device1 }, openSigner, ApiTransport(online.api), MemoryQueue(), { true }, online.clock)
+        assertEquals("accepted", (openService.checkIn(heardOpen, "E2E") as CheckinAttempt.Done).result.status)
+        rep.api.endSession(open.sessionId)
+        assertEquals(emptyList<Any>(), rep.api.runningSessions().filter { it.sessionId == open.sessionId })
     }
 }

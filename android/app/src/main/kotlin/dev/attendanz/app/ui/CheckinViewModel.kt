@@ -51,6 +51,8 @@ data class Nearby(
     val signal: String,
     val heard: Set<Signal>,
     val isTest: Boolean,
+    /** An Open class: no fingerprint is asked for (ADR 0024). */
+    val isOpen: Boolean = false,
 ) {
     val missingForTest: Boolean get() = isTest && !(Signal.BLE in heard && Signal.AUDIO in heard)
 }
@@ -123,6 +125,7 @@ class CheckinViewModel(
     /** A selfie taken whose check-in could not go yet (signal lost): used on the next try. */
     private var takenSelfie: Pair<ShortId, ByteArray>? = null
     private var deviceNeedsSelfie = false
+    private var newPhone = false
 
     /** A live Test needs sound as well as Bluetooth: the screen offers to listen. */
     val soundNeeded: Boolean get() = sessions?.any { it.tier == "test" } == true
@@ -137,6 +140,7 @@ class CheckinViewModel(
         val me = c.userId ?: return
         c.devices.state(me)
         deviceNeedsSelfie = c.devices.needsSelfie(me)
+        newPhone = c.devices.isNewPhone(me)
     }
 
     fun syncNow() = onQueued()
@@ -321,7 +325,8 @@ class CheckinViewModel(
                 label = labelFor(id),
                 signal = ble[id]?.let { signalWords(it.rssi) + " · " } .orEmpty() + heardWords(heard),
                 heard = heard,
-                isTest = sessions?.firstOrNull { it.shortId == id.hex }?.tier == "test",
+                isTest = tierOf(id) == "test",
+                isOpen = tierOf(id) == "open",
             )
         }
     }
@@ -338,7 +343,7 @@ class CheckinViewModel(
         val kept = takenSelfie?.takeIf { it.first == target.shortId }?.second
         val me = c.userId
         val wanted = photosAllowed && me != null &&
-            Selfies.needed(tierOf(target.shortId), target.shortId, UUID.fromString(me), deviceNeedsSelfie, false)
+            Selfies.needed(tierOf(target.shortId), target.shortId, UUID.fromString(me), newPhone, deviceNeedsSelfie)
         if (kept == null && wanted) {
             // Keep hearing the class while the photo is taken: the tokens change every 15 s.
             if (!scanning && Signal.BLE in target.heard) startScan()
@@ -399,6 +404,17 @@ class CheckinViewModel(
                     error = "Lost the signal for that class. Move closer and look again."
                     return@launch
                 }
+                val open = tierOf(target.shortId) == "open"
+                if (open && me != null && c.devices.openKeyMissing(me)) {
+                    // Once, for a phone set up before Open classes: after this, no fingerprint.
+                    c.signer.open = false
+                    try {
+                        c.devices.addOpenKey(me, c.signer::sign)
+                    } catch (e: ApiException) {
+                        // Checked in with the fingerprint this time; tried again next time.
+                    }
+                }
+                c.signer.open = open
                 val attempt = c.checkins.checkIn(heard, target.label, selfie)
                 outcomeKind = when {
                     attempt is CheckinAttempt.Done && attempt.result.accepted -> OutcomeKind.ACCEPTED
@@ -412,7 +428,7 @@ class CheckinViewModel(
                     atMillis = c.clock.nowMillis(),
                     signals = heardWords(heard.map { it.signal }.toSet()),
                     reference = done?.checkinId?.let(::receiptNumber),
-                    fingerprint = me?.let { c.devices.keyMode(it) } == KeyMode.BIOMETRIC,
+                    fingerprint = c.signer.usedFingerprint,
                 )
                 outcomeCount++
                 outcome = when (val a = attempt) {

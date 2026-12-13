@@ -24,6 +24,8 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         val DEVICE_KEY_MODE = stringPreferencesKey("device_key_mode")
         val DEVICE_OWNER = stringPreferencesKey("device_owner")
         val DEVICE_SELFIE = stringPreferencesKey("device_needs_selfie")
+        val DEVICE_NEW = stringPreferencesKey("device_is_new")
+        val DEVICE_OPEN_KEY = stringPreferencesKey("device_open_key")
         val CLOCK_OFFSET = longPreferencesKey("clock_offset_ms")
         val BROADCAST_SESSION = stringPreferencesKey("broadcast_session_id")
         val BROADCAST_LABEL = stringPreferencesKey("broadcast_label")
@@ -67,6 +69,7 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
             p[K.DEVICE_KEY_MODE] = keyMode ?: "biometric"
             p[K.DEVICE_OWNER] = userId
         }
+        p.remove(K.DEVICE_OPEN_KEY) // a new binding starts without it
     }
 
     /** Whether the server wants a selfie with every check-in from this phone (ADR 0020). */
@@ -76,6 +79,22 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
     }
 
     suspend fun setDeviceNeedsSelfie(needs: Boolean) = ds.edit { it[K.DEVICE_SELFIE] = if (needs) "yes" else "no" }
+
+    /** A new phone on the account: it needs a selfie even in an Open class. */
+    suspend fun deviceIsNew(userId: String): Boolean {
+        val p = ds.data.first()
+        return p[K.DEVICE_OWNER] == userId && p[K.DEVICE_NEW] == "yes"
+    }
+
+    suspend fun setDeviceIsNew(isNew: Boolean) = ds.edit { it[K.DEVICE_NEW] = if (isNew) "yes" else "no" }
+
+    /** Whether the server holds this phone's key for Open classes. */
+    suspend fun openKey(userId: String): Boolean {
+        val p = ds.data.first()
+        return p[K.DEVICE_OWNER] == userId && p[K.DEVICE_OPEN_KEY] == "yes"
+    }
+
+    suspend fun setOpenKey(registered: Boolean) = ds.edit { it[K.DEVICE_OPEN_KEY] = if (registered) "yes" else "no" }
 
     /** Whether this person wants to be told when a class opens: "on", "no", or null if never asked. */
     suspend fun notices(): String? = ds.data.first()[K.NOTICES]

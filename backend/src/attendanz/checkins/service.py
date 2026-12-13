@@ -55,10 +55,11 @@ from attendanz.models import (
     DeviceStatus,
     Lecture,
     Selfie,
+    Tier,
     User,
     UserRole,
 )
-from attendanz.scoring import Flag, ScoreInput, decide, tier_flags
+from attendanz.scoring import OPEN_IGNORES, Flag, ScoreInput, decide, tier_flags
 from attendanz.selfies import gesture_for, selfie_aad, selfie_needed
 
 log = logging.getLogger(__name__)
@@ -151,7 +152,10 @@ def process_checkin(
 
     fields = item.signed_fields()
     message = canonical_message(fields)
-    if not verify_signature(device.public_key, message, item.signature_bytes()):
+    keys = [device.public_key]
+    if session.tier is Tier.OPEN and device.open_public_key is not None:
+        keys.append(device.open_public_key)
+    if not any(verify_signature(key, message, item.signature_bytes()) for key in keys):
         return _reject(Reject.BAD_SIGNATURE, user, session.id)
 
     nonce = item.nonce_bytes()
@@ -220,7 +224,8 @@ def process_checkin(
     elif device.status is DeviceStatus.PENDING_REVERIFICATION:
         flags.append(Flag.DEVICE_PENDING_REVERIFICATION)
     # What key attestation showed at binding (ADR 0010, 0011).
-    flags.extend(f for f in device.trust_flags if f not in flags)
+    ignored = OPEN_IGNORES if session.tier is Tier.OPEN else frozenset()
+    flags.extend(f for f in device.trust_flags if f not in flags and f not in ignored)
 
     # A photo is kept only when one is needed, and only with consent to the current text.
     selfie = item.selfie_bytes()

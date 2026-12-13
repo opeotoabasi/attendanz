@@ -47,7 +47,7 @@ fun DeviceSection(vm: HomeViewModel) {
                     PhoneHeader(
                         R.drawable.ic_fingerprint,
                         "Ready",
-                        if (d.mode == KeyMode.BIOMETRIC) "Check-ins need your fingerprint." else "Each check-in is reviewed by a person.",
+                        if (d.mode == KeyMode.BIOMETRIC) "Open classes need no fingerprint; the others do." else "Each check-in is reviewed by a person.",
                         App.colors.present,
                         App.colors.presentTint,
                     )

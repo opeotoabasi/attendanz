@@ -198,7 +198,7 @@ fun FindingView(
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = App.colors.signal, trackColor = App.colors.sunken)
     ErrorText(error)
     if (soundNeeded && nearby.none { Signal.AUDIO in it.heard }) Notice("This is a test: it needs both Bluetooth and sound.", NoticeKind.INFO, icon = R.drawable.ic_wave)
-    nearby.forEach { FoundCard(it, busy, fingerprint, onCheckIn) }
+    nearby.forEach { FoundCard(it, busy, fingerprint && !it.isOpen, onCheckIn) }
     if (nearby.isEmpty() && !looking) {
         PrimaryButton(onClick = onAgain, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Look again") }
     }

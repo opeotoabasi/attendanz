@@ -102,7 +102,7 @@ def prepare_for(
                 id=session_id,
                 course_id=course.id,
                 started_by=user.id,
-                tier=Tier.LECTURE,
+                tier=Tier.OPEN,
                 lecture_id=lecture.id,
                 relay_enabled=False,
                 prepared=True,

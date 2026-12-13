@@ -214,7 +214,7 @@ class BroadcastService : LifecycleService() {
             serverTimeMs = now,
             startedAt = Instant.ofEpochMilli(now).toString(),
             expiresAt = Instant.ofEpochMilli(local.expiresAtMillis).toString(),
-            tier = Tier.LECTURE.wire,
+            tier = Tier.OPEN.wire,
             relayEnabled = false,
             lectureId = local.lectureId,
         )

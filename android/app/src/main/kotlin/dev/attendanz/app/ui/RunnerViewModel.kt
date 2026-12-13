@@ -81,7 +81,7 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
         private set
 
     /** What the next session is started as (ADR 0015). */
-    var tier by mutableStateOf(Tier.LECTURE)
+    var tier by mutableStateOf(Tier.OPEN)
         private set
 
     val soundMode = c.soundMode
@@ -222,8 +222,8 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
         c.store.setBroadcast(started.sessionId, label)
         BroadcastService.start(context.applicationContext, started.sessionId, label)
         PreparedWorker.syncSoon(c.app) // tells the server as soon as there is a network
-        message = "Started with no internet, as a Lecture. The server is told when you are back online." +
-            if (tier != Tier.LECTURE) " A Test needs the internet to start." else ""
+        message = "Started with no internet, as an Open class. The server is told when you are back online." +
+            if (tier != Tier.OPEN) " Other kinds of class need the internet to start." else ""
     }
 
     /** Why a downloaded lecture cannot be started at [serverNow], or null. */

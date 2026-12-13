@@ -50,7 +50,20 @@ data class MeDto(
 data class ChallengeDto(val challenge: String, @SerialName("expires_at") val expiresAt: String)
 
 @Serializable
-data class BindDeviceBody(@SerialName("public_key") val publicKey: String, val attestation: List<String>?)
+data class BindDeviceBody(
+    @SerialName("public_key") val publicKey: String,
+    val attestation: List<String>?,
+    /** The key for Open classes, which needs no fingerprint (ADR 0024). */
+    @SerialName("open_public_key") val openPublicKey: String? = null,
+)
+
+/** Adds that key to a phone bound before it existed; signed with the phone's check-in key. */
+@Serializable
+data class OpenKeyBody(
+    @SerialName("device_id") val deviceId: String,
+    @SerialName("public_key") val publicKey: String,
+    val signature: String,
+)
 
 @Serializable
 data class DeviceDto(
@@ -58,6 +71,7 @@ data class DeviceDto(
     val status: String,
     @SerialName("trust_flags") val trustFlags: List<String> = emptyList(),
     @SerialName("security_level") val securityLevel: String? = null,
+    @SerialName("has_open_key") val hasOpenKey: Boolean = false,
 )
 
 // --- classes, courses, timetable (ADR 0013, 0014) -------------------------------------------
@@ -177,7 +191,7 @@ data class StartSessionBody(
     @SerialName("course_id") val courseId: String,
     /** The planned lecture; null starts an unscheduled session. */
     @SerialName("lecture_id") val lectureId: String? = null,
-    val tier: String = "lecture",
+    val tier: String,
     @SerialName("relay_enabled") val relayEnabled: Boolean = false,
     /** How long students can check in; null until it is ended. */
     val minutes: Int? = null,

@@ -6,6 +6,7 @@ import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.AttendanzApi
 import dev.attendanz.app.net.BindDeviceBody
 import dev.attendanz.app.net.DeviceDto
+import dev.attendanz.app.net.OpenKeyBody
 import dev.attendanz.app.net.api
 import dev.attendanz.app.security.DeviceKeyManager
 import dev.attendanz.app.security.KeyMode
@@ -47,7 +48,10 @@ class DeviceRepository(private val api: AttendanzApi, private val keys: DeviceKe
             null // offline: trust the local binding
         }
         if (server != null && server.deviceId != id) return DeviceState.Replaced
-        if (server != null) store.setDeviceNeedsSelfie(server.needsSelfie())
+        if (server != null) {
+            remember(server)
+            store.setOpenKey(server.hasOpenKey && keys.openSignature() != null)
+        }
         return DeviceState.Bound(UUID.fromString(id), KeyMode.from(mode), server)
     }
 
@@ -58,9 +62,15 @@ class DeviceRepository(private val api: AttendanzApi, private val keys: DeviceKe
     suspend fun bind(userId: String, mode: KeyMode): DeviceDto {
         val challenge = Base64.decode(api { api.deviceChallenge() }.challenge, Base64.NO_WRAP)
         val created = withContext(Dispatchers.Default) { keys.createKey(challenge, mode) }
+        val openKey = if (mode == KeyMode.BIOMETRIC) {
+            withContext(Dispatchers.Default) { runCatching { keys.createOpenKey() }.getOrNull() }
+        } else {
+            null
+        }
         val body = BindDeviceBody(
             publicKey = b64(created.publicKeySpki),
             attestation = created.attestationChain.map(::b64).ifEmpty { null },
+            openPublicKey = openKey?.let(::b64),
         )
         val device = try {
             api { api.bindDevice(body) }
@@ -69,9 +79,33 @@ class DeviceRepository(private val api: AttendanzApi, private val keys: DeviceKe
             throw e
         }
         store.setDevice(userId, device.deviceId, mode.stored)
-        store.setDeviceNeedsSelfie(device.needsSelfie())
+        remember(device)
+        store.setOpenKey(device.hasOpenKey)
         return device
     }
+
+    /** Whether this phone still has to hand its Open-class key to the server. */
+    suspend fun openKeyMissing(userId: String): Boolean =
+        store.device(userId) != null && keyMode(userId) == KeyMode.BIOMETRIC && !store.openKey(userId)
+
+    /**
+     * For a phone bound before Open classes existed: add their key, once. [sign] uses the
+     * check-in key, so the student confirms with a fingerprint this one time.
+     */
+    suspend fun addOpenKey(userId: String, sign: suspend (ByteArray) -> ByteArray) {
+        val id = deviceId(userId) ?: return
+        val public = b64(withContext(Dispatchers.Default) { keys.createOpenKey() })
+        val signature = sign("attendanz-open-key-v1\n$id\n$public".toByteArray(Charsets.UTF_8))
+        remember(api { api.addOpenKey(OpenKeyBody(id.toString(), public, b64(signature))) })
+        store.setOpenKey(true)
+    }
+
+    private suspend fun remember(device: DeviceDto) {
+        store.setDeviceNeedsSelfie(device.needsSelfie())
+        store.setDeviceIsNew(device.status == "pending_reverification")
+    }
+
+    suspend fun isNewPhone(userId: String): Boolean = store.deviceIsNew(userId)
 
     /** A new or replaced phone, or one with no fingerprint key: every check-in needs a selfie. */
     suspend fun needsSelfie(userId: String): Boolean =

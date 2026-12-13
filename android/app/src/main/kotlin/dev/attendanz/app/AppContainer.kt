@@ -96,7 +96,12 @@ class AppContainer(val app: Application) {
     val keys = DeviceKeyManager(app)
     val foreground = ForegroundActivity()
     val devices = DeviceRepository(api, keys, store)
-    val signer = BiometricSigner(keys, foreground) { userId?.let { devices.keyMode(it) } ?: KeyMode.BIOMETRIC }
+    val signer = BiometricSigner(
+        keys,
+        foreground,
+        mode = { userId?.let { devices.keyMode(it) } ?: KeyMode.BIOMETRIC },
+        openKeyRegistered = { userId?.let { store.openKey(it) } ?: false },
+    )
 
     val db = AppDatabase.open(app)
 

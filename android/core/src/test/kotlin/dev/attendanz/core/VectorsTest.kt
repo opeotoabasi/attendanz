@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -154,6 +155,9 @@ class VectorsTest {
         fun needed(c: JsonObject, tier: String?, newPhone: Boolean = false, noKey: Boolean = false) = Selfies.needed(
             tier, ShortId.parse(str(c, "short_id_hex")), UUID.fromString(str(c, "user_id")), newPhone, noKey,
         )
+        // An Open class asks only a new phone for a selfie (ADR 0024).
+        assertFalse(needed(spared, "open", noKey = true))
+        assertTrue(needed(spared, "open", newPhone = true))
         assertTrue(needed(spared, "test"))
         assertTrue(needed(sampled, "tutorial"))
         assertTrue(!needed(spared, "tutorial"))

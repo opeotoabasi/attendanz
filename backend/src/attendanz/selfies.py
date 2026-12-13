@@ -35,11 +35,14 @@ def gesture_for(short_id: int, user_id: uuid.UUID) -> str:
 
 
 def selfie_needed(session: ClassSession, user_id: uuid.UUID, device: Device) -> bool:
+    # A new phone, or the fingerprints on it changed: the selfie re-verifies it.
+    if device.status is DeviceStatus.PENDING_REVERIFICATION:
+        return True
+    if session.tier is Tier.OPEN:
+        return False
     return (
         session.tier is Tier.TEST
         or (session.tier is Tier.TUTORIAL and tutorial_sampled(session.short_id, user_id))
-        # A new phone, or the fingerprints on it changed: the selfie re-verifies it.
-        or device.status is DeviceStatus.PENDING_REVERIFICATION
         # No fingerprint-protected key: the selfie is the second factor (ADR 0010).
         or Flag.DEVICE_KEY_NOT_BIOMETRIC in device.trust_flags
     )

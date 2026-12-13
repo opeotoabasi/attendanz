@@ -23,7 +23,7 @@ from sqlalchemy import select
 
 from attendanz.attestation import ChallengeCheck, issue_challenge, verify_attestation
 from attendanz.config import Settings
-from attendanz.crypto.signature import InvalidPublicKey, load_device_public_key
+from attendanz.crypto.signature import InvalidPublicKey, load_device_public_key, verify_signature
 from attendanz.deps import DB, AppClock, AppSettings, AttestationRoots, Student
 from attendanz.models import Device, DeviceStatus
 
@@ -53,6 +53,34 @@ class BindDeviceIn(BaseModel):
         max_length=10,
         description="Key attestation certificate chain, leaf first, base64 DER",
     )
+    open_public_key: str | None = Field(
+        default=None, max_length=512, description="The key for Open sessions, SPKI DER base64"
+    )
+
+
+class OpenKeyIn(BaseModel):
+    """Adds the no-fingerprint key to a phone bound before it existed (ADR 0024)."""
+
+    device_id: uuid.UUID
+    public_key: str = Field(max_length=512, description="SPKI DER, base64")
+    signature: str = Field(
+        max_length=160, description="The phone's check-in key over open_key_message, base64"
+    )
+
+
+def open_key_message(device_id: uuid.UUID, public_key_b64: str) -> bytes:
+    return f"attendanz-open-key-v1\n{device_id}\n{public_key_b64}".encode()
+
+
+def _load_key(b64: str) -> bytes:
+    try:
+        spki = base64.b64decode(b64, validate=True)
+        load_device_public_key(spki)
+    except (binascii.Error, ValueError, InvalidPublicKey):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "public_key must be an ECDSA P-256 key (SPKI DER, base64)"
+        ) from None
+    return spki
 
 
 class DeviceOut(BaseModel):
@@ -61,11 +89,16 @@ class DeviceOut(BaseModel):
     # Each flag sends this phone's check-ins to review (docs/token-spec.md section 5).
     trust_flags: list[str]
     security_level: str | None
+    has_open_key: bool
 
 
 def _out(d: Device) -> DeviceOut:
     return DeviceOut(
-        device_id=d.id, status=d.status, trust_flags=d.trust_flags, security_level=d.security_level
+        device_id=d.id,
+        status=d.status,
+        trust_flags=d.trust_flags,
+        security_level=d.security_level,
+        has_open_key=d.open_public_key is not None,
     )
 
 
@@ -87,13 +120,8 @@ def bind_device(
     settings: AppSettings,
     roots: AttestationRoots,
 ) -> DeviceOut:
-    try:
-        spki = base64.b64decode(body.public_key, validate=True)
-        load_device_public_key(spki)
-    except (binascii.Error, ValueError, InvalidPublicKey):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "public_key must be an ECDSA P-256 key (SPKI DER, base64)"
-        ) from None
+    spki = _load_key(body.public_key)
+    open_spki = None if body.open_public_key is None else _load_key(body.open_public_key)
     if body.attestation and any(len(c) > MAX_CERT_B64 for c in body.attestation):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "attestation certificate too large")
 
@@ -124,6 +152,7 @@ def bind_device(
     device = Device(
         user_id=user.id,
         public_key=spki,
+        open_public_key=open_spki,
         attestation=body.attestation,
         trust_flags=result.flags,
         security_level=result.security_level.value if result.security_level else None,
@@ -140,6 +169,28 @@ def bind_device(
         ",".join(result.flags) or "-",
         result.reason or "-",
     )
+    return _out(device)
+
+
+@router.post("/open-key")
+def add_open_key(body: OpenKeyIn, user: Student, db: DB) -> DeviceOut:
+    """Only the bound phone itself can add it (signed with its check-in key), and only once."""
+    device = db.scalar(select(Device).where(Device.id == body.device_id).with_for_update())
+    if device is None or device.user_id != user.id or device.status is DeviceStatus.REVOKED:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such phone")
+    spki = _load_key(body.public_key)
+    try:
+        signature = base64.b64decode(body.signature, validate=True)
+    except binascii.Error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "signature must be base64") from None
+    message = open_key_message(device.id, body.public_key)
+    if not verify_signature(device.public_key, message, signature):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "not signed by this phone")
+    if device.open_public_key is not None and device.open_public_key != spki:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this phone already has that key")
+    device.open_public_key = spki
+    db.commit()
+    log.info("open key added user_id=%s device=%s", user.id, device.id)
     return _out(device)
 
 

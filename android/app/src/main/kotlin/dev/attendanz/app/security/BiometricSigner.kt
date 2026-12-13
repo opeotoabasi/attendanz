@@ -32,19 +32,44 @@ class BiometricSigner(
     private val keys: DeviceKeyManager,
     private val foreground: ForegroundActivity,
     private val mode: suspend () -> KeyMode,
+    /** True once the server holds this phone's key for Open classes (ADR 0024). */
+    private val openKeyRegistered: suspend () -> Boolean = { false },
 ) : CheckinSigner {
     @Volatile
     var subtitle: String = "Check in"
 
+    /** Set for a check-in to an Open class: no fingerprint is asked for. */
+    @Volatile
+    var open: Boolean = false
+
+    /** Whether the last signature was unlocked by a fingerprint. */
+    @Volatile
+    var usedFingerprint: Boolean = false
+        private set
+
     override suspend fun sign(message: ByteArray): ByteArray {
         val keyMode = mode()
+        // Always prepared first: a changed fingerprint set wipes the Open key too (ADR 0005).
         val signature = keys.signatureForSigning() // throws KeyInvalidated
+        usedFingerprint = false
+        if (open) {
+            val silent = when {
+                keyMode == KeyMode.PLAIN -> signature
+                openKeyRegistered() -> keys.openSignature()
+                else -> null // not set up yet (or offline): the fingerprint key works too
+            }
+            if (silent != null) {
+                silent.update(message)
+                return silent.sign()
+            }
+        }
         return withContext(Dispatchers.Main) {
             val activity = foreground.current ?: throw SigningCancelled("Open Attendanz to check in.")
             when (keyMode) {
                 KeyMode.BIOMETRIC -> {
                     val result = prompt(activity, BIOMETRIC_STRONG, BiometricPrompt.CryptoObject(signature))
                     val unlocked = result.cryptoObject?.signature ?: throw SigningCancelled("Fingerprint not confirmed.")
+                    usedFingerprint = true
                     unlocked.update(message)
                     unlocked.sign()
                 }

@@ -192,7 +192,9 @@ device_id=...
 ```
 
 The server rebuilds this string from the JSON and verifies the signature. Anything not in
-the string is not trusted.
+the string is not trusted. An Open session also accepts the signature of the phone's second,
+no-fingerprint key (ADR 0024). That key is added to an older binding by signing, with the
+check-in key, `attendanz-open-key-v1\n<device_id>\n<public key, SPKI DER base64>`.
 
 ## 7. Outcomes
 
@@ -217,9 +219,10 @@ Each item gets `accepted`, `pending_review` or `rejected` (ADR 0004):
 
 A check-in needs a selfie when any of these holds:
 
+- the phone is `pending_reverification` (in every tier);
+- and, except in an Open session (ADR 0024):
 - the session is a Test;
 - the session is a Tutorial and `sample(short_id, user_id)` is true;
-- the phone is `pending_reverification`;
 - the phone's key is not fingerprint-protected (`device_key_not_biometric`).
 
 ```

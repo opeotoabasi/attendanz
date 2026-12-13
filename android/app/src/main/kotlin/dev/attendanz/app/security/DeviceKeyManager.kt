@@ -67,7 +67,28 @@ class DeviceKeyManager(private val context: Context) {
 
     fun deleteKey() {
         val ks = keyStore()
-        if (ks.containsAlias(ALIAS)) ks.deleteEntry(ALIAS)
+        for (alias in listOf(ALIAS, OPEN_ALIAS)) if (ks.containsAlias(alias)) ks.deleteEntry(alias)
+    }
+
+    /**
+     * The key for Open classes (ADR 0024): in secure hardware, but usable without a
+     * fingerprint. Returns its public half.
+     */
+    fun createOpenKey(): ByteArray {
+        val spec = KeyGenParameterSpec.Builder(OPEN_ALIAS, KeyProperties.PURPOSE_SIGN)
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KeystoreCipher.ANDROID_KEYSTORE).run {
+            initialize(spec.build())
+            generateKeyPair()
+        }
+        return keyStore().getCertificate(OPEN_ALIAS).publicKey.encoded
+    }
+
+    /** A signature ready to use with the Open key, or null if this phone has none. */
+    fun openSignature(): Signature? {
+        val key = keyStore().getKey(OPEN_ALIAS, null) as PrivateKey? ?: return null
+        return Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
     }
 
     /**
@@ -155,5 +176,6 @@ class DeviceKeyManager(private val context: Context) {
 
     companion object {
         const val ALIAS = "attendanz-checkin-v1"
+        const val OPEN_ALIAS = "attendanz-open-v1"
     }
 }

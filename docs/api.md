@@ -16,6 +16,7 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | PATCH | `/auth/me` | signed in | Change own display name (`{"name": ...}`, 1–100 characters). First suggested from the email |
 | POST | `/devices/challenge` | student | A 10-minute key attestation challenge |
 | POST | `/devices` | student | Bind a phone's public key with its attestation chain. First is `active`, later ones `pending_reverification`. Returns the device's trust flags |
+| POST | `/devices/open-key` | student | Add the phone's no-fingerprint key for Open classes, signed with its check-in key (ADR 0024) |
 | GET | `/devices/current` | student | The student's bound phone (404 if none) |
 | POST | `/classes/claim` | student | Enter a rep code (`{"code": ...}`): become rep of your class, creating it on first use (ADR 0013) |
 | GET | `/classes/mine` | student | My class (by email) and my role: rep, assistant or member. 404 until its rep sets it up |

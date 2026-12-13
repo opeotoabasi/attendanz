@@ -17,6 +17,7 @@ Users: student, lecturer, class rep (reviews selfies), admin.
 5. High-stakes tiers add a liveness selfie (captured at check-in, uploaded later). Doubtful check-ins go to a review queue (class rep swipes match / no match / unsure, lecturer audits a sample).
 
 ## Strictness tiers (lecturer picks per session)
+- Open (default since 2026-12-13, ADR 0024): BLE or sound token, signed by the bound phone, no biometric.
 - Lecture: BLE token + device biometric.
 - Tutorial: same, plus liveness selfie on a random sample.
 - Test or graded: two room signals (BLE + audio token) + liveness selfie, reviewed.
@@ -74,7 +75,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Tiers: Lecture and Tutorial need one proven signal (Tutorial's selfie sample waits for Phase 4); Test needs proven Bluetooth and sound. Score: 100 for Bluetooth or sound, 60 for QR only (so review), −20 offline; accepted only with no flags and ≥ 70. (0015)
 - Sound token: our own modem in `:core` (near-ultrasound 17–18.5 kHz and 5 s frames since the 2026-12-08 range fix, audible setting as fallback, Reed–Solomon), no native code. (0016)
 - QR: ZXing core + CameraX; Show QR on the rep's phone, Scan QR for students. (0017)
-- Offline start: planned lectures in the next 24 h are prepared on the server and downloaded by reps' phones; unscheduled sessions need the internet. An offline start is always Lecture tier. Prepared sessions are retired (not deleted) when the timetable changes, a lecture is cancelled or an assistant is removed. BLE relay stays out of Phase 3. (0018)
+- Offline start: planned lectures in the next 24 h are prepared on the server and downloaded by reps' phones; unscheduled sessions need the internet. An offline start is always Open tier (was Lecture until ADR 0024). Prepared sessions are retired (not deleted) when the timetable changes, a lecture is cancelled or an assistant is removed. BLE relay stays out of Phase 3. (0018)
 - Microphone and camera only during check-in, nothing kept; consent asked again for the new text. (0019)
 
 ## Decisions for Phase 4 (2026-12-08, details in docs/adr/0020)

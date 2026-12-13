@@ -51,7 +51,7 @@ def test_a_rep_gets_the_sessions_of_lectures_in_the_next_24_hours(
     api: Api, planned: Course
 ) -> None:
     [row] = prepared(api, planned.assistant)
-    assert (row["course_code"], row["tier"], row["venue"]) == ("CSC401", "lecture", "LT 1")
+    assert (row["course_code"], row["tier"], row["venue"]) == ("CSC401", "open", "LT 1")
     assert row["lecture_starts_at"] == "2026-12-03T09:00:00Z"
     assert row["lecture_ends_at"] == "2026-12-03T11:00:00Z"
     assert len(base64.b64decode(row["secret"])) == 32

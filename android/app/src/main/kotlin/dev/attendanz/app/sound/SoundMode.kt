@@ -26,7 +26,8 @@ fun volumeWarning(volume: Int, maxVolume: Int): String? {
 
 /** The tiers a session can be started with (ADR 0015). */
 enum class Tier(val wire: String, val label: String, val help: String) {
-    LECTURE("lecture", "Lecture", "Bluetooth, sound or QR."),
+    OPEN("open", "Open", "Being nearby is enough: Bluetooth or sound, no fingerprint."),
+    LECTURE("lecture", "Lecture", "Bluetooth, sound or QR, with a fingerprint."),
     TUTORIAL("tutorial", "Tutorial", "Like a lecture, and a fifth of students take a selfie."),
     TEST("test", "Test", "Needs Bluetooth, sound and a selfie from everyone; sound is always on."),
     ;

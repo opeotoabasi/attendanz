@@ -66,6 +66,7 @@ class CourseStudentKind(enum.StrEnum):
 
 
 class Tier(enum.StrEnum):
+    OPEN = "open"  # being there is enough: no fingerprint, no selfie (ADR 0024)
     LECTURE = "lecture"
     TUTORIAL = "tutorial"
     TEST = "test"
@@ -121,6 +122,9 @@ class Device(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     public_key: Mapped[bytes] = mapped_column(LargeBinary)  # SPKI DER
     key_alg: Mapped[str] = mapped_column(String(32), default="EC_P256")
+    # A second key on the same phone that needs no fingerprint, accepted for Open sessions
+    # only (ADR 0024).
+    open_public_key: Mapped[bytes | None] = mapped_column(LargeBinary)
     # Android key attestation certificate chain (base64 DER list), as sent at binding.
     attestation: Mapped[list[str] | None] = mapped_column(JSONB)
     # What the attestation showed (ADR 0011): flags copied onto every check-in from this

@@ -14,6 +14,8 @@ STRONG_SIGNALS = frozenset({"ble", "audio"})  # hard to carry out of the room
 TEST_SIGNALS = frozenset({"ble", "audio"})  # a Test session needs both (ADR 0015)
 # Reasons for review that say nothing bad about the check-in, so they cost no points.
 NO_PENALTY = frozenset({"selfie_to_review"})
+# Weak points of a phone that an Open session does not care about (ADR 0024).
+OPEN_IGNORES = frozenset({"device_key_not_biometric", "device_attestation_missing"})
 
 
 class Flag:

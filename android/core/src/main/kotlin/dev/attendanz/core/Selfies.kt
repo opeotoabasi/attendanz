@@ -43,5 +43,6 @@ object Selfies {
      * state asks for a selfie, and the server sends a Test without one to review.
      */
     fun needed(tier: String?, shortId: ShortId, userId: UUID, newPhone: Boolean, noFingerprintKey: Boolean): Boolean =
-        newPhone || noFingerprintKey || tier == "test" || (tier == "tutorial" && tutorialSampled(shortId, userId))
+        newPhone ||
+            (tier != "open" && (noFingerprintKey || tier == "test" || (tier == "tutorial" && tutorialSampled(shortId, userId))))
 }

@@ -39,6 +39,9 @@ interface AttendanzApi {
     @POST("devices")
     suspend fun bindDevice(@Body body: BindDeviceBody): DeviceDto
 
+    @POST("devices/open-key")
+    suspend fun addOpenKey(@Body body: OpenKeyBody): DeviceDto
+
     @GET("devices/current")
     suspend fun currentDevice(): Response<DeviceDto>
 
