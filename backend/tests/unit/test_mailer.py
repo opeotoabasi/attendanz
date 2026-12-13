@@ -10,7 +10,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from attendanz.config import Settings
-from attendanz.mailer import MailerError, SmtpMailer
+from attendanz.mailer import MailerError, SmtpMailer, code_message
 from attendanz.main import create_app
 from tests.conftest import make_settings
 
@@ -76,10 +76,28 @@ def test_sends_over_tls_after_login(fake_smtp: type[FakeSmtp]) -> None:
     (msg,) = smtp.sent
     assert msg["To"] == "o.okon.eeg2025045@student.oauife.edu.ng"
     assert msg["From"] == "Attendanz <no-reply@attendanz.example>"
-    assert "123456" in msg.get_content()
+    plain = _part(msg, "plain")
+    assert "123456" in plain
     assert "123456" not in msg["Subject"]  # lock-screen previews often show the subject
-    assert "10 minutes" in msg.get_content()
+    assert "10 minutes" in plain
     assert msg["Message-ID"].endswith("@attendanz.example>")
+
+
+def _part(msg: EmailMessage, kind: str) -> str:
+    body = msg.get_body(preferencelist=(kind,))
+    assert body is not None
+    return str(body.get_content())
+
+
+def test_themed_email_carries_its_own_logo() -> None:
+    msg = code_message("Attendanz <no-reply@attendanz.example>", "a@b.example", "123456", 10)
+    html = _part(msg, "html")
+    assert "123456" in html
+    assert "10 minutes" in html
+    (logo,) = [p for p in msg.walk() if p.get_content_type() == "image/png"]
+    assert logo.get_content().startswith(b"\x89PNG")
+    assert f'src="cid:{logo["Content-ID"][1:-1]}"' in html
+    assert "http" not in html  # nothing is fetched or linked: no tracking, no dead server
 
 
 @pytest.mark.parametrize("step", ["starttls", "login", "send"])

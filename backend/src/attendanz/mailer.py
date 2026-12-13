@@ -1,7 +1,8 @@
 """Sends one-time sign-in codes (ADR 0002, ADR 0012).
 
 Production sends through an SMTP relay (Brevo). Development prints codes to the console.
-Codes never reach log files.
+Codes never reach log files. The email has a plain-text part and an HTML one in the app's
+colours, with the logo sent inside the message so nothing is fetched from a server.
 """
 
 import logging
@@ -10,9 +11,26 @@ import ssl
 import sys
 from email.message import EmailMessage
 from email.utils import make_msgid
+from functools import cache
+from html import escape
+from importlib.resources import files
 from typing import Protocol
 
 log = logging.getLogger(__name__)
+
+
+# The app's colours (android ui/Theme.kt). Email clients need them written on each element.
+_PAGE, _SURFACE, _INK, _INK_SOFT = "#F0EFEA", "#FFFFFF", "#15151A", "#5E5E66"
+_HAIRLINE, _SIGNAL, _TINT = "#DEDCD4", "#F05A22", "#FBE4D8"
+_SANS = "'IBM Plex Sans', -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+_TITLE = f"'Bricolage Grotesque', {_SANS}"
+_MONO = "'IBM Plex Mono', 'Roboto Mono', Consolas, Menlo, monospace"
+
+
+@cache
+def _logo() -> bytes:
+    """Drawn by scripts/email_logo.sh."""
+    return files("attendanz").joinpath("email_logo.png").read_bytes()
 
 
 class MailerError(Exception):
@@ -44,16 +62,75 @@ class MemoryMailer:
         self.sent[email] = code
 
 
+def _code_html(code: str, minutes: int, logo_cid: str) -> str:
+    """Tables and inline styles only: that is what email clients keep."""
+    code = escape(code)
+    table = 'role="presentation" cellpadding="0" cellspacing="0" border="0"'
+    return f"""\
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Your Attendanz sign-in code</title>
+</head>
+<body style="margin:0;padding:0;background-color:{_PAGE};">
+<table {table} width="100%" bgcolor="{_PAGE}" style="background-color:{_PAGE};">
+<tr><td align="center" style="padding:32px 16px;">
+<table {table} width="100%" style="max-width:440px;">
+<tr><td align="center" bgcolor="{_INK}" \
+style="background-color:{_INK};border-radius:20px 20px 0 0;padding:28px 24px;">
+<img src="cid:{logo_cid}" width="206" height="44" alt="attendanz" \
+style="display:block;border:0;color:{_PAGE};font:bold 26px {_TITLE};">
+</td></tr>
+<tr><td height="4" bgcolor="{_SIGNAL}" \
+style="background-color:{_SIGNAL};font-size:0;line-height:4px;">&nbsp;</td></tr>
+<tr><td align="center" bgcolor="{_SURFACE}" \
+style="background-color:{_SURFACE};border-radius:0 0 20px 20px;padding:32px 24px;">
+<h1 style="margin:0 0 8px;font:bold 24px/30px {_TITLE};color:{_INK};">Your sign-in code</h1>
+<p style="margin:0 0 24px;font:15px/22px {_SANS};color:{_INK_SOFT};">Type it into the app \
+to continue.</p>
+<table {table}>
+<tr><td align="center" bgcolor="{_TINT}" \
+style="background-color:{_TINT};border-radius:14px;padding:16px 20px 16px 28px;">
+<span style="font:bold 36px/44px {_MONO};letter-spacing:8px;color:{_INK};">{code}</span>
+</td></tr>
+</table>
+<p style="margin:24px 0 0;font:13px/20px {_MONO};color:{_INK_SOFT};">Works once, for \
+{minutes} minutes.</p>
+<p style="margin:24px 0 0;padding-top:20px;border-top:1px solid {_HAIRLINE};\
+font:13px/20px {_SANS};color:{_INK_SOFT};">If you did not ask for it, ignore this email: \
+nobody can sign in without the code.</p>
+</td></tr>
+<tr><td align="center" style="padding:20px 24px 0;font:12px/18px {_SANS};color:{_INK_SOFT};">
+Attendanz &middot; Right place. Right person.</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+"""
+
+
 def code_message(sender: str, email: str, code: str, minutes: int) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = sender
     msg["To"] = email
     msg["Subject"] = "Your Attendanz sign-in code"
-    msg["Message-ID"] = make_msgid(domain=sender.rsplit("@", 1)[-1].strip("> "))
+    domain = sender.rsplit("@", 1)[-1].strip("> ")
+    msg["Message-ID"] = make_msgid(domain=domain)
     msg.set_content(
         f"Your Attendanz sign-in code is {code}\n\n"
         f"It works once, for {minutes} minutes. If you did not ask for it, ignore this "
         "email: nobody can sign in without the code.\n"
+    )
+    logo_cid = make_msgid(domain=domain)
+    msg.add_alternative(_code_html(code, minutes, logo_cid[1:-1]), subtype="html")
+    themed = msg.get_body(preferencelist=("html",))
+    assert themed is not None  # noqa: S101 - added on the line above
+    themed.add_related(
+        _logo(), "image", "png", cid=logo_cid, disposition="inline", filename="attendanz.png"
     )
     return msg
 
