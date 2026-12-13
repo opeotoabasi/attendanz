@@ -64,7 +64,6 @@ import dev.attendanz.app.ui.QrScanScreen
 import dev.attendanz.app.ui.QrShowScreen
 import dev.attendanz.app.ui.RunnerViewModel
 import dev.attendanz.app.ui.Screen
-import dev.attendanz.app.ui.ServerAddressCard
 import dev.attendanz.app.ui.SignInScreen
 import dev.attendanz.app.ui.SoundTestCard
 
@@ -106,7 +105,6 @@ class MainActivity : FragmentActivity() {
         // Not again when Android rebuilds the screen or it is reopened from the recent apps.
         val fromNotice = intent.action == ACTION_CHECK_IN && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         if (savedInstanceState == null && fromNotice) checkInAsked.value = true
-        val serverCard: @Composable () -> Unit = { ServerAddressCard(container.serverAddress, container::changeServerAddress) }
         setContent {
             AttendanzTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -118,7 +116,7 @@ class MainActivity : FragmentActivity() {
                         Screen.Loading -> if (opened) {
                             AppBackground { CircularProgressIndicator(Modifier.align(Alignment.Center)) }
                         }
-                        Screen.SignIn -> if (opened)  SignInScreen(vm.signIn, extra = serverCard)
+                        Screen.SignIn -> if (opened)  SignInScreen(vm.signIn)
                         is Screen.Home -> {
                             val home = viewModel(key = s.me.id) { HomeViewModel(container, s.me) }
                             val runner = viewModel(key = "runner-" + s.me.id) { RunnerViewModel(container) }
@@ -287,7 +285,6 @@ class MainActivity : FragmentActivity() {
                                                 onTakePhoto = { page = "my-photo" },
                                                 onSignOut = vm::signOut,
                                                 extra = {
-                                                    serverCard()
                                                     if (home.consentCurrent) SoundTestCard { AndroidSoundIn(container.app) }
                                                 },
                                             )

@@ -117,7 +117,6 @@ fun buildApi(
     baseUrl: String,
     tokens: Tokens,
     clock: ServerClock,
-    address: ServerAddress? = null,
     onClockUpdate: (Long) -> Unit,
 ): AttendanzApi {
     val converter = apiJson.asConverterFactory("application/json".toMediaType())
@@ -125,7 +124,6 @@ fun buildApi(
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
-        .apply { address?.let { addInterceptor(ServerAddressInterceptor(it)) } }
         .addInterceptor(ServerTimeInterceptor(clock, onClockUpdate))
         .build()
     val plain = Retrofit.Builder().baseUrl(baseUrl).client(base).addConverterFactory(converter).build()

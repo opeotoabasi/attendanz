@@ -129,7 +129,7 @@ class SignInState(
 }
 
 @Composable
-fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
+fun SignInScreen(vm: SignInState) {
     if (vm.takingPhoto) {
         BackHandler { vm.takingPhoto = false }
         AppBackground {
@@ -208,7 +208,6 @@ fun SignInScreen(vm: SignInState, extra: @Composable () -> Unit = {}) {
             }
         }
         if (!vm.codeSent) ErrorText(vm.error)
-        extra()
     }
     }
 }

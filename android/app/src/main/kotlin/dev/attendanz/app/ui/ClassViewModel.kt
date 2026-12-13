@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
+import dev.attendanz.app.BuildConfig
 import dev.attendanz.app.AppContainer
 import dev.attendanz.app.net.download
 import dev.attendanz.app.net.DecisionBody
@@ -94,7 +95,7 @@ class ClassViewModel(private val c: AppContainer) : ActionViewModel() {
 
     /** The message with the class's invite link, ready for the class group (ADR 0028). */
     fun inviteMessage(k: ClassDto): String =
-        "Join ${k.name} on Attendanz: ${c.serverAddress.text}join/${k.dept.lowercase()}-${k.entryYear}"
+        "Join ${k.name} on Attendanz: ${BuildConfig.API_BASE_URL}join/${k.dept.lowercase()}-${k.entryYear}"
 
     fun claim(code: String) = act {
         state = ClassState.Ready(api { c.api.claimClass(ClaimBody(code.trim())) })

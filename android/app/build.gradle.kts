@@ -53,7 +53,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            // A changeable server address and the sound test.
+            // The sound test.
             buildConfigField("boolean", "TEST_TOOLS", "true")
             buildConfigField("String", "API_BASE_URL", "\"${prop("attendanz.apiBaseUrl.debug")}\"")
             firebaseFields("dev.attendanz.app.debug").forEach { (k, v) -> buildConfigField("String", k, "\"$v\"") }

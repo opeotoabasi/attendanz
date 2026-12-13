@@ -70,9 +70,7 @@ send you a 6-digit code."
 - First sign-in only: a **consent card** "Before you start" with three paragraphs (data kept;
   sound and camera; photos of your face) and a checkbox "I agree to Attendanz keeping this
   data". Long text; must stay readable and complete.
-- States: busy (spinner), error (red panel). Testing builds also show a **Server address**
-  card with a field and button "Use this address" (not in release builds; style it as a
-  clearly separate developer tool).
+- States: busy (spinner), error (red panel).
 
 ### 5.2 Main shell
 - **Top bar** (fixed, clear of the camera cutout): title; on Home the title is "Good evening,
@@ -158,7 +156,7 @@ Starting a session closes the sheet; the button turns green.
 
 ### 5.8 Settings (page)
 Cards: **Your account** (name with **Change name**, email, matric number); **This phone**;
-**Your photo**; testing-only **Server address** and **Sound test**; **Sign out**.
+**Your photo**; testing-only **Sound test**; **Sign out**.
 - **This phone** states: loading; "Set up this phone to check in. It creates a key in the
   phone's secure hardware that only your fingerprint can use." + **Set up this phone**;
   "key was wiped" + **Set up again**; "Another phone is now your check-in phone" + **Use this
