@@ -313,7 +313,8 @@ class Checkin(Base):
     id: Mapped[uuid.UUID] = _pk()
     session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"))
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
-    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"))
+    # None only for whoever started the session, who is present without a phone (ADR 0023).
+    device_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("devices.id"))
     window: Mapped[int] = mapped_column(BigInteger)
     client_timestamp_ms: Mapped[int] = mapped_column(BigInteger)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

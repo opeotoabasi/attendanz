@@ -240,7 +240,10 @@ def test_runner_sees_attendance(api: Api, course: Course, session: LiveSession) 
     api.bind(student, phone)
     api.checkin(student, phone.checkin(session=session, window=window_at(api.clock.now())))
     rows = api.client.get(f"/sessions/{session.id}/checkins", headers=course.rep).json()
-    assert [(r["matric_no"], r["status"]) for r in rows] == [("CSC/2021/045", "accepted")]
+    assert sorted((r["matric_no"], r["status"]) for r in rows) == [
+        ("CSC/2021/002", "accepted"),  # the assistant, who started it (ADR 0023)
+        ("CSC/2021/045", "accepted"),
+    ]
     assert "ip_address" not in rows[0]
 
 

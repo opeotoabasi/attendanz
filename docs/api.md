@@ -43,7 +43,7 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | POST | `/sessions/{id}/extend` | rep, assistant | Keep a live session open longer (`minutes`, 1 to 60), at most 4 hours from now; 409 once it is over |
 | PUT | `/me/push-token` | student | Notify this phone when a class opens (`token`: its Firebase installation id; ADR 0022) |
 | DELETE | `/me/push-token` | student | Stop notifying me |
-| GET | `/sessions/active` | student | Open sessions for courses I take (no secret): live ones, and prepared ones inside their lecture window (ADR 0018) |
+| GET | `/sessions/active` | student | Open sessions for courses I take (no secret): live ones, and prepared ones inside their lecture window (ADR 0018). `my_status` and `my_checkin_at` say whether I am already counted |
 | GET | `/sessions/prepared` | rep, assistant | Sessions made ahead for the lectures of my classes in the next 24 hours, **with secrets** and how long a session lasts, so this phone can start one with no internet. Made on first request; the same on every phone. Retired and replaced when the timetable changes, a lecture is cancelled or an assistant is removed (ADR 0018) |
 | POST | `/sessions/{id}/report` | rep, assistant | A phone that started a prepared session offline says so: `started_at`, optional `ended_at`. 409 if the session was replaced meanwhile |
 | GET | `/sessions/running` | rep, assistant | Live sessions of courses I run (no secret), to resume or end them from any phone |

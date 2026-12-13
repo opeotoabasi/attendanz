@@ -404,7 +404,8 @@ in development). Phone A then shows "The session reached its time limit."
    Assistant reps section, which phone B cannot change.
 3. On phone A, set up the phone under "This phone" if not done yet. On phone B, start a
    session without the timetable for CSC401. On phone A, check in to it. Expect `pending_review` with `class_rep_self_checkin` in the terminal: a rep's own
-   check-in always goes to review.
+   check-in always goes to review. Phone B's account, which started it, is already in the
+   register as present ("Started the class").
 4. End the session. On phone A, **Remove** phone B's account from the assistant reps.
    Tap Refresh on phone B: Manage class is gone.
 5. Electives: on phone A, open CSC401 → Students → **Remove** phone B's account. Tap

@@ -245,7 +245,13 @@ data class SessionDto(
     @SerialName("expires_at") val expiresAt: String,
     @SerialName("ended_at") val endedAt: String? = null,
     @SerialName("lecture_id") val lectureId: String? = null,
-)
+    /** My own check-in as the server has it (only in the list of open sessions). */
+    @SerialName("my_status") val myStatus: String? = null,
+    @SerialName("my_checkin_at") val myCheckinAt: String? = null,
+) {
+    /** Already in, perhaps not through this phone: whoever starts a class is (ADR 0023). */
+    val checkedIn: Boolean get() = myStatus != null && myStatus != "rejected"
+}
 
 @Serializable
 data class AttendanceRowDto(

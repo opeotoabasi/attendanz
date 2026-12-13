@@ -21,7 +21,7 @@ class PhotoAndReasonsTest {
             "no_room_signal", "missing_required_signal", "lecture_cancelled", "device_not_bound_to_user",
             "device_revoked", "device_pending_reverification", "class_rep_self_checkin", "selfie_missing",
             "selfie_to_review", "device_attestation_missing", "device_attestation_invalid",
-            "device_key_not_biometric", "device_integrity_doubtful",
+            "device_key_not_biometric", "device_integrity_doubtful", "started_the_session",
         )
         flags.forEach { assertNotEquals("no words for $it", it, reasonWords(it)) }
         assertEquals("something_new", reasonWords("something_new"))

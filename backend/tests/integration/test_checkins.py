@@ -354,9 +354,8 @@ def test_class_rep_own_checkin_goes_to_review(
     assert flags_of(api, res) == ["class_rep_self_checkin"]
 
 
-def test_assistant_own_checkin_goes_to_review(
-    api: Api, course: Course, session: LiveSession
-) -> None:
+def test_assistant_own_checkin_goes_to_review(api: Api, course: Course) -> None:
+    session = start_session(api, course, course.rep)
     phone = FakePhone()
     api.bind(course.assistant, phone)
     [res] = api.checkin(course.assistant, phone.checkin(session=session, window=now_window(api)))

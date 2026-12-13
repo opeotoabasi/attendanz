@@ -16,6 +16,7 @@ from attendanz.config import Settings
 from attendanz.crypto.secretbox import SecretBox
 from attendanz.crypto.token import SECRET_BYTES, WINDOW_SECONDS
 from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, CurrentUser, Student
+from attendanz.host import mark_starter_present
 from attendanz.models import (
     Checkin,
     CheckinStatus,
@@ -72,6 +73,13 @@ class SessionOut(BaseModel):
     started_at: datetime
     expires_at: datetime
     ended_at: datetime | None
+
+
+class ActiveSessionOut(SessionOut):
+    """With my own check-in, if I have one, so a phone that did not make it knows."""
+
+    my_status: CheckinStatus | None = None
+    my_checkin_at: datetime | None = None
 
 
 class AttendanceRow(BaseModel):
@@ -217,6 +225,9 @@ def start_session(
             expires_at=expires_at,
         )
         db.add(s)
+    course = db.get(Course, body.course_id)
+    assert course is not None  # noqa: S101 (locked above)
+    mark_starter_present(db, s, course, user, now)
     db.commit()
     log.info(
         "session started session=%s course=%s by=%s tier=%s lecture=%s",
@@ -273,12 +284,13 @@ def extend_session(
 
 
 @router.get("/active")
-def active_sessions(user: Student, db: DB, clock: AppClock) -> list[SessionOut]:
-    """Live sessions for courses the student takes."""
+def active_sessions(user: Student, db: DB, clock: AppClock) -> list[ActiveSessionOut]:
+    """Live sessions for courses the student takes, and whether they have checked in."""
     now = clock.now()
     rows = db.execute(
-        select(ClassSession, Course)
+        select(ClassSession, Course, Checkin)
         .join(Course, Course.id == ClassSession.course_id)
+        .outerjoin(Checkin, (Checkin.session_id == ClassSession.id) & (Checkin.user_id == user.id))
         .where(
             Course.id.in_(enrolled_courses(user)),
             ClassSession.ended_at.is_(None),
@@ -287,7 +299,14 @@ def active_sessions(user: Student, db: DB, clock: AppClock) -> list[SessionOut]:
         )
         .order_by(ClassSession.started_at)
     ).all()
-    return [_session_out(s, c) for s, c in rows]
+    return [
+        ActiveSessionOut(
+            **_session_out(s, course).model_dump(),
+            my_status=None if mine is None else mine.status,
+            my_checkin_at=None if mine is None else mine.received_at,
+        )
+        for s, course, mine in rows
+    ]
 
 
 @router.get("/running")
@@ -381,6 +400,7 @@ def report_offline_start(
         s.prepared = False
         s.started_by = user.id
         s.expires_at = max(s.expires_at, started + timedelta(hours=settings.session_max_hours))
+        mark_starter_present(db, s, course, user, started)
     if body.ended_at is not None and s.ended_at is None:
         s.ended_at = min(max(body.ended_at, s.started_at), s.expires_at, now)
     db.commit()
@@ -404,15 +424,17 @@ def broadcast_details(
 @router.post("/{session_id}/end")
 def end_session(session_id: uuid.UUID, user: CurrentUser, db: DB, clock: AppClock) -> SessionOut:
     s = _get_session(db, session_id)
-    require_course_runner(db, s.course_id, user)
+    course = require_course_runner(db, s.course_id, user)
     now = clock.now()
     if s.ended_at is None:
-        s.prepared = False
+        if s.prepared:
+            # Started with no internet, and its end reached us before the report of its start.
+            s.prepared = False
+            s.started_by = user.id
+            mark_starter_present(db, s, course, user, now)
         s.ended_at = min(max(now, s.started_at), s.expires_at)
         db.commit()
         log.info("session ended session=%s by=%s", s.id, user.id)
-    course = db.get(Course, s.course_id)
-    assert course is not None  # noqa: S101 (foreign key guarantees it)
     return _session_out(s, course)
 
 

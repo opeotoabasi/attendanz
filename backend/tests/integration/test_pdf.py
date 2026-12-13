@@ -62,8 +62,8 @@ def test_session_sheet_has_the_heading_the_table_and_the_totals(api: Api, course
         "Date: Thursday 3 December 2026, 10:00",
         "Matric no.",
         "CSC/2021/045",
-        "Present (1)",
-        "Present 1 of 4",
+        "Present (2)",
+        "Present 2 of 4",
         "Lecturer:",
         "Page 1 of 1",
         "Printed by",
@@ -76,7 +76,7 @@ def test_absent_students_can_be_listed(api: Api, course: Course) -> None:
     session, _ = _attend(api, course)
     r = api.client.get(f"/sessions/{session.id}/register.pdf?absent=true", headers=course.rep)
     page = _text(r.content)
-    assert "Absent (3)" in page
+    assert "Absent (2)" in page
     assert "CSC/2021/067" in page
 
 
@@ -132,7 +132,7 @@ def test_course_summary_counts_attendance(api: Api, course: Course) -> None:
     api.client.post(f"/sessions/{first.id}/end", headers=course.rep)
     api.clock.advance(seconds=3600)
     rep, assistant = api.sign_in(REP), api.sign_in(ASSISTANT)  # the old tokens have expired
-    start_session(api, course, assistant)  # a second class that nobody attended
+    start_session(api, course, assistant)  # a second class that no student attended
     r = api.client.get(f"/courses/{course.id}/register.pdf", headers=rep)
     assert r.status_code == 200, r.text
     page = _text(r.content)
@@ -150,7 +150,7 @@ def test_course_pdf_can_be_cut_by_date_and_carry_every_sheet(api: Api, course: C
         f"/courses/{course.id}/register.pdf?detail=true", headers=course.rep
     ).content
     assert _pages(detailed) > _pages(plain)
-    assert "Present (1)" in _text(detailed)
+    assert "Present (2)" in _text(detailed)
     empty = api.client.get(
         f"/courses/{course.id}/register.pdf?start=2030-01-01&end=2030-01-31", headers=course.rep
     )

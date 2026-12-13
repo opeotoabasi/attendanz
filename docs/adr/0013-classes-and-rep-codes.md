@@ -34,6 +34,7 @@ except appoint or remove assistants.
 - The rep's and the assistants' own check-ins always go to review (flag
   `class_rep_self_checkin`).
 - In Phase 4, nobody reviews their own check-in.
+- Changed by 0023: whoever starts a session is marked present without checking in.
 
 **Gone:** lecturer invites, lecturer confirmation and "unconfirmed" sessions. A code
 proves who the rep is up front. Lecturers may return later, for example with read-only

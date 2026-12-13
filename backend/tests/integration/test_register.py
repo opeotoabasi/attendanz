@@ -35,7 +35,8 @@ def test_session_register_lists_present_and_absent(api: Api, course: Course) -> 
     assert len(states) == 4  # the whole class, rep and assistant included
 
     [held] = api.client.get(f"/courses/{course.id}/sessions", headers=course.rep).json()
-    assert (held["present"], held["to_review"], held["not_accepted"]) == (1, 0, 0)
+    # The student, and whoever started it (ADR 0023).
+    assert (held["present"], held["to_review"], held["not_accepted"]) == (2, 0, 0)
 
 
 def test_csv_files(api: Api, course: Course) -> None:
@@ -76,11 +77,16 @@ def test_only_reps_and_assistants(api: Api, course: Course) -> None:
 
 
 def test_arrivals_are_newest_first_and_can_skip_earlier_ones(api: Api, course: Course) -> None:
-    session, headers = _attend(api, course)
+    session = start_session(api, course)
+    api.clock.advance(seconds=20)
+    headers, ada_phone = api.sign_in(STUDENT), FakePhone()
+    api.bind(headers, ada_phone)
+    api.checkin(headers, ada_phone.checkin(session=session, window=window_at(api.clock.now())))
     url = f"/sessions/{session.id}/arrivals"
     first = api.client.get(url, headers=course.rep).json()
-    assert (first["students"], first["checked_in"], first["to_review"]) == (4, 1, 0)
-    [bello] = first["arrivals"]
+    assert (first["students"], first["checked_in"], first["to_review"]) == (4, 2, 0)
+    bello, starter = first["arrivals"]
+    assert starter["state"] == "present"  # ADR 0023
     assert (bello["matric_no"], bello["state"]) == ("CSC/2021/045", "present")
     assert "email" not in bello
 
@@ -89,10 +95,14 @@ def test_arrivals_are_newest_first_and_can_skip_earlier_ones(api: Api, course: C
     api.bind(other, phone)
     api.checkin(other, phone.checkin(session=session, window=window_at(api.clock.now())))
     both = api.client.get(url, headers=course.rep).json()
-    assert [a["matric_no"] for a in both["arrivals"]] == ["CSC/2021/067", "CSC/2021/045"]
+    assert [a["matric_no"] for a in both["arrivals"]] == [
+        "CSC/2021/067",
+        "CSC/2021/045",
+        starter["matric_no"],
+    ]
     later = api.client.get(url, params={"after": bello["received_at"]}, headers=course.rep).json()
     assert [a["matric_no"] for a in later["arrivals"]] == ["CSC/2021/067"]
-    assert later["checked_in"] == 2  # the totals are always of everyone
+    assert later["checked_in"] == 3  # the totals are always of everyone
 
     assert api.client.get(url, headers=headers).status_code == 403
     naive = api.client.get(url, params={"after": "2026-12-03T09:00:00"}, headers=course.rep)

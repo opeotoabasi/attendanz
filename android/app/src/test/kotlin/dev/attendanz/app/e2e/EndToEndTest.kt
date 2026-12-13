@@ -192,6 +192,7 @@ class EndToEndTest {
         val sent = rep.clock.wallMillis()
         val b = rep.api.startSession(StartSessionBody(course.id, lectureId = lecture?.id, tier = "test", minutes = 5))
         assertEquals(lecture?.id, b.lectureId)
+        assertEquals(true, rep.api.activeSessions().single { it.sessionId == b.sessionId }.checkedIn)
         // "+5 min" on the live screen.
         val longer = rep.api.extendSession(b.sessionId, ExtendBody(5))
         assertEquals(5L, java.time.Duration.between(OffsetDateTime.parse(b.expiresAt), OffsetDateTime.parse(longer.expiresAt)).toMinutes())
@@ -244,7 +245,11 @@ class EndToEndTest {
         // else: every proof checked out. The offline one also lacks the sound a Test needs,
         // but has no stale token, no token mismatch, and no phone-clock mismatch although its
         // phone clock is 3 days off (client_timestamp is corrected).
-        val rows = rep.api.sessionCheckins(b.sessionId).sortedBy { it.email }
+        val all = rep.api.sessionCheckins(b.sessionId)
+        // Whoever starts a class is in it, and their own app knows (ADR 0023).
+        val starter = all.single { it.email == rep.email }
+        assertEquals("accepted" to listOf("started_the_session"), starter.status to starter.flags)
+        val rows = (all - starter).sortedBy { it.email }
         assertEquals(listOf(online.email, offline.email).sorted(), rows.map { it.email })
         assertEquals(
             setOf("device_attestation_missing", "selfie_to_review"),
@@ -275,8 +280,8 @@ class EndToEndTest {
 
         // The rep's live screen: totals, and only those who came after a moment.
         val live = rep.api.arrivals(b.sessionId)
-        assertEquals(2, live.checkedIn)
-        assertEquals(2, live.arrivals.size)
+        assertEquals(3, live.checkedIn)
+        assertEquals(3, live.arrivals.size)
         val newest = live.arrivals.first()
         assertEquals(emptyList<String>(), rep.api.arrivals(b.sessionId, newest.receivedAt).arrivals.map { it.checkinId })
 
@@ -297,7 +302,8 @@ class EndToEndTest {
 
         // The register and its CSV files.
         val held = rep.api.heldSessions(course.id).single()
-        assertEquals(listOf(1, 0, 1), listOf(held.present, held.toReview, held.notAccepted))
+        // The online student and the rep who started it; the other one was refused.
+        assertEquals(listOf(2, 0, 1), listOf(held.present, held.toReview, held.notAccepted))
         val register = rep.api.sessionRegister(b.sessionId).associate { it.email to it.state }
         assertEquals("present", register.getValue(online.email))
         assertEquals("not_accepted", register.getValue(offline.email))

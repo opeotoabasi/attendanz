@@ -170,7 +170,7 @@ def decide(
     reverified = False
     selfie = db.get(Selfie, checkin_id)
     if selfie is not None and body.verdict is not Verdict.UNSURE:
-        device = db.get(Device, checkin.device_id)
+        device = None if checkin.device_id is None else db.get(Device, checkin.device_id)
         # The reviewer saw the student's face with this new phone: trust the phone.
         if (
             body.verdict is Verdict.MATCH

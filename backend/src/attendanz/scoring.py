@@ -31,6 +31,7 @@ class Flag:
     DEVICE_REVOKED = "device_revoked"
     DEVICE_PENDING_REVERIFICATION = "device_pending_reverification"
     CLASS_REP_SELF_CHECKIN = "class_rep_self_checkin"
+    STARTED_THE_SESSION = "started_the_session"  # present for that, not a reason to review
     SELFIE_MISSING = "selfie_missing"  # one was needed (ADR 0020)
     SELFIE_TO_REVIEW = "selfie_to_review"  # one was sent: a person has to look at it
     # Copied from the device (attestation.TrustFlag), set at binding:

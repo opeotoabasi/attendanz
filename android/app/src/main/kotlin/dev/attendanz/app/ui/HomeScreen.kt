@@ -91,7 +91,7 @@ fun TodayTab(
     val bound = vm.device is DeviceState.Bound
     if (vm.device != null && !bound) DeviceSection(vm)
     val records by checkin.recent.collectAsState()
-    val open = checkin.sessions?.firstOrNull { s -> records.none { it.sessionId == s.sessionId } } ?: checkin.sessions?.firstOrNull()
+    val open = checkin.sessions?.firstOrNull { s -> !s.checkedIn && records.none { it.sessionId == s.sessionId } } ?: checkin.sessions?.firstOrNull()
     val lecture = klass.week?.firstOrNull { it.sessionId != null && it.sessionId == open?.sessionId }
     val mine = records.firstOrNull { open != null && it.sessionId == open.sessionId && it.status != null && it.status != "rejected" }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -109,8 +109,8 @@ fun TodayTab(
             if (left <= 0) LaunchedEffect(it.sessionId) { checkin.refreshToday() }
             if (left < 3_600_000) "closes in ${clockLeft(left)}" else "until ${clockTime(it.expiresAt)}"
         },
-        checkedInAt = mine?.let { millisClock(it.createdAtMillis) },
-        toReview = mine?.status == "pending_review",
+        checkedInAt = mine?.let { millisClock(it.createdAtMillis) } ?: open?.takeIf { it.checkedIn }?.myCheckinAt?.let { clockTime(it) },
+        toReview = (open?.myStatus ?: mine?.status) == "pending_review",
         onCheckIn = { onFind(FindMode.AUTO) },
         onBluetooth = { onFind(FindMode.BLUETOOTH) },
         onSound = { onFind(FindMode.SOUND) },

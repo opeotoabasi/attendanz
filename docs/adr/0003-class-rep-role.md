@@ -2,6 +2,7 @@
 
 Date: 2026-12-03. Status: mostly replaced by ADR 0013 (2026-12-05). Still in force: students
 never start sessions, and reps' own check-ins go to review.
+Changed by 0023: whoever starts a session is marked present.
 
 **Decision:** students can never start a session. Lecturers and class reps have the same
 power to create a course and start or end sessions. Usually the class rep creates the
