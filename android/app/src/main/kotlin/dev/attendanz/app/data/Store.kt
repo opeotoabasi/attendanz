@@ -31,6 +31,7 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         val BROADCAST_LABEL = stringPreferencesKey("broadcast_label")
         val SOUND_MODE = stringPreferencesKey("sound_mode")
         val SERVER_URL = stringPreferencesKey("server_url")
+        val SERVER_BUILT_IN = stringPreferencesKey("server_url_built_in")
         val NOTICES = stringPreferencesKey("class_notices")
     }
 
@@ -131,9 +132,19 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
     }
 
     /** A server address chosen on a debug build (see ServerAddress); not part of the account. */
-    suspend fun serverUrl(): String? = ds.data.first()[K.SERVER_URL]
+    /**
+     * An address typed over the built-in one. It is forgotten once a build arrives with a
+     * different built-in address: that is the newer decision.
+     */
+    suspend fun serverUrl(builtIn: String): String? {
+        val p = ds.data.first()
+        return p[K.SERVER_URL]?.takeIf { p[K.SERVER_BUILT_IN] == builtIn }
+    }
 
-    suspend fun setServerUrl(url: String) = ds.edit { p -> p[K.SERVER_URL] = url }
+    suspend fun setServerUrl(url: String, builtIn: String) = ds.edit { p ->
+        p[K.SERVER_URL] = url
+        p[K.SERVER_BUILT_IN] = builtIn
+    }
 
     /** Whether this phone plays the sound token while broadcasting: "off", "near" or "audible". */
     suspend fun soundMode(): String? = ds.data.first()[K.SOUND_MODE]

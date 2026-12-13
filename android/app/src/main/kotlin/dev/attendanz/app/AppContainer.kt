@@ -141,13 +141,13 @@ class AppContainer(val app: Application) {
     /** Change the server address (debug builds). Null if done, else why not. */
     fun changeServerAddress(input: String): String? {
         val problem = serverAddress.change(input)
-        if (problem == null) scope.launch { store.setServerUrl(serverAddress.text) }
+        if (problem == null) scope.launch { store.setServerUrl(serverAddress.text, BuildConfig.API_BASE_URL) }
         return problem
     }
 
     /** Restore persisted state. Call once before showing anything. */
     suspend fun load() {
-        if (serverAddress.editable) store.serverUrl()?.let { serverAddress.change(it) }
+        if (serverAddress.editable) store.serverUrl(BuildConfig.API_BASE_URL)?.let { serverAddress.change(it) }
         savedOffset = store.clockOffset()
         clock.restore(savedOffset)
         tokens.refresh = store.refreshToken()
