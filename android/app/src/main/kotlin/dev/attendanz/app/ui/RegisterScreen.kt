@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import dev.attendanz.app.AppContainer
 import dev.attendanz.app.net.CourseDto
 import dev.attendanz.app.net.HeldSessionDto
+import dev.attendanz.app.net.MarkBody
 import dev.attendanz.app.net.RegisterRowDto
 import dev.attendanz.app.net.api
 import dev.attendanz.app.net.download
@@ -49,6 +50,35 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
         private set
     var rows by mutableStateOf<List<RegisterRowDto>>(emptyList())
         private set
+
+    /** Whose register row was tapped, to mark or unmark. */
+    var chosen by mutableStateOf<RegisterRowDto?>(null)
+
+    /** Nobody marks themselves (the server refuses it too). */
+    fun canTap(row: RegisterRowDto): Boolean =
+        row.userId != c.userId && (row.markReason != null || row.state == "absent" || row.state == "not_accepted")
+
+    fun mark(row: RegisterRowDto, reason: MarkReason, note: String?) = act {
+        val id = session?.sessionId ?: return@act
+        chosen = null
+        api { c.api.mark(id, MarkBody(row.userId, reason.wire, note)) }
+        reload(id)
+    }
+
+    fun unmark(row: RegisterRowDto) = act {
+        val id = session?.sessionId ?: return@act
+        chosen = null
+        api { c.api.unmark(id, row.userId) }
+        reload(id)
+    }
+
+    /** The rows, and the counts shown above them and in the list of classes. */
+    private suspend fun reload(sessionId: String) {
+        rows = api { c.api.sessionRegister(sessionId) }
+        val courseId = course?.id ?: return
+        sessions = api { c.api.heldSessions(courseId) }
+        session = sessions.firstOrNull { it.sessionId == sessionId } ?: session
+    }
 
     fun load() = act { courses = api { c.api.courses() }.filter { it.runs } }
 
@@ -155,6 +185,13 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
     val pdfCourse = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) vm.savePdf(uri, wholeCourse = true)
     }
+    vm.chosen?.let { row ->
+        if (row.markReason != null) {
+            UnmarkDialog(row, onUndo = { vm.unmark(row) }, onDismiss = { vm.chosen = null })
+        } else {
+            MarkDialog(row, onMark = { reason, note -> vm.mark(row, reason, note) }, onDismiss = { vm.chosen = null })
+        }
+    }
     val context = LocalContext.current
     val course = vm.course
     val session = vm.session
@@ -250,6 +287,7 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                     }
                 }
                 GroupLabel("Register")
+                Hint("Someone here but could not check in? Tap their name to mark them present.")
                 GroupCard {
                     vm.rows.forEachIndexed { i, r ->
                         if (i > 0) RowDivider()
@@ -261,8 +299,11 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                         }
                         ListRow(
                             title = r.name?.takeIf { it.isNotBlank() } ?: r.email.substringBefore('@'),
+                            onClick = if (vm.canTap(r)) ({ vm.chosen = r }) else null,
                             subtitle = r.matricNo,
-                            extra = if (status == Status.REVIEW || status == Status.REFUSED) {
+                            extra = if (r.markReason != null) {
+                                { Text(markWords(r.markedBy, r.markReason, r.markNote), style = MaterialTheme.typography.bodySmall, color = App.colors.inkSoft) }
+                            } else if (status == Status.REVIEW || status == Status.REFUSED) {
                                 { Text(r.flags.joinToString("; ") { reasonWords(it) }, style = MaterialTheme.typography.bodySmall, color = look(status).color) }
                             } else {
                                 null

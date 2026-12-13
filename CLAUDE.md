@@ -100,6 +100,10 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - In the design but not built, awaiting the owner: "two check-ins from the same phone", sharing a receipt.
 - Screenshot tests (test-only, Robolectric + Roborazzi): `./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest' -Proborazzi.test.record=true` writes `app/build/screenshots`.
 
+## Decisions made 2026-12-13
+- Rep and assistants can mark a student present by hand (never themselves), with a reason; recorded, shown to the student, undoable (ADR 0025).
+- Domain: attendanz.com.ng (WhoGoHost), DNS on Cloudflare.
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.

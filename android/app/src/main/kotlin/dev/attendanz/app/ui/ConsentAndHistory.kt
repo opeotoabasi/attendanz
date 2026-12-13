@@ -61,6 +61,7 @@ fun ConsentParagraph(icon: Int, title: String, text: String) {
 /** The student's own check-ins, newest first; [limit] for the short list on Home. */
 @Composable
 fun CheckinHistory(vm: CheckinViewModel, limit: Int? = null, onSeeAll: (() -> Unit)? = null) {
+    if (limit == null) MarkedByHand(vm)
     val all by vm.recent.collectAsState()
     val records = limit?.let { all.take(it) } ?: all
     if (limit != null && records.isEmpty()) return
@@ -85,6 +86,24 @@ fun CheckinHistory(vm: CheckinViewModel, limit: Int? = null, onSeeAll: (() -> Un
                 },
                 leading = { Box(Modifier.size(10.dp).clip(CircleShape).background(look(status).color)) },
                 trailing = { StatusPill(pillWords(status), status) },
+            )
+        }
+    }
+}
+
+/** Classes a rep marked me present at, which this phone has no check-in of (ADR 0025). */
+@Composable
+private fun MarkedByHand(vm: CheckinViewModel) {
+    val marked = vm.semester.flatMap { course -> course.marked.map { course.code to it } }.sortedByDescending { it.second.startedAt }
+    if (marked.isEmpty()) return
+    GroupLabel("Marked present for you")
+    GroupCard {
+        marked.forEachIndexed { i, (code, m) ->
+            if (i > 0) RowDivider()
+            ListRow(
+                title = "$code · ${dateTimeLabel(m.startedAt)}",
+                subtitle = markWords(m.markedBy, m.reason),
+                trailing = { StatusPill("present", Status.PRESENT) },
             )
         }
     }

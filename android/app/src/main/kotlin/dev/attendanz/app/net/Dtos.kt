@@ -306,6 +306,25 @@ data class RegisterRowDto(
     /** "present", "to_review", "not_accepted" or "absent". */
     val state: String,
     val flags: List<String> = emptyList(),
+    /** Set when a rep or assistant marked them present by hand (ADR 0025). */
+    @SerialName("marked_by") val markedBy: String? = null,
+    @SerialName("mark_reason") val markReason: String? = null,
+    @SerialName("mark_note") val markNote: String? = null,
+)
+
+@Serializable
+data class MarkBody(
+    @SerialName("user_id") val userId: String,
+    val reason: String,
+    val note: String? = null,
+)
+
+/** A class I was marked present at by hand. */
+@Serializable
+data class MyMarkDto(
+    @SerialName("started_at") val startedAt: String,
+    @SerialName("marked_by") val markedBy: String? = null,
+    val reason: String,
 )
 
 @Serializable
@@ -381,6 +400,7 @@ data class MyCourseDto(
     val held: Int,
     val present: Int,
     @SerialName("to_review") val toReview: Int,
+    val marked: List<MyMarkDto> = emptyList(),
 ) {
     /** Null until a class has been held. */
     val percent: Int? get() = if (held == 0) null else Math.round(100f * present / held)

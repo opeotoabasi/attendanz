@@ -155,6 +155,12 @@ interface AttendanzApi {
     @GET("sessions/{id}/arrivals")
     suspend fun arrivals(@Path("id") sessionId: String, @Query("after") after: String? = null): ArrivalsDto
 
+    @POST("sessions/{id}/marks")
+    suspend fun mark(@Path("id") sessionId: String, @Body body: MarkBody): RegisterRowDto
+
+    @DELETE("sessions/{id}/marks/{userId}")
+    suspend fun unmark(@Path("id") sessionId: String, @Path("userId") userId: String): Response<Unit>
+
     @GET("me/attendance")
     suspend fun myAttendance(): List<MyCourseDto>
 

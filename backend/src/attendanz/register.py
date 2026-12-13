@@ -93,8 +93,22 @@ def session_label(session: ClassSession) -> str:
     return session.started_at.astimezone(WAT).strftime("%Y-%m-%d %H:%M")
 
 
+def _mark_words(c: Checkin) -> str:
+    return (c.mark_reason or "") + (f": {c.mark_note}" if c.mark_note else "")
+
+
 def session_csv(db: Session, course: Course, session: ClassSession) -> str:
-    rows = [["matric_no", "name", "email", "state", "checked_in_at", "review_reasons"]]
+    rows = [
+        [
+            "matric_no",
+            "name",
+            "email",
+            "state",
+            "checked_in_at",
+            "review_reasons",
+            "marked_by_hand",
+        ]
+    ]
     for e in session_entries(db, course, session):
         c = e.checkin
         rows.append(
@@ -105,6 +119,7 @@ def session_csv(db: Session, course: Course, session: ClassSession) -> str:
                 e.state,
                 "" if c is None else c.received_at.astimezone(WAT).strftime("%Y-%m-%d %H:%M:%S"),
                 "" if c is None else " ".join(c.flags),
+                "" if c is None or c.mark_reason is None else _mark_words(c),
             ]
         )
     return _csv(rows)

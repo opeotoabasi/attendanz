@@ -1,19 +1,27 @@
 """Who attended, for the class rep and assistants: on screen and as CSV."""
 
+import logging
 import re
 import uuid
 from datetime import date, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
-from attendanz import pdf, register
-from attendanz.classes import enrolled_courses, get_class, get_course, require_course_runner
+from attendanz import marks, pdf, register
+from attendanz.classes import (
+    enrolled_courses,
+    get_class,
+    get_course,
+    require_course_runner,
+    takes_course,
+)
 from attendanz.deps import DB, AppClock, AppSettings, CurrentUser, Student
 from attendanz.models import Checkin, ClassSession, Course, SchoolClass, Tier, User
 from attendanz.timetable import WAT
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["register"])
 
 
@@ -34,6 +42,44 @@ class RegisterRowOut(BaseModel):
     state: register.State
     received_at: datetime | None
     flags: list[str]
+    # Set when a rep or assistant marked them present (ADR 0025).
+    marked_by: str | None
+    mark_reason: marks.MarkReason | None
+    mark_note: str | None
+
+
+class MarkIn(BaseModel):
+    user_id: uuid.UUID
+    reason: marks.MarkReason
+    note: str | None = Field(default=None, max_length=100)
+
+    @model_validator(mode="after")
+    def _note_for_other(self) -> "MarkIn":
+        self.note = (self.note or "").strip() or None
+        if self.reason is marks.MarkReason.OTHER and self.note is None:
+            raise ValueError("say what the other reason is")
+        return self
+
+
+def _who(db: DB, user_id: uuid.UUID | None) -> str | None:
+    by = None if user_id is None else db.get(User, user_id)
+    return None if by is None else (by.name or by.email)
+
+
+def _row(db: DB, e: register.Entry) -> RegisterRowOut:
+    c = e.checkin
+    return RegisterRowOut(
+        user_id=e.user.id,
+        matric_no=e.user.matric_no,
+        name=e.user.name,
+        email=e.user.email,
+        state=e.state,
+        received_at=None if c is None else c.received_at,
+        flags=[] if c is None else c.flags,
+        marked_by=None if c is None else _who(db, c.marked_by_id),
+        mark_reason=None if c is None or c.mark_reason is None else marks.MarkReason(c.mark_reason),
+        mark_note=None if c is None else c.mark_note,
+    )
 
 
 def _session(db: DB, session_id: uuid.UUID, user: CurrentUser) -> tuple[Course, ClassSession]:
@@ -81,18 +127,59 @@ def course_sessions(course_id: uuid.UUID, user: CurrentUser, db: DB) -> list[Hel
 @router.get("/sessions/{session_id}/register")
 def session_register(session_id: uuid.UUID, user: CurrentUser, db: DB) -> list[RegisterRowOut]:
     course, s = _session(db, session_id, user)
-    return [
-        RegisterRowOut(
-            user_id=e.user.id,
-            matric_no=e.user.matric_no,
-            name=e.user.name,
-            email=e.user.email,
-            state=e.state,
-            received_at=None if e.checkin is None else e.checkin.received_at,
-            flags=[] if e.checkin is None else e.checkin.flags,
+    return [_row(db, e) for e in register.session_entries(db, course, s)]
+
+
+def _record(db: DB, session_id: uuid.UUID, user_id: uuid.UUID) -> Checkin | None:
+    return db.scalar(
+        select(Checkin)
+        .where(Checkin.session_id == session_id, Checkin.user_id == user_id)
+        .with_for_update()
+    )
+
+
+@router.post("/sessions/{session_id}/marks")
+def mark_student(
+    session_id: uuid.UUID, body: MarkIn, user: CurrentUser, db: DB, clock: AppClock
+) -> RegisterRowOut:
+    """Mark a student present who could not check in: absent, or refused at review."""
+    course, s = _session(db, session_id, user)
+    if body.user_id == user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "you cannot mark yourself")
+    if s.prepared:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this class has not started")
+    student = db.get(User, body.user_id)
+    if student is None or not takes_course(db, course, student):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such student on this course")
+    try:
+        checkin = marks.mark_present(
+            db,
+            s,
+            _record(db, s.id, student.id),
+            student,
+            user,
+            body.reason,
+            body.note,
+            clock.now(),
         )
-        for e in register.session_entries(db, course, s)
-    ]
+    except marks.AlreadyRecorded:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "they are already present, or waiting for review"
+        ) from None
+    db.commit()
+    log.info("marked by hand session=%s student=%s by=%s", s.id, student.id, user.id)
+    return _row(db, register.Entry(student, checkin))
+
+
+@router.delete("/sessions/{session_id}/marks/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def unmark_student(session_id: uuid.UUID, user_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
+    _, s = _session(db, session_id, user)
+    checkin = _record(db, s.id, user_id)
+    if checkin is None or checkin.mark_reason is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "they were not marked by hand")
+    marks.unmark(db, checkin)
+    db.commit()
+    log.info("mark undone session=%s student=%s by=%s", s.id, user_id, user.id)
 
 
 class ArrivalOut(BaseModel):
@@ -147,6 +234,14 @@ def session_arrivals(
     )
 
 
+class MyMarkOut(BaseModel):
+    """A class I was marked present at by hand."""
+
+    started_at: datetime
+    marked_by: str | None
+    reason: marks.MarkReason
+
+
 class MyCourseOut(BaseModel):
     course_id: uuid.UUID
     code: str
@@ -154,6 +249,7 @@ class MyCourseOut(BaseModel):
     held: int
     present: int
     to_review: int
+    marked: list[MyMarkOut]
 
 
 @router.get("/me/attendance")
@@ -173,14 +269,21 @@ def my_attendance(user: Student, db: DB, clock: AppClock) -> list[MyCourseOut]:
             for s in register.held_sessions(db, course)
             if _in_semester(s.started_at.astimezone(WAT).date(), klass)
         }
-        mine = {
-            c.session_id: register.state_of(c)
-            for c in db.scalars(
-                select(Checkin).where(
-                    Checkin.user_id == user.id, Checkin.session_id.in_(list(sessions))
-                )
+        records = db.scalars(
+            select(Checkin).where(
+                Checkin.user_id == user.id, Checkin.session_id.in_(list(sessions))
             )
-        }
+        ).all()
+        mine = {c.session_id: register.state_of(c) for c in records}
+        by_hand = [
+            MyMarkOut(
+                started_at=sessions[c.session_id].started_at,
+                marked_by=_who(db, c.marked_by_id),
+                reason=marks.MarkReason(c.mark_reason),
+            )
+            for c in records
+            if c.mark_reason is not None
+        ]
         held = [s for s in sessions.values() if s.id in mine or s.closes_at() <= now]
         out.append(
             MyCourseOut(
@@ -190,6 +293,7 @@ def my_attendance(user: Student, db: DB, clock: AppClock) -> list[MyCourseOut]:
                 held=len(held),
                 present=list(mine.values()).count("present"),
                 to_review=list(mine.values()).count("to_review"),
+                marked=sorted(by_hand, key=lambda x: x.started_at, reverse=True),
             )
         )
     return out

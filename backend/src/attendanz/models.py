@@ -331,6 +331,12 @@ class Checkin(Base):
     flags: Mapped[list[str]] = mapped_column(JSONB)
     score: Mapped[int] = mapped_column(Integer)
     status: Mapped[CheckinStatus] = mapped_column(_enum(CheckinStatus, "checkin_status"))
+    # Set when a rep or assistant marked the student present themselves (ADR 0025).
+    marked_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    mark_reason: Mapped[str | None] = mapped_column(String(32))
+    mark_note: Mapped[str | None] = mapped_column(String(100))
     # Personal data, deleted after 90 days (ADR 0007).
     ip_address: Mapped[str | None] = mapped_column(INET)
     user_agent: Mapped[str | None] = mapped_column(Text)

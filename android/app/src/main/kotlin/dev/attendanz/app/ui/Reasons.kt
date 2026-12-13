@@ -15,6 +15,7 @@ fun reasonWords(flag: String): String = when (flag) {
     "device_pending_reverification" -> "A new phone, not yet confirmed"
     "class_rep_self_checkin" -> "A rep's or assistant's own check-in"
     "started_the_session" -> "Started the class"
+    "marked_by_hand" -> "Marked by hand"
     "selfie_missing" -> "No selfie was sent"
     "selfie_to_review" -> "Selfie to check"
     "device_attestation_missing", "device_attestation_invalid" -> "The phone could not prove its key is in secure hardware"

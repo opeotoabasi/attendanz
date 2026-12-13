@@ -3,6 +3,7 @@ package dev.attendanz.app.e2e
 import dev.attendanz.app.checkin.ApiTransport
 import dev.attendanz.app.net.AttendanzApi
 import dev.attendanz.app.net.BindDeviceBody
+import dev.attendanz.app.net.MarkBody
 import dev.attendanz.app.net.OpenKeyBody
 import dev.attendanz.app.net.ClaimBody
 import dev.attendanz.app.net.CourseBody
@@ -308,6 +309,12 @@ class EndToEndTest {
         val register = rep.api.sessionRegister(b.sessionId).associate { it.email to it.state }
         assertEquals("present", register.getValue(online.email))
         assertEquals("not_accepted", register.getValue(offline.email))
+        // Marked by hand (ADR 0025): the refused student was there after all; then undone.
+        val refused = rep.api.sessionRegister(b.sessionId).single { it.email == offline.email }
+        assertEquals("present", rep.api.mark(b.sessionId, MarkBody(refused.userId, "phone_dead")).state)
+        assertEquals("phone_dead", offline.api.myAttendance().single { it.courseId == course.id }.marked.single().reason)
+        assertEquals(204, rep.api.unmark(b.sessionId, refused.userId).code())
+        assertEquals("not_accepted", rep.api.sessionRegister(b.sessionId).single { it.email == offline.email }.state)
         val csv = String(download { rep.api.courseCsv(course.id) }, Charsets.UTF_8)
         assertEquals(true, online.email in csv && "present" in csv)
         assertEquals(true, String(download { rep.api.sessionCsv(b.sessionId) }, Charsets.UTF_8).contains("not_accepted"))
