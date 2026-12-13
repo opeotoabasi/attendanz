@@ -33,7 +33,7 @@ class SwipeTabsTest {
         var tab by mutableStateOf(Tab.TODAY)
         rule.setContent {
             AttendanzTheme {
-                MainShell(tab, { tab = it }, "Ada", runs = true, BroadcastStatus.Idle, onStartSession = {}) { Text("page ${it.label}") }
+                MainShell(tab, { tab = it }, "Ada", runs = true, BroadcastStatus.Idle, onRound = {}) { Text("page ${it.label}") }
             }
         }
         fun at(expected: Tab) {

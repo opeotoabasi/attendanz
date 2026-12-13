@@ -26,11 +26,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.attendanz.app.net.ExtraLectureBody
 import dev.attendanz.app.net.SlotBody
 import dev.attendanz.app.net.SlotDto
 
-/** For the class rep and assistants: one course's timetable, lectures and students. */
+/** For the class rep and assistants: one course's timetable and students. */
 @Composable
 fun CourseScreen(vm: CourseViewModel, onBack: () -> Unit) {
     val course = vm.course
@@ -54,7 +53,6 @@ fun CourseScreen(vm: CourseViewModel, onBack: () -> Unit) {
         }
 
         Section("Weekly timetable") {
-            Hint("Nigerian time. Lectures are planned every week between the semester dates.")
             var editing by remember { mutableStateOf<SlotDto?>(null) }
             var adding by remember { mutableStateOf(false) }
             if (vm.slots.isEmpty()) Hint("No weekly lectures yet.")
@@ -82,35 +80,6 @@ fun CourseScreen(vm: CourseViewModel, onBack: () -> Unit) {
                 }
             } else {
                 SecondaryButton(onClick = { adding = true }, icon = R.drawable.ic_add, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Add a weekly lecture") }
-            }
-        }
-
-        Section("Coming lectures") {
-            if (vm.lectures.isEmpty()) Hint("None in the next month. Set the semester dates and the weekly timetable.")
-            if (vm.lectures.isNotEmpty()) {
-                GroupCard {
-                    vm.lectures.forEachIndexed { i, lec ->
-                        if (i > 0) RowDivider()
-                        ListRow(
-                            title = "${clockTime(lec.startsAt)}–${clockTime(lec.endsAt)}" + (lec.venue?.let { " · $it" } ?: ""),
-                            subtitle = dayLabel(lec.date) + if (lec.extra) " · extra lecture" else "",
-                            extra = if (lec.cancelled) { { StatusPill("Cancelled", Status.REFUSED, Modifier.padding(top = 4.dp)) } } else null,
-                            trailing = {
-                                when {
-                                    lec.sessionId != null -> StatusPill("Taken", Status.PRESENT)
-                                    lec.cancelled -> SecondaryButton(onClick = { vm.setCancelled(lec, false) }, enabled = !vm.busy) { ButtonLabel("Undo") }
-                                    else -> SecondaryButton(onClick = { vm.setCancelled(lec, true) }, enabled = !vm.busy, danger = true) { ButtonLabel("Cancel") }
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-            var open by remember { mutableStateOf(false) }
-            if (open) {
-                ExtraForm(busy = vm.busy, onCancel = { open = false }) { body -> vm.addExtra(body) { open = false } }
-            } else {
-                SecondaryButton(onClick = { open = true }, icon = R.drawable.ic_add, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Add an extra lecture") }
             }
         }
 
@@ -160,7 +129,7 @@ private fun SlotForm(existing: SlotDto?, busy: Boolean, onCancel: () -> Unit, on
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (existing == null) "Add a weekly lecture" else "Change weekly lecture", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (1..7).forEach { d ->
+                (1..5).forEach { d -> // weekdays only
                     FilterChip(
                         selected = weekday == d,
                         onClick = { weekday = d },
@@ -178,29 +147,6 @@ private fun SlotForm(existing: SlotDto?, busy: Boolean, onCancel: () -> Unit, on
             if (start.isNotBlank() && end.isNotBlank() && !valid) ErrorText("Times like 10:00 and 12:00, ending after the start.")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton(onClick = { onSave(SlotBody(weekday, s!!, e!!, venue.ifBlank { null })) }, enabled = !busy && valid, modifier = Modifier.weight(1f)) { ButtonLabel("Save") }
-                SecondaryButton(onClick = onCancel, modifier = Modifier.weight(1f)) { ButtonLabel("Cancel") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExtraForm(busy: Boolean, onCancel: () -> Unit, onSave: (ExtraLectureBody) -> Unit) {
-    var date by remember { mutableStateOf<String?>(null) }
-    var start by remember { mutableStateOf("") }
-    var end by remember { mutableStateOf("") }
-    var venue by remember { mutableStateOf("") }
-    GroupCard(border = App.colors.signal.copy(alpha = 0.6f)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Extra lecture (for example a make-up class)", style = MaterialTheme.typography.titleSmall)
-            DateButton("Pick the date", date, Modifier.fillMaxWidth()) { date = it }
-            TimeFields(start, end, { start = it }, { end = it })
-            LabeledField("Venue (optional)", value = venue, onValueChange = { venue = it.take(100) }, placeholder = "LT1")
-            val s = parseClockTime(start)
-            val e = parseClockTime(end)
-            val valid = date != null && s != null && e != null && e > s
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton(onClick = { onSave(ExtraLectureBody(date!!, s!!, e!!, venue.ifBlank { null })) }, enabled = !busy && valid, modifier = Modifier.weight(1f)) { ButtonLabel("Add") }
                 SecondaryButton(onClick = onCancel, modifier = Modifier.weight(1f)) { ButtonLabel("Cancel") }
             }
         }

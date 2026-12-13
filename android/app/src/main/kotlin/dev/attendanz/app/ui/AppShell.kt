@@ -103,8 +103,8 @@ val ExitEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
 /**
  * The main screen: a fixed top bar (clear of the camera and the status icons), the tabs side by
- * side beneath it (swipe, or tap the island), each scrolling on its own, and the island floating over the bottom. Reps get the round Start
- * button beside the island, on its own, so the tabs never squeeze.
+ * side beneath it (swipe, or tap the island), each scrolling on its own, and the island floating over the bottom. Reps get a round button
+ * beside the island, on its own, so the tabs never squeeze.
  */
 @Composable
 fun MainShell(
@@ -113,7 +113,7 @@ fun MainShell(
     name: String?,
     runs: Boolean,
     broadcast: BroadcastStatus,
-    onStartSession: () -> Unit,
+    onRound: () -> Unit,
     content: @Composable ColumnScope.(Tab) -> Unit,
 ) {
     val reduced = LocalReducedMotion.current
@@ -153,7 +153,7 @@ fun MainShell(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             GlassIsland(tabs, pager.currentPage, at = { pager.currentPage + pager.currentPageOffsetFraction }, onTab)
-            if (runs) StartButton(live = broadcast is BroadcastStatus.Live, onClick = onStartSession)
+            if (runs) RoundButton(live = broadcast is BroadcastStatus.Live, onClick = onRound)
         }
     }
 }
@@ -291,11 +291,11 @@ private fun IslandItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * The rep's round Start button, set beside the island, never inside it. While a session is
- * live its rings pulse (1200 ms), it reads Live, and it opens the live screen.
+ * The rep's round button, set beside the island, never inside it: find my class. While the rep's
+ * own session is live its rings pulse (1200 ms), it reads Live, and it opens the live screen.
  */
 @Composable
-private fun StartButton(live: Boolean, onClick: () -> Unit) {
+private fun RoundButton(live: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val reduced = LocalReducedMotion.current
@@ -318,7 +318,7 @@ private fun StartButton(live: Boolean, onClick: () -> Unit) {
         )
         Surface(
             onClick = onClick,
-            modifier = Modifier.size(60.dp).scale(scale).semantics { contentDescription = if (live) "Live session" else "Start session" },
+            modifier = Modifier.size(60.dp).scale(scale).semantics { contentDescription = if (live) "Live session" else "Find my class" },
             shape = CircleShape,
             color = color,
             contentColor = c.onSignal,
@@ -327,9 +327,9 @@ private fun StartButton(live: Boolean, onClick: () -> Unit) {
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 AnimatedContent(live, transitionSpec = { scaleIn(tween(220)) togetherWith scaleOut(tween(120)) }, label = "startIcon") { isLive ->
-                    Icon(painterResource(if (isLive) R.drawable.ic_broadcast else R.drawable.ic_add), null, Modifier.size(22.dp))
+                    Icon(painterResource(if (isLive) R.drawable.ic_broadcast else R.drawable.ic_wave), null, Modifier.size(22.dp))
                 }
-                Text(if (live) "Live" else "Start", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                Text(if (live) "Live" else "Find", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -350,7 +350,7 @@ fun AppSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit)
     )
 }
 
-/** The sheet behind Start: the live session if any, then everything to start one. */
+/** The sheet behind Start attendance: the live session if any, then everything to start one. */
 @Composable
 fun StartSessionSheet(
     runner: RunnerViewModel,

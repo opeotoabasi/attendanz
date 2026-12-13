@@ -58,7 +58,7 @@ class ScreenshotTest {
     private fun Shell(tab: Tab = Tab.TODAY, runs: Boolean = false, live: Boolean = false, content: @Composable () -> Unit) = MainShell(
         tab = tab, onTab = {}, name = "Ada Okutade", runs = runs,
         broadcast = if (live) BroadcastStatus.Live("s", "EEE101", "1a2b3c4d", 1, 0) else BroadcastStatus.Idle,
-        onStartSession = noop,
+        onRound = noop,
     ) { content() }
 
     @Composable
@@ -286,4 +286,14 @@ class ScreenshotTest {
 
     @Test
     fun about() = shot("25-about") { AboutScreen(noop) }
+
+    @Test
+    fun repToday() = shot("26-today-rep") {
+        Shell(runs = true) {
+            Hello()
+            StartHero(noop)
+            PhotoPrompt(rejected = false, onTake = noop)
+            SemesterCards(listOf(course("EEE101", 4, 4), course("GET106", 5, 2)))
+        }
+    }
 }

@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -273,7 +274,7 @@ private fun UnscheduledSection(
             }
         }
     }
-    SecondaryButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth()) {
+    PrimaryButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth()) {
         ButtonLabel(if (open) "Hide the course list" else "Start a session not on the timetable")
     }
     if (open) {
@@ -320,8 +321,9 @@ private const val EARLY_START_MILLIS = 15 * 60 * 1000L
 @Composable
 private fun ColumnScope.SessionOptions(vm: RunnerViewModel) {
     val sound by vm.soundMode.collectAsState()
+    var aboutSound by rememberSaveable { mutableStateOf(false) }
     Text("What kind of class", style = MaterialTheme.typography.titleSmall)
-    SegmentedChoice(Tier.entries.map { it.label }, Tier.entries.indexOf(vm.tier)) { vm.chooseTier(Tier.entries[it]) }
+    SegmentedChoice(Tier.offered.map { it.label }, Tier.offered.indexOf(vm.tier)) { vm.chooseTier(Tier.offered[it]) }
     Hint(vm.tier.help)
     Text("Keep it open for", style = MaterialTheme.typography.titleSmall)
     val now = vm.serverNowFrom(ticking(10_000))
@@ -333,37 +335,41 @@ private fun ColumnScope.SessionOptions(vm: RunnerViewModel) {
     GroupCard {
         SignalRow(R.drawable.ic_bluetooth, "Bluetooth", "Phones near you") { Pill("Always on", App.colors.ink, tint = App.colors.sunken) }
         RowDivider()
-        SoundRow(vm, vm.tier, sound)
+        SoundRow(vm, vm.tier, sound) { aboutSound = !aboutSound }
         RowDivider()
         SignalRow(R.drawable.ic_qr, "QR code", "Show it any time during the session") {}
     }
-    SoundKind(vm, vm.tier, sound)
+    if (aboutSound) SoundKind(vm, vm.tier, sound)
     Hint("Bluetooth and sound together make it hard to check in from outside the room.")
 }
 
 /** Sound on or off, and which sound. A Test cannot be run without it. */
 @Composable
 fun SoundChoice(vm: RunnerViewModel, tier: Tier, chosen: SoundMode) {
-    GroupCard { SoundRow(vm, tier, chosen) }
-    SoundKind(vm, tier, chosen)
+    var about by rememberSaveable { mutableStateOf(false) }
+    GroupCard { SoundRow(vm, tier, chosen) { about = !about } }
+    if (about) SoundKind(vm, tier, chosen)
 }
 
 @Composable
-private fun SoundRow(vm: RunnerViewModel, tier: Tier, chosen: SoundMode) {
+private fun SoundRow(vm: RunnerViewModel, tier: Tier, chosen: SoundMode, onInfo: () -> Unit) {
     val on = effectiveSound(tier, chosen) != SoundMode.OFF
     val locked = tier == Tier.TEST
     val c = App.colors
     SignalRow(R.drawable.ic_wave, "Sound", if (locked) "A test always needs it" else "A tone that stays in the room") {
-        Switch(
-            checked = on,
-            onCheckedChange = { vm.chooseSound(if (it) SoundMode.NEAR_ULTRASOUND else SoundMode.OFF) },
-            enabled = !locked,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = c.signal, checkedTrackColor = c.ink, checkedBorderColor = c.ink,
-                disabledCheckedThumbColor = c.signal, disabledCheckedTrackColor = c.inkSoft,
-                uncheckedThumbColor = c.surface, uncheckedTrackColor = c.hairline, uncheckedBorderColor = c.hairline,
-            ),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (on) IconAction(R.drawable.ic_info, "About the sound", onInfo)
+            Switch(
+                checked = on,
+                onCheckedChange = { vm.chooseSound(if (it) SoundMode.NEAR_ULTRASOUND else SoundMode.OFF) },
+                enabled = !locked,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = c.signal, checkedTrackColor = c.ink, checkedBorderColor = c.ink,
+                    disabledCheckedThumbColor = c.signal, disabledCheckedTrackColor = c.inkSoft,
+                    uncheckedThumbColor = c.surface, uncheckedTrackColor = c.hairline, uncheckedBorderColor = c.hairline,
+                ),
+            )
+        }
     }
 }
 

@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import dev.attendanz.app.R
+import dev.attendanz.app.broadcast.BroadcastStatus
 import dev.attendanz.app.device.DeviceState
 import dev.attendanz.app.net.LectureDto
 
@@ -77,14 +78,17 @@ fun TodayTab(
     onWeek: () -> Unit,
     onWaiting: () -> Unit,
     onHistory: () -> Unit,
+    onStart: () -> Unit,
 ) {
     val runs = klass.klass?.runs == true
     Column {
         Mono(java.time.LocalDate.now(LAGOS).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.UK)), caps = true, size = 14.sp)
         Text(greeting(vm.name), style = PageTitle)
     }
+    val broadcast by runner.broadcast.collectAsState()
     if (runs) {
         SessionStatus(runner, onOpen = onLive)
+        if (broadcast !is BroadcastStatus.Live && broadcast !is BroadcastStatus.Starting) StartHero(onStart)
         if (review.waiting > 0) ReviewRow(review.waiting, onReview)
     }
     if (!vm.me.isStudent) return
@@ -99,6 +103,7 @@ fun TodayTab(
     }
     val bound = vm.device is DeviceState.Bound
     if (vm.device != null && !bound) DeviceSection(vm)
+    if (vm.consentCurrent && (photo.status == "none" || photo.status == "rejected")) PhotoPrompt(photo.status == "rejected", onTakePhoto)
     val records by checkin.recent.collectAsState()
     val open = checkin.sessions?.firstOrNull { s -> !s.checkedIn && records.none { it.sessionId == s.sessionId } } ?: checkin.sessions?.firstOrNull()
     val lecture = klass.week?.firstOrNull { it.sessionId != null && it.sessionId == open?.sessionId }
@@ -107,7 +112,8 @@ fun TodayTab(
         if (granted) onScanQr() else checkin.say("Without the camera permission you cannot scan the QR code.")
     }
     val context = LocalContext.current
-    CheckinHero(
+    val mineLive = (broadcast as? BroadcastStatus.Live)?.sessionId
+    if (!runs || (open != null && open.sessionId != mineLive)) CheckinHero(
         ready = bound,
         offline = checkin.sessions == null,
         code = open?.courseCode?.uppercase(),
@@ -139,17 +145,43 @@ fun TodayTab(
     NoticesCard(notices)
     SemesterCards(checkin.semester)
     UpNext(klass.week, onWeek)
-    if (vm.consentCurrent && (photo.status == "none" || photo.status == "rejected")) {
-        GroupCard {
-            ListRow(
-                title = if (photo.status == "rejected") "Take a new photo" else "Add your photo",
-                subtitle = if (photo.status == "rejected") "Your last photo was not accepted." else "So your class rep can check your selfies.",
-                leading = { IconBadge(R.drawable.ic_camera) },
-                onClick = onTakePhoto,
-            )
+    if (runs) CheckinHistory(checkin, limit = 3, onSeeAll = onHistory)
+}
+
+/** The rep's main button: take attendance. */
+@Composable
+fun StartHero(onStart: () -> Unit) {
+    val c = App.colors
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = c.hero, contentColor = c.onHero) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Mono("Your class", color = c.onHero, caps = true)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Class starting?", style = MaterialTheme.typography.titleLarge)
+                Text("Start attendance and your classmates can check in.", style = MaterialTheme.typography.bodyLarge, color = c.heroSoft)
+            }
+            PrimaryButton(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
+                Text("Start attendance", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Icon(painterResource(R.drawable.ic_arrow_right), null, Modifier.padding(end = 8.dp).size(22.dp))
+            }
         }
     }
-    if (runs) CheckinHistory(checkin, limit = 3, onSeeAll = onHistory)
+}
+
+/** Asks for the enrolment photo at the top of the page until it is done. */
+@Composable
+fun PhotoPrompt(rejected: Boolean, onTake: () -> Unit) {
+    GroupCard(border = App.colors.signal) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconBadge(R.drawable.ic_camera)
+                Column(Modifier.weight(1f)) {
+                    Text(if (rejected) "Take a new photo" else "Add your photo", style = MaterialTheme.typography.titleMedium)
+                    Hint(if (rejected) "Your last photo was not accepted." else "So your class rep can check your selfies.")
+                }
+            }
+            PrimaryButton(onClick = onTake, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Take photo") }
+        }
+    }
 }
 
 /**
@@ -234,7 +266,7 @@ private fun HeroChip(icon: Int, text: String, modifier: Modifier, onClick: () ->
 /** Below this the figure turns orange: many universities ask for 75% before an exam. */
 private const val LOW_PERCENT = 75
 
-/** Each course's attendance so far, three to a row. Nothing until a class has been held. */
+/** Each course's attendance so far, one to a line. Nothing until a class has been held. */
 @Composable
 fun SemesterCards(courses: List<MyCourseDto>) {
     val held = courses.filter { it.percent != null }
@@ -244,20 +276,20 @@ fun SemesterCards(courses: List<MyCourseDto>) {
         Text("This semester", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         if (held.any { it.percent!! < LOW_PERCENT }) Hint("orange is below $LOW_PERCENT%")
     }
-    held.chunked(3).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            row.forEach { m ->
-                val low = m.percent!! < LOW_PERCENT
-                Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.medium, color = c.surface) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Mono(m.code.uppercase(), color = if (low) c.signalText else c.inkSoft)
-                        Text("${m.percent}%", style = MaterialTheme.typography.titleLarge, color = if (low) c.signalText else c.ink)
-                        Progress(m.percent!! / 100f, color = if (low) c.signal else c.ink)
-                        Hint("${m.present} of ${m.held}")
+    GroupCard {
+        held.forEachIndexed { i, m ->
+            if (i > 0) RowDivider()
+            val low = m.percent!! < LOW_PERCENT
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Mono(m.code.uppercase(), color = if (low) c.signalText else c.ink, size = 15.sp)
+                        Hint("${m.present} of ${m.held} classes")
                     }
+                    Text("${m.percent}%", style = MaterialTheme.typography.titleLarge, color = if (low) c.signalText else c.ink)
                 }
+                Progress(m.percent!! / 100f, color = if (low) c.signal else c.ink)
             }
-            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }

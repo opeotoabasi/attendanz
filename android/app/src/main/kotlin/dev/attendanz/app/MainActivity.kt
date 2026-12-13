@@ -277,7 +277,18 @@ class MainActivity : FragmentActivity() {
                                         name = home.name,
                                         runs = runs,
                                         broadcast = status,
-                                        onStartSession = { if (status is BroadcastStatus.Live) page = "live" else sheet = true },
+                                        onRound = {
+                                            when {
+                                                status is BroadcastStatus.Live -> page = "live"
+                                                // A phone not set up yet stays on Today, which says so.
+                                                home.device !is DeviceState.Bound -> tab = Tab.TODAY
+                                                else -> {
+                                                    checkin.clearOutcome()
+                                                    findMode = FindMode.AUTO
+                                                    page = "finding"
+                                                }
+                                            }
+                                        },
                                     ) { shown ->
                                         when (shown) {
                                             Tab.TODAY -> TodayTab(
@@ -294,6 +305,7 @@ class MainActivity : FragmentActivity() {
                                                 onWeek = { page = "week" },
                                                 onWaiting = { page = "waiting" },
                                                 onHistory = { page = "history" },
+                                                onStart = { sheet = true },
                                             )
                                             Tab.CLASS -> ClassTab(
                                                 klass, runner, review,

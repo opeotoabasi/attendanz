@@ -124,11 +124,7 @@ fun LiveScreen(vm: RunnerViewModel, onShowQr: () -> Unit, onReview: () -> Unit, 
             flights = vm.landing.map { Flight(it.checkinId, firstName(it.name), it.state == "to_review") },
             latest = vm.latest,
             codeLine = "code ${s.shortId} · new in $secondsLeft s",
-            soundLine = when (s.sound) {
-                SoundMode.OFF -> "off"
-                SoundMode.NEAR_ULTRASOUND -> "quiet tone"
-                SoundMode.AUDIBLE -> "chirping"
-            },
+            soundLine = if (s.sound == SoundMode.OFF) "off" else "on",
             closesIn = closesIn,
             left = if (whole <= 0) 0f else closesIn / whole.toFloat(),
             problem = s.problem,

@@ -19,7 +19,7 @@ Users: student, lecturer, class rep (reviews selfies), admin.
 ## Strictness tiers (lecturer picks per session)
 - Open (default since 2026-12-13, ADR 0024): BLE or sound token, signed by the bound phone, no biometric.
 - Lecture: BLE token + device biometric.
-- Tutorial: same, plus liveness selfie on a random sample.
+- Tutorial: same, plus liveness selfie on a random sample. (No longer offered in the app since 2026-12-13, owner's choice; the server still accepts it.)
 - Test or graded: two room signals (BLE + audio token) + liveness selfie, reviewed.
 
 ## Decisions already made (do not reverse without asking)
@@ -89,7 +89,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 
 ## Interface (2026-12-12, second redesign the same day)
 - The owner's second design: paper, ink black and one orange; Bricolage Grotesque for titles, IBM Plex Sans for text, IBM Plex Mono for facts (bundled, SIL OFL, licences in `android/licenses/`). Tokens and components in `android/.../ui/Theme.kt`. Every status is colour + glyph + word. Button labels never wrap: they shrink to 13sp at most.
-- Black floating island with three tabs: Today, History, Me (reps: Today, Class, Me), and the rep's round orange Start/Live button beside it.
+- Black floating island with three tabs: Today, History, Me (reps: Today, Class, Me), and the rep's round orange Find/Live button beside it. The rep's main button on Today is Start attendance (2026-12-13).
 - Tabs change by swiping or tapping; the island's highlight follows the finger. Logo: the radar's ring open at one corner, an orange square, and a student found in the gap (`LogoMark`, `ic_launcher_foreground`, `ic_notice`, and the email's `backend/scripts/email_logo.sh`: change together).
 - Phones get the `pilot` build (`:app:assemblePilot`): the debug app but not debuggable, so it runs smoothly. Heavy work (sound) never runs on the main thread.
 - Check in listens for Bluetooth and sound together, on its own page with a radar; the result floods the screen. The radar shows no distance or direction: phones cannot measure them.
@@ -105,6 +105,11 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Students with no school email can sign up (name, typed matric, any email, photo); the rep or an assistant approves once; refused or undecided after 30 days is deleted (ADR 0027).
 - Anyone in a class with no rep can declare themselves rep (no confirmation, owner's choice); the rep shares an invite link; admin removes false reps with `rep_codes.py remove` (ADR 0028).
 - Domain: attendanz.com.ng (WhoGoHost), DNS on Cloudflare. The test server is https://api.attendanz.com.ng, a named Cloudflare tunnel to the laptop (config in ~/.local/share/attendanz-dev/tunnel.yml, started by start.sh).
+
+## Screens (2026-12-13, owner's choices)
+- Settings (from Me): appearance (follow phone, light, dark), privacy and data, about and help.
+- Course set-up has the weekly timetable (Monday to Friday) and students only. Cancelling a lecture and adding a one-off lecture were removed from the app; a one-off is started as a session not on the timetable.
+- The two sound kinds show only after the info button next to Sound.
 
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.

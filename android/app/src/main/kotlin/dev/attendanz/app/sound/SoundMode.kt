@@ -33,6 +33,9 @@ enum class Tier(val wire: String, val label: String, val help: String) {
     ;
 
     companion object {
+        /** What a rep can pick. Tutorial is no longer offered; old sessions still show it. */
+        val offered = listOf(OPEN, LECTURE, TEST)
+
         fun fromWire(wire: String?): Tier = entries.firstOrNull { it.wire == wire } ?: LECTURE
     }
 }
