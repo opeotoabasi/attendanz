@@ -170,6 +170,10 @@ interface AttendanzApi {
     @GET("sessions/{id}/register.pdf")
     suspend fun sessionPdf(@Path("id") sessionId: String, @Query("absent") absent: Boolean = false): Response<ResponseBody>
 
+    /** The one-sheet register: every student by matric number, a tick for each class. */
+    @GET("courses/{id}/sheet.pdf")
+    suspend fun courseSheet(@Path("id") courseId: String, @Query("start") start: String? = null): Response<ResponseBody>
+
     @GET("courses/{id}/register.pdf")
     suspend fun coursePdf(
         @Path("id") courseId: String,

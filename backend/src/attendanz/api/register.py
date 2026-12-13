@@ -381,6 +381,33 @@ def course_register_pdf(
     return _pdf(data, f"{course.code}-attendance")
 
 
+@router.get("/courses/{course_id}/sheet.pdf")
+def course_sheet_pdf(
+    course_id: uuid.UUID,
+    user: CurrentUser,
+    db: DB,
+    clock: AppClock,
+    settings: AppSettings,
+    start: date | None = None,
+    end: date | None = None,
+) -> Response:
+    """The one-sheet register: every student by matric number, a tick for each class attended."""
+    course = require_course_runner(db, course_id, user)
+    if start is not None and end is not None and end < start:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "end is before start")
+    data = pdf.course_sheet_pdf(
+        db,
+        course,
+        get_class(db, course.class_id),
+        school=settings.school_name,
+        printed_by=user,
+        now=clock.now(),
+        start=start,
+        end=end,
+    )
+    return _pdf(data, f"{course.code}-sheet")
+
+
 @router.get("/courses/{course_id}/register.csv")
 def course_register_csv(course_id: uuid.UUID, user: CurrentUser, db: DB) -> Response:
     course = require_course_runner(db, course_id, user)

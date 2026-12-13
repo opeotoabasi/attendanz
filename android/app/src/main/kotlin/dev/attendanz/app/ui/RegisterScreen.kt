@@ -113,16 +113,20 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
     var includeAbsent by mutableStateOf(false)
     var everySheet by mutableStateOf(false)
 
+    /** A column per class with ticks, or each student's totals. */
+    var tickSheet by mutableStateOf(true)
+
     private suspend fun pdfBytes(wholeCourse: Boolean): ByteArray? = if (wholeCourse) {
         val id = course?.id ?: return null
-        download { c.api.coursePdf(id, range.start(todayInLagos()), everySheet, includeAbsent) }
+        val from = range.start(todayInLagos())
+        download { if (tickSheet) c.api.courseSheet(id, from) else c.api.coursePdf(id, from, everySheet, includeAbsent) }
     } else {
         val id = session?.sessionId ?: return null
         download { c.api.sessionPdf(id, includeAbsent) }
     }
 
     private fun pdfName(wholeCourse: Boolean): String =
-        if (wholeCourse) "${course?.code}-attendance" else "${course?.code}-${lagosDate(session?.startedAt ?: return "attendance")}"
+        if (wholeCourse) "${course?.code}-${if (tickSheet) "sheet" else "attendance"}" else "${course?.code}-${lagosDate(session?.startedAt ?: return "attendance")}"
 
     fun suggestedPdfName(wholeCourse: Boolean) = pdfName(wholeCourse) + ".pdf"
 
@@ -229,6 +233,11 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                     EmptyState(R.drawable.ic_document, "No attendance yet", "When you take attendance for this course, each class appears here.")
                 } else {
                     Section("Whole course") {
+                        SegmentedChoice(listOf("Tick sheet", "Totals"), if (vm.tickSheet) 0 else 1) { vm.tickSheet = it == 0 }
+                        Hint(
+                            if (vm.tickSheet) "Everyone by matric number, with a tick under each class they attended."
+                            else "How many classes each student attended, and the percentage.",
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PdfRange.entries.forEach { r ->
                                 FilterChip(
@@ -240,8 +249,10 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                                 )
                             }
                         }
-                        OptionRow("Add a sheet for every class", vm.everySheet) { vm.everySheet = it }
-                        OptionRow("List absent students on those sheets", vm.includeAbsent) { vm.includeAbsent = it }
+                        if (!vm.tickSheet) {
+                            OptionRow("Add a sheet for every class", vm.everySheet) { vm.everySheet = it }
+                            OptionRow("List absent students on those sheets", vm.includeAbsent) { vm.includeAbsent = it }
+                        }
                         PrimaryButton(onClick = { pdfCourse.launch(vm.suggestedPdfName(true)) }, enabled = !vm.busy, icon = R.drawable.ic_document, modifier = Modifier.fillMaxWidth()) {
                             ButtonLabel("Save PDF")
                         }

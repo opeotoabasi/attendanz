@@ -109,7 +109,7 @@ class _Numbered(Canvas):
         self.setFont(REGULAR, 8)
         self.setFillColor(GREY)
         self.setStrokeColor(RULE)
-        w, _ = A4
+        w, _ = self._pagesize
         self.line(18 * mm, 15 * mm, w - 18 * mm, 15 * mm)
         self.drawString(18 * mm, 10.5 * mm, self.footer)
         self.drawRightString(w - 18 * mm, 10.5 * mm, f"Page {self._pageNumber} of {total}")
@@ -169,6 +169,26 @@ def _when(db: Session, session: ClassSession) -> tuple[str, str | None]:
         )
     end = session.ended_at or session.expires_at
     return f"{_long(session.started_at)}, {_clock(session.started_at)} to {_clock(end)}", None
+
+
+def _signature() -> Table:
+    sign = Table(
+        [["Lecturer:", "", "Signature:", "", "Date:", ""]],
+        colWidths=[20 * mm, 50 * mm, 22 * mm, 40 * mm, 12 * mm, 28 * mm],
+    )
+    sign.setStyle(
+        TableStyle(
+            [
+                ("FONTNAME", (0, 0), (-1, -1), REGULAR),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("LINEBELOW", (1, 0), (1, 0), 0.5, INK),
+                ("LINEBELOW", (3, 0), (3, 0), 0.5, INK),
+                ("LINEBELOW", (5, 0), (5, 0), 0.5, INK),
+                ("TOPPADDING", (0, 0), (-1, -1), 14),
+            ]
+        )
+    )
+    return sign
 
 
 def _sheet(
@@ -244,36 +264,26 @@ def _sheet(
     summary += f"  ·  waiting to be confirmed {len(review)}" if review else ""
     summary += f"  ·  not accepted {len(refused)}" if refused else ""
     summary += f"  ·  absent {len(away)}"
-    sign = Table(
-        [["Lecturer:", "", "Signature:", "", "Date:", ""]],
-        colWidths=[20 * mm, 50 * mm, 22 * mm, 40 * mm, 12 * mm, 28 * mm],
-    )
-    sign.setStyle(
-        TableStyle(
-            [
-                ("FONTNAME", (0, 0), (-1, -1), REGULAR),
-                ("FONTSIZE", (0, 0), (-1, -1), 9),
-                ("LINEBELOW", (1, 0), (1, 0), 0.5, INK),
-                ("LINEBELOW", (3, 0), (3, 0), 0.5, INK),
-                ("LINEBELOW", (5, 0), (5, 0), 0.5, INK),
-                ("TOPPADDING", (0, 0), (-1, -1), 14),
-            ]
-        )
-    )
     story += [
         Spacer(1, 10),
         KeepTogether(
             [
                 Paragraph(summary, ParagraphStyle("sum", st["cell"], fontName=BOLD)),
                 Spacer(1, 6),
-                sign,
+                _signature(),
             ]
         ),
     ]
     return story
 
 
-def _build(story: list[Flowable], title: str, footer: str) -> bytes:
+def _build(
+    story: list[Flowable],
+    title: str,
+    footer: str,
+    pagesize: tuple[float, float] = A4,
+    margin: float = 18 * mm,
+) -> bytes:
     _register_fonts()
     buf = io.BytesIO()
 
@@ -283,9 +293,9 @@ def _build(story: list[Flowable], title: str, footer: str) -> bytes:
     Canvas_.footer = footer
     doc = SimpleDocTemplate(
         buf,
-        pagesize=A4,
-        leftMargin=18 * mm,
-        rightMargin=18 * mm,
+        pagesize=pagesize,
+        leftMargin=margin,
+        rightMargin=margin,
         topMargin=16 * mm,
         bottomMargin=22 * mm,
         title=title,
@@ -375,3 +385,155 @@ def course_pdf(
         for s in sessions:
             story += [PageBreak(), *_sheet(db, course, klass, s, school, absent)]
     return _build(story, f"{course.code} attendance summary", _footer(printed_by, now))
+
+
+# --- the one-sheet course register: a column for every class, a tick where they were there ---
+
+TICK = "tick"  # drawn as two strokes: not every PDF reader has a font with a tick in it
+_MARGIN = 12 * mm
+_NUMBER, _MATRIC, _NAME, _TOTAL, _PERCENT = 9 * mm, 31 * mm, 58 * mm, 11 * mm, 12 * mm
+_DAY = 7.5 * mm  # the narrowest a date column may be
+# Up to this many classes fit on an upright page; more turn the page sideways.
+PORTRAIT_CLASSES = int((A4[0] - 2 * _MARGIN - _NUMBER - _MATRIC - _NAME - _TOTAL - _PERCENT) / _DAY)
+LANDSCAPE_CLASSES = int(
+    (A4[1] - 2 * _MARGIN - _NUMBER - _MATRIC - _NAME - _TOTAL - _PERCENT) / _DAY
+)
+
+
+def _day_labels(sessions: list[ClassSession]) -> list[str]:
+    """ "3" over "Dec"; the time too when two classes fell on one day."""
+    days = [s.started_at.astimezone(WAT).date() for s in sessions]
+    labels = []
+    for s, day in zip(sessions, days, strict=True):
+        label = f"{day.day}\n{day:%b}"
+        if days.count(day) > 1:
+            label += f"\n{_clock(s.started_at)}"
+        labels.append(label)
+    return labels
+
+
+class _Tick(Flowable):
+    def __init__(self) -> None:
+        super().__init__()  # which sets the size to nothing: set ours after it
+        self.width = self.height = 3.2 * mm  # type: ignore[assignment]  # stubs say int
+
+    def wrap(self, *_: float) -> tuple[float, float]:
+        return self.width, self.height
+
+    def draw(self) -> None:
+        c, w, h = self.canv, self.width, self.height
+        c.setStrokeColor(INK)
+        c.setLineWidth(1.4)
+        c.setLineCap(1)
+        c.setLineJoin(1)
+        path = c.beginPath()
+        path.moveTo(0.08 * w, 0.48 * h)
+        path.lineTo(0.38 * w, 0.16 * h)
+        path.lineTo(0.95 * w, 0.88 * h)
+        c.drawPath(path)
+
+
+def _grid(rows: list[list[str]], widths: list[float], first_day: int, days: int) -> Table:
+    last_day = first_day + days - 1
+    cells: list[list[object]] = [list(rows[0])]
+    for row in rows[1:]:
+        cells.append(
+            [_Tick() if first_day <= c <= last_day and v == TICK else v for c, v in enumerate(row)]
+        )
+    t = Table(cells, colWidths=widths, repeatRows=1)
+    style = [
+        ("FONTNAME", (0, 0), (-1, -1), REGULAR),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("FONTNAME", (0, 0), (-1, 0), BOLD),
+        ("FONTSIZE", (0, 0), (-1, 0), 7.5),
+        ("LEADING", (0, 0), (-1, 0), 9),
+        ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("BACKGROUND", (0, 0), (-1, 0), INK),
+        ("LINEBELOW", (0, 0), (-1, 0), 1.5, ORANGE),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("GRID", (0, 1), (-1, -1), 0.4, RULE),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, BAND]),
+        ("ALIGN", (first_day, 0), (-1, -1), "CENTER"),
+    ]
+    t.setStyle(TableStyle(style))
+    return t
+
+
+def _fit(text: str, width: float) -> str:
+    """Cut a long name so it stays inside its column."""
+    if pdfmetrics.stringWidth(text, REGULAR, 8.5) <= width - 3 * mm:
+        return text
+    while text and pdfmetrics.stringWidth(text + "…", REGULAR, 8.5) > width - 3 * mm:
+        text = text[:-1]
+    return text + "…"
+
+
+def course_sheet_pdf(
+    db: Session,
+    course: Course,
+    klass: SchoolClass,
+    *,
+    school: str,
+    printed_by: User,
+    now: datetime,
+    start: date | None = None,
+    end: date | None = None,
+) -> bytes:
+    """Everyone on the course by matric number, one column a class, ticked where present.
+    More classes than one page holds carry on over further pages with the names repeated."""
+    _register_fonts()
+    st = _styles()
+    sessions = [
+        s
+        for s in held_sessions(db, course)
+        if (start is None or s.started_at.astimezone(WAT).date() >= start)
+        and (end is None or s.started_at.astimezone(WAT).date() <= end)
+    ]
+    students, checkins = register(db, course, sessions)
+    pagesize = A4 if len(sessions) <= PORTRAIT_CLASSES else (A4[1], A4[0])
+    per_page = PORTRAIT_CLASSES if pagesize == A4 else LANDSCAPE_CLASSES
+
+    story = _heading(klass, course, school)
+    title = f"Attendance sheet  ·  {len(students)} students  ·  "
+    title += "1 class" if len(sessions) == 1 else f"{len(sessions)} classes"
+    story.append(Paragraph(_esc(title), st["h2"]))
+    if not sessions:
+        story.append(Paragraph("No attendance was taken in this period.", st["note"]))
+        return _build(story, f"{course.code} attendance sheet", _footer(printed_by, now))
+
+    labels = _day_labels(sessions)
+    states = {u.id: [state_of(checkins.get((s.id, u.id))) for s in sessions] for u in students}
+    mark = {"present": TICK, "to_review": "?"}
+    for at in range(0, len(sessions), per_page):
+        days = labels[at : at + per_page]
+        last = at + per_page >= len(sessions)
+        head = ["S/N", "Matric no.", "Name", *days, *(["Total", "%"] if last else [])]
+        widths = [_NUMBER, _MATRIC, _NAME, *[_DAY] * len(days)]
+        widths += [_TOTAL, _PERCENT] if last else []
+        rows = [head]
+        for i, u in enumerate(students, 1):
+            row = [str(i), u.matric_no or "", _fit(u.name or u.email, _NAME)]
+            row += [mark.get(x, "") for x in states[u.id][at : at + per_page]]
+            if last:
+                n = states[u.id].count("present")
+                row += [str(n), f"{round(100 * n / len(sessions))}%"]
+            rows.append(row)
+        if at:
+            story += [PageBreak(), Paragraph(_esc(f"{course.code} (continued)"), st["h2"])]
+        story.append(_grid(rows, widths, 3, len(days)))
+    story += [
+        Spacer(1, 8),
+        KeepTogether(
+            [
+                Paragraph(
+                    "Ticked: present  ·  blank: absent  ·  ?: waiting for review, not counted",
+                    st["note"],
+                ),
+                _signature(),
+            ]
+        ),
+    ]
+    return _build(
+        story, f"{course.code} attendance sheet", _footer(printed_by, now), pagesize, _MARGIN
+    )

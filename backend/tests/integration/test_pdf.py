@@ -188,3 +188,56 @@ def test_department_name_is_saved_trimmed_and_can_be_cleared(api: Api, course: C
         ).status_code
         == 200
     )
+
+
+def _sheet_pdf(api: Api, course: Course, headers: dict[str, str]) -> bytes:
+    r = api.client.get(f"/courses/{course.id}/sheet.pdf", headers=headers)
+    assert r.status_code == 200, r.text
+    return r.content
+
+
+def _hold_classes(api: Api, course: Course, count: int) -> None:
+    for _ in range(count):
+        rep = api.sign_in(REP)  # a day has passed: the old access token has run out
+        session = start_session(api, course, rep)
+        r = api.client.post(f"/sessions/{session.id}/end", headers=rep)
+        assert r.status_code == 200, r.text
+        api.clock.advance(24 * 3600)
+
+
+def test_the_sheet_lists_everyone_by_matric_with_ticks(api: Api, course: Course) -> None:
+    _set_department(api, course, "Computer Science")
+    _attend(api, course)
+    data = _sheet_pdf(api, course, course.rep)
+    page = _text(data)
+    for expected in (
+        "Obafemi Awolowo University",
+        "Department of Computer Science",
+        "CSC401: Compilers",
+        "4 students",
+        "1 class",
+        "Total",
+        "Lecturer:",
+    ):
+        assert expected in page, expected
+    matrics = re.findall(r"CSC/2021/\d{3}", page)
+    assert matrics == sorted(matrics)
+    assert len(matrics) == 4
+    assert page.count("100%") == 2 and page.count("0%") >= 2
+    first = PdfReader(io.BytesIO(data)).pages[0].mediabox
+    assert first.width < first.height  # a few classes: upright
+
+
+def test_many_classes_turn_the_page_sideways_and_then_carry_on(api: Api, course: Course) -> None:
+    _hold_classes(api, course, 30)
+    data = _sheet_pdf(api, course, api.sign_in(REP))
+    first = PdfReader(io.BytesIO(data)).pages[0].mediabox
+    assert first.width > first.height
+    assert _pages(data) == 2
+    assert "CSC401 (continued)" in _text(data)
+    assert _text(data).count("CSC/2021/045") == 2  # the names are repeated
+
+
+def test_only_reps_and_assistants_get_the_sheet(api: Api, course: Course) -> None:
+    r = api.client.get(f"/courses/{course.id}/sheet.pdf", headers=api.sign_in(STUDENT))
+    assert r.status_code == 403

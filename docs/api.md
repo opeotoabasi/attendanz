@@ -59,6 +59,7 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/courses/{id}/register.csv` | rep, assistant | One row a student, one column a session, and totals |
 | GET | `/sessions/{id}/register.pdf` | rep, assistant | The printed sheet for one class (ADR 0021). `absent=true` lists absent students |
 | GET | `/courses/{id}/register.pdf` | rep, assistant | The course summary as PDF. `start=YYYY-MM-DD` and `end=` cut by Nigerian date; `detail=true` adds every class sheet; `absent=true` |
+| GET | `/courses/{id}/sheet.pdf` | rep, assistant | One-sheet register: a tick per student per class (ADR 0026) |
 | GET | `/reviews` | rep, assistant | Check-ins waiting for me, oldest first (not my own, nor those I marked unsure) |
 | GET | `/reviews/{checkin_id}/selfie` | rep, assistant | The selfie, if still kept |
 | POST | `/reviews/{checkin_id}` | rep, assistant | `{"verdict": "match" \| "no_match" \| "unsure"}` (ADR 0020) |
