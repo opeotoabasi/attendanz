@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     matric_format: str = "{dept}/{year}/{serial}"
     # The Android app file offered on a class's invite page (ADR 0028). Unset: no download.
     app_download_file: Path | None = None
+    # This server's own https address, for the button in the sign-in email (ADR 0029). Empty:
+    # the email has no button.
+    public_url: str = ""
+    # The Android app the sign-in page opens: the pilot build's id until there is a release.
+    app_package: str = Field("dev.attendanz.app.debug", pattern=r"^[A-Za-z0-9_.]+$")
     # Staff recognition is left out for now (2026-12-05): empty means no staff accounts.
     staff_email_domains: Annotated[list[str], NoDecode] = []
 
@@ -114,6 +119,8 @@ class Settings(BaseSettings):
                 raise ValueError("jwt_secret must be at least 32 characters in production")
             if not key:
                 raise ValueError("session_secret_key must be set in production")
+        if self.public_url and not self.public_url.startswith("https://"):
+            raise ValueError("public_url must start with https://")
         if self.smtp_host and not (
             self.smtp_username and self.smtp_password.get_secret_value() and self.mail_from
         ):

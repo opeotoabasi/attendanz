@@ -47,7 +47,12 @@ class AuthRepository(
     suspend fun requestCode(email: String, noSchoolEmail: Boolean = false) {
         val r = api { api.requestCode(EmailBody(email.trim().lowercase(), noSchoolEmail)) }
         if (!r.isSuccessful) throw ApiException(r.code(), r.errorMessage())
+        // A join request needs the form too, which is not kept: only sign-in is remembered.
+        store.setCodeAskedFor(email.trim().lowercase().takeUnless { noSchoolEmail }, System.currentTimeMillis())
     }
+
+    /** The address this phone asked a code for, if that was in the last few minutes. */
+    suspend fun codeAskedFor(): String? = store.codeAskedFor(System.currentTimeMillis())
 
     suspend fun verify(email: String, code: String, consent: Boolean): VerifyOutcome {
         val r = api { api.verifyCode(VerifyCodeBody(email.trim().lowercase(), code.trim(), consent)) }
@@ -55,6 +60,7 @@ class AuthRepository(
         val body = r.body()
         if (!r.isSuccessful || body == null) throw ApiException(r.code(), r.errorMessage())
         tokens.set(body)
+        store.setCodeAskedFor(null, 0)
         return VerifyOutcome.SignedIn(refreshProfile())
     }
 

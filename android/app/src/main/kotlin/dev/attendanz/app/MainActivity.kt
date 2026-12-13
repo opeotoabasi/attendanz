@@ -80,6 +80,14 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == ACTION_CHECK_IN) checkInAsked.value = true
+        takeCode(intent)
+    }
+
+    /** attendanz://signin/123456, from the page behind the sign-in email (ADR 0029). */
+    private fun takeCode(intent: Intent) {
+        val link = intent.data ?: return
+        if (intent.action != Intent.ACTION_VIEW || link.scheme != "attendanz" || link.host != "signin") return
+        container.codeFromLink.value = link.lastPathSegment
     }
 
     companion object {
@@ -110,13 +118,15 @@ class MainActivity : FragmentActivity() {
         // Not again when Android rebuilds the screen or it is reopened from the recent apps.
         val fromNotice = intent.action == ACTION_CHECK_IN && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         if (savedInstanceState == null && fromNotice) checkInAsked.value = true
+        val fresh = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        if (fresh) takeCode(intent)
         setContent {
             val theme by container.theme.collectAsStateWithLifecycle()
             AttendanzTheme(theme) {
                 Surface(Modifier.fillMaxSize()) {
                     val vm = viewModel { MainViewModel(container) }
-                    // The radar plays once, when the app is opened; never in the way of a notice.
-                    var opened by rememberSaveable { mutableStateOf(checkInAsked.value) }
+                    // The radar plays once, when the app is opened; never in the way of a notice or a link.
+                    var opened by rememberSaveable { mutableStateOf(checkInAsked.value || container.codeFromLink.value != null) }
                     if (!opened) OpeningScreen(ready = vm.screen != Screen.Loading) { opened = true }
                     when (val s = vm.screen) {
                         Screen.Loading -> if (opened) {

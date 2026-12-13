@@ -53,7 +53,8 @@ fun PrivacyScreen(onBack: () -> Unit) {
         }
         Section("Others who handle some of it") {
             Text(
-                "Brevo, in France, sends your sign-in code, so it receives your email address.\n\n" +
+                "Brevo, in France, sends your sign-in code, so it receives your email address. " +
+                    "If you tap the button in that email, it also sees when.\n\n" +
                     "If you turn on class notifications, Google delivers them: it receives an ID for " +
                     "your phone, and the course and closing time of each notice.",
                 style = MaterialTheme.typography.bodyMedium,

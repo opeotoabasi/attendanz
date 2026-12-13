@@ -31,6 +31,8 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         val BROADCAST_LABEL = stringPreferencesKey("broadcast_label")
         val SOUND_MODE = stringPreferencesKey("sound_mode")
         val THEME = stringPreferencesKey("theme")
+        val ASKED_EMAIL = stringPreferencesKey("code_asked_for")
+        val ASKED_AT = longPreferencesKey("code_asked_at")
         val NOTICES = stringPreferencesKey("class_notices")
     }
 
@@ -128,6 +130,18 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         p.remove(K.PROFILE)
         p.remove(K.BROADCAST_SESSION)
         p.remove(K.BROADCAST_LABEL)
+        p.remove(K.ASKED_EMAIL)
+    }
+
+    /** The address a sign-in code was asked for, while that code can still work (ADR 0029). */
+    suspend fun codeAskedFor(now: Long): String? {
+        val p = ds.data.first()
+        return p[K.ASKED_EMAIL]?.takeIf { now - (p[K.ASKED_AT] ?: 0L) in 0..15 * 60_000L }
+    }
+
+    suspend fun setCodeAskedFor(email: String?, now: Long) = ds.edit { p ->
+        if (email == null) p.remove(K.ASKED_EMAIL) else p[K.ASKED_EMAIL] = email
+        p[K.ASKED_AT] = now
     }
 
     /** Whether this phone plays the sound token while broadcasting: "off", "near" or "audible". */

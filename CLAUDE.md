@@ -110,6 +110,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Settings (from Me): appearance (follow phone, light, dark), privacy and data, about and help.
 - Course set-up has the weekly timetable (Monday to Friday) and students only. Cancelling a lecture and adding a one-off lecture were removed from the app; a one-off is started as a session not on the timetable.
 - The two sound kinds show only after the info button next to Sound.
+- The sign-in email has a "Use this code" button to a page that copies the code or signs in the phone that asked for it (ADR 0029).
 
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.

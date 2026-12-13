@@ -97,7 +97,14 @@ def test_themed_email_carries_its_own_logo() -> None:
     (logo,) = [p for p in msg.walk() if p.get_content_type() == "image/png"]
     assert logo.get_content().startswith(b"\x89PNG")
     assert f'src="cid:{logo["Content-ID"][1:-1]}"' in html
-    assert "http" not in html  # nothing is fetched or linked: no tracking, no dead server
+    assert "http" not in html  # no server address set: nothing is fetched or linked
+
+
+def test_button_carries_the_code_where_our_server_never_sees_it() -> None:
+    msg = code_message("a@b.example", "c@d.example", "123456", 10, "https://api.example.test/")
+    html = _part(msg, "html")
+    assert html.count("http") == 1  # the button, and nothing fetched
+    assert 'href="https://api.example.test/code#123456"' in html
 
 
 @pytest.mark.parametrize("step", ["starttls", "login", "send"])

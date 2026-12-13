@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dev.attendanz.app.AppContainer
 import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.MeDto
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -32,6 +33,11 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch {
             c.load()
             if (!c.tokens.signedIn) toSignIn() else screen = homeFromCacheOrServer()
+            // Only once the screen is known. Someone already signed in has no use for a code.
+            c.codeFromLink.filterNotNull().collect { code ->
+                c.codeFromLink.value = null
+                if (screen == Screen.SignIn) signIn.useCode(code)
+            }
         }
         viewModelScope.launch { c.signedOut.collect { toSignIn() } }
     }

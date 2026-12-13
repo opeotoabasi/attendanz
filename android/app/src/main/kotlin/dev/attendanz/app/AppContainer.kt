@@ -90,6 +90,9 @@ class AppContainer(val app: Application) {
         scope.launch { store.setSoundMode(mode.wire) }
     }
 
+    /** A sign-in code that arrived by link, until the sign-in screen takes it (ADR 0029). */
+    val codeFromLink = MutableStateFlow<String?>(null)
+
     val theme = MutableStateFlow(ThemeMode.SYSTEM)
 
     fun setTheme(mode: ThemeMode) {

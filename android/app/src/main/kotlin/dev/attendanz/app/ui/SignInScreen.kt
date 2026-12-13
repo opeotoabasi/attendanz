@@ -113,7 +113,24 @@ class SignInState(
         code = ""
     }
 
-    fun verify() = run {
+    fun verify() = run { check() }
+
+    /**
+     * A code handed over by the sign-in email's page (ADR 0029). Taken only if this phone asked
+     * for one, so a link from someone else cannot sign it in to their account. A new account
+     * still has to agree to the data text first.
+     */
+    fun useCode(fromLink: String) = run {
+        if (fromLink.length != 6 || !fromLink.all(Char::isDigit)) return@run
+        if (!codeSent) {
+            email = auth.codeAskedFor() ?: throw ApiException(null, "Ask for a code on this phone first.")
+            codeSent = true
+        }
+        code = fromLink
+        if (!joining && (!consentNeeded || consentGiven)) check()
+    }
+
+    private suspend fun check() {
         when (val r = auth.verify(email, code, consent = consentNeeded && consentGiven)) {
             VerifyOutcome.ConsentRequired -> consentNeeded = true
             is VerifyOutcome.SignedIn -> onSignedIn(r.me)

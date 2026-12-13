@@ -28,13 +28,14 @@ Every item the system collects is listed here with its reason and how long it is
 
 | Provider | What it receives | Why | Where | Notes |
 |---|---|---|---|---|
-| Brevo (email, ADR 0012) | School email address, 6-digit sign-in code | Deliver the sign-in code | France (EU): a transfer outside Nigeria; state it in the privacy notice | Code expires in 10 minutes. Brevo keeps its own delivery logs under its terms |
+| Brevo (email, ADR 0012) | School email address, 6-digit sign-in code; if the email's button is tapped, when it was tapped and the IP address of that tap (link tracking, which we cannot turn off) | Deliver the sign-in code | France (EU): a transfer outside Nigeria; state it in the privacy notice | Code expires in 10 minutes. Brevo keeps its own delivery logs under its terms |
 | Google (Firebase Cloud Messaging, ADR 0022) | The installation id, IP address and app details of phones whose owner asked to be notified; for each notice: course code and title, session id, closing time | Deliver "a class has opened" | Outside Nigeria (to confirm where); state it in the privacy notice | Opt-in. No name, email or matric number. Turning it off deletes the id at Google |
 
 ## On the student's phone (Android app)
 
 | Data | Why | Kept for |
 |---|---|---|
+| Email address a sign-in code was asked for | So the email's button can finish that sign-in (ADR 0029) | Until signed in, at most 15 minutes of use |
 | Refresh token (encrypted with an Android Keystore key), access token (memory only) | Stay signed in | Until sign-out or expiry |
 | Profile (email, matric number, role) | Show who is signed in | Until sign-out |
 | Device id and the check-in key (the key never leaves secure hardware) | Sign check-ins | Until the phone is set up again |

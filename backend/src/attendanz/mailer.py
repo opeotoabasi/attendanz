@@ -62,10 +62,23 @@ class MemoryMailer:
         self.sent[email] = code
 
 
-def _code_html(code: str, minutes: int, logo_cid: str) -> str:
+def _code_html(code: str, minutes: int, logo_cid: str, link: str) -> str:
     """Tables and inline styles only: that is what email clients keep."""
     code = escape(code)
     table = 'role="presentation" cellpadding="0" cellspacing="0" border="0"'
+    button = (
+        ""
+        if not link
+        else f"""
+<table {table} style="margin:20px auto 0;">
+<tr><td align="center" bgcolor="{_SIGNAL}" style="background-color:{_SIGNAL};border-radius:14px;">
+<a href="{escape(link)}" style="display:inline-block;padding:14px 34px;font:bold 16px/20px \
+{_SANS};color:{_INK};text-decoration:none;">Use this code</a>
+</td></tr>
+</table>
+<p style="margin:10px 0 0;font:13px/20px {_SANS};color:{_INK_SOFT};">Copy it, or sign in on \
+your phone.</p>"""
+    )
     return f"""\
 <!DOCTYPE html>
 <html lang="en">
@@ -96,7 +109,7 @@ to continue.</p>
 style="background-color:{_TINT};border-radius:14px;padding:16px 20px 16px 28px;">
 <span style="font:bold 36px/44px {_MONO};letter-spacing:8px;color:{_INK};">{code}</span>
 </td></tr>
-</table>
+</table>{button}
 <p style="margin:24px 0 0;font:13px/20px {_MONO};color:{_INK_SOFT};">Works once, for \
 {minutes} minutes.</p>
 <p style="margin:24px 0 0;padding-top:20px;border-top:1px solid {_HAIRLINE};\
@@ -113,7 +126,9 @@ Attendanz &middot; Right place. Right person.</td></tr>
 """
 
 
-def code_message(sender: str, email: str, code: str, minutes: int) -> EmailMessage:
+def code_message(
+    sender: str, email: str, code: str, minutes: int, public_url: str = ""
+) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = sender
     msg["To"] = email
@@ -126,7 +141,9 @@ def code_message(sender: str, email: str, code: str, minutes: int) -> EmailMessa
         "email: nobody can sign in without the code.\n"
     )
     logo_cid = make_msgid(domain=domain)
-    msg.add_alternative(_code_html(code, minutes, logo_cid[1:-1]), subtype="html")
+    # After the "#" the code is not sent to our server, so it cannot reach a log there.
+    link = f"{public_url.rstrip('/')}/code#{code}" if public_url else ""
+    msg.add_alternative(_code_html(code, minutes, logo_cid[1:-1], link), subtype="html")
     themed = msg.get_body(preferencelist=("html",))
     assert themed is not None  # noqa: S101 - added on the line above
     themed.add_related(
@@ -150,16 +167,18 @@ class SmtpMailer:
         sender: str,
         *,
         code_minutes: int,
+        public_url: str = "",
         timeout: float = 15.0,
     ) -> None:
         self.host, self.port = host, port
         self.username, self._password = username, password
         self.sender = sender
         self.code_minutes = code_minutes
+        self.public_url = public_url
         self.timeout = timeout
 
     def send_code(self, email: str, code: str) -> None:
-        msg = code_message(self.sender, email, code, self.code_minutes)
+        msg = code_message(self.sender, email, code, self.code_minutes, self.public_url)
         try:
             with smtplib.SMTP(self.host, self.port, timeout=self.timeout) as smtp:
                 smtp.starttls(context=ssl.create_default_context())

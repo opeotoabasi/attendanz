@@ -11,6 +11,7 @@ from attendanz.api import (
     auth,
     checkins,
     classes,
+    code_page,
     courses,
     devices,
     health,
@@ -54,6 +55,7 @@ def create_app(
                 settings.smtp_password.get_secret_value(),
                 settings.mail_from,
                 code_minutes=settings.otp_minutes,
+                public_url=settings.public_url,
             )
         elif settings.env == "production":
             raise RuntimeError("no email provider configured (ATTENDANZ_SMTP_HOST)")
@@ -100,6 +102,7 @@ def create_app(
     for module in (
         health,
         invite,
+        code_page,
         auth,
         devices,
         classes,
