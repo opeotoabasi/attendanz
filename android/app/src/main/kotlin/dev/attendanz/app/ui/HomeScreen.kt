@@ -402,17 +402,16 @@ fun HistoryTab(checkin: CheckinViewModel) {
     CheckinHistory(checkin)
 }
 
-/** Me: the account, the class, this phone, the photo, and testing tools. */
+/** Me: the account, the class, this phone, the photo, and the way to Settings. */
 @Composable
 fun MeTab(
     vm: HomeViewModel,
     klass: ClassViewModel,
     photo: PhotoViewModel,
-    notices: NoticesViewModel,
     onWeek: () -> Unit,
     onTakePhoto: () -> Unit,
+    onSettings: () -> Unit,
     onSignOut: () -> Unit,
-    extra: @Composable () -> Unit,
 ) {
     Text("Me", style = PageTitle)
     GroupCard {
@@ -432,11 +431,10 @@ fun MeTab(
         }
         GroupLabel("This phone")
         DeviceSection(vm)
-        NoticesRow(notices)
         GroupLabel("Your photo")
         PhotoSection(photo, consented = vm.consentCurrent, onTake = onTakePhoto)
     }
-    extra()
+    GroupCard { ListRow("Settings", subtitle = "Appearance, privacy and help", leading = { IconBadge(R.drawable.ic_settings) }, onClick = onSettings) }
     SignOutButton(onSignOut)
 }
 

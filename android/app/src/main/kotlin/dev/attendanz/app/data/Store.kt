@@ -30,6 +30,7 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         val BROADCAST_SESSION = stringPreferencesKey("broadcast_session_id")
         val BROADCAST_LABEL = stringPreferencesKey("broadcast_label")
         val SOUND_MODE = stringPreferencesKey("sound_mode")
+        val THEME = stringPreferencesKey("theme")
         val NOTICES = stringPreferencesKey("class_notices")
     }
 
@@ -133,4 +134,9 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
     suspend fun soundMode(): String? = ds.data.first()[K.SOUND_MODE]
 
     suspend fun setSoundMode(mode: String) = ds.edit { p -> p[K.SOUND_MODE] = mode }
+
+    /** "system", "light" or "dark". It is the phone's, not the account's: sign-out keeps it. */
+    suspend fun theme(): String? = ds.data.first()[K.THEME]
+
+    suspend fun setTheme(mode: String) = ds.edit { p -> p[K.THEME] = mode }
 }

@@ -277,4 +277,13 @@ class ScreenshotTest {
             }
         }
     }
+
+    @Test
+    fun settings() = shot("23-settings") { SettingsScreen(ThemeMode.SYSTEM, {}, noop, noop, noop) }
+
+    @Test
+    fun privacy() = shot("24-privacy", dark = true) { PrivacyScreen(noop) }
+
+    @Test
+    fun about() = shot("25-about") { AboutScreen(noop) }
 }

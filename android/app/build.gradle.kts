@@ -85,6 +85,8 @@ android {
     }
     // Plain HTTP to this phone's own loopback address, as in debug.
     sourceSets.getByName("pilot").res.directories.add("src/debug/res")
+    // The font and icon licences travel with the app; About shows them.
+    sourceSets.getByName("main").assets.directories.add("../licenses")
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }

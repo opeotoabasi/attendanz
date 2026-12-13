@@ -11,6 +11,7 @@ import dev.attendanz.app.checkin.isOnline
 import dev.attendanz.app.data.Store
 import dev.attendanz.app.device.DeviceRepository
 import dev.attendanz.app.sound.SoundMode
+import dev.attendanz.app.ui.ThemeMode
 import dev.attendanz.app.ui.PdfFiles
 import dev.attendanz.app.security.BiometricSigner
 import dev.attendanz.app.security.DeviceKeyManager
@@ -89,6 +90,13 @@ class AppContainer(val app: Application) {
         scope.launch { store.setSoundMode(mode.wire) }
     }
 
+    val theme = MutableStateFlow(ThemeMode.SYSTEM)
+
+    fun setTheme(mode: ThemeMode) {
+        theme.value = mode
+        scope.launch { store.setTheme(mode.wire) }
+    }
+
     val keys = DeviceKeyManager(app)
     val foreground = ForegroundActivity()
     val devices = DeviceRepository(api, keys, store)
@@ -140,5 +148,6 @@ class AppContainer(val app: Application) {
         clock.restore(savedOffset)
         tokens.refresh = store.refreshToken()
         soundMode.value = SoundMode.fromWire(store.soundMode())
+        theme.value = ThemeMode.fromWire(store.theme())
     }
 }

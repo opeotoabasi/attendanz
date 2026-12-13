@@ -1,6 +1,10 @@
 package dev.attendanz.app.ui
 
+import android.app.Activity
 import android.provider.Settings
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -222,13 +226,38 @@ private val AppShapes = Shapes(
 /** True when the person has turned animations off (Settings → Accessibility). */
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
+/** The person's choice in Settings; kept on the phone. */
+enum class ThemeMode(val wire: String, val label: String) {
+    SYSTEM("system", "Follow phone"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark");
+
+    companion object {
+        fun fromWire(wire: String?): ThemeMode = entries.firstOrNull { it.wire == wire } ?: SYSTEM
+    }
+}
+
 @Composable
-fun AttendanzTheme(content: @Composable () -> Unit) {
+fun AttendanzTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val reduced = remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
-    val dark = isSystemInDarkTheme()
+    val dark = when (mode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    // The status and navigation bar icons follow the app's colours, not the phone's.
+    val view = LocalView.current
+    DisposableEffect(dark) {
+        (view.context as? Activity)?.window?.let { window ->
+            val bars = WindowCompat.getInsetsController(window, view)
+            bars.isAppearanceLightStatusBars = !dark
+            bars.isAppearanceLightNavigationBars = !dark
+        }
+        onDispose {}
+    }
     val colors = if (dark) DarkColors else LightColors
     MaterialTheme(colorScheme = scheme(colors, dark), typography = Type, shapes = AppShapes) {
         CompositionLocalProvider(LocalAppColors provides colors, LocalReducedMotion provides reduced, content = content)

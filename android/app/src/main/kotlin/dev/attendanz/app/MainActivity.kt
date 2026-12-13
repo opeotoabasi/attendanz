@@ -65,6 +65,11 @@ import dev.attendanz.app.ui.QrShowScreen
 import dev.attendanz.app.ui.RunnerViewModel
 import dev.attendanz.app.ui.Screen
 import dev.attendanz.app.ui.SignInScreen
+import dev.attendanz.app.ui.AboutScreen
+import dev.attendanz.app.ui.GroupLabel
+import dev.attendanz.app.ui.NoticesRow
+import dev.attendanz.app.ui.PrivacyScreen
+import dev.attendanz.app.ui.SettingsScreen
 import dev.attendanz.app.ui.SoundTestCard
 
 // FragmentActivity, because BiometricPrompt needs one.
@@ -106,7 +111,8 @@ class MainActivity : FragmentActivity() {
         val fromNotice = intent.action == ACTION_CHECK_IN && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         if (savedInstanceState == null && fromNotice) checkInAsked.value = true
         setContent {
-            AttendanzTheme {
+            val theme by container.theme.collectAsStateWithLifecycle()
+            AttendanzTheme(theme) {
                 Surface(Modifier.fillMaxSize()) {
                     val vm = viewModel { MainViewModel(container) }
                     // The radar plays once, when the app is opened; never in the way of a notice.
@@ -135,8 +141,8 @@ class MainActivity : FragmentActivity() {
                             val review = viewModel(key = "review-" + s.me.id) { ReviewViewModel(container) }
                             val register = viewModel(key = "register-" + s.me.id) { RegisterViewModel(container) }
                             // Pages: "home" (the tabs), "finding", "waiting", "live", "week", "history", "class",
-                            // "course:<id>", "qr-show", "qr-scan", "register", "review" or "my-photo". No
-                            // navigation library.
+                            // "course:<id>", "qr-show", "qr-scan", "register", "review", "my-photo",
+                            // "settings", "privacy" or "about". No navigation library.
                             var page by rememberSaveable { mutableStateOf("home") }
                             var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
                             var findMode by rememberSaveable { mutableStateOf(FindMode.NONE) }
@@ -152,6 +158,8 @@ class MainActivity : FragmentActivity() {
                                     page = "home"
                                 } else if (page == "qr-show") {
                                     page = "live"
+                                } else if (page == "privacy" || page == "about") {
+                                    page = "settings"
                                 } else {
                                     runner.refresh()
                                     page = "home"
@@ -227,6 +235,22 @@ class MainActivity : FragmentActivity() {
                                     CourseScreen(course, onBack = back)
                                 }
                                 page == "history" -> HistoryScreen(checkin, onBack = back)
+                                page == "settings" -> SettingsScreen(
+                                    theme,
+                                    onTheme = container::setTheme,
+                                    onPrivacy = { page = "privacy" },
+                                    onAbout = { page = "about" },
+                                    onBack = back,
+                                    notices = {
+                                        if (s.me.isStudent && notices.available) {
+                                            GroupLabel("Notifications")
+                                            NoticesRow(notices)
+                                        }
+                                    },
+                                    extra = { if (home.consentCurrent) SoundTestCard { AndroidSoundIn(container.app) } },
+                                )
+                                page == "privacy" -> PrivacyScreen(onBack = back)
+                                page == "about" -> AboutScreen(onBack = back)
                                 else -> {
                                     var sheet by rememberSaveable { mutableStateOf(false) }
                                     val runs = klass.klass?.runs == true
@@ -280,13 +304,11 @@ class MainActivity : FragmentActivity() {
                                             )
                                             Tab.HISTORY -> HistoryTab(checkin)
                                             Tab.ME -> MeTab(
-                                                home, klass, photo, notices,
+                                                home, klass, photo,
                                                 onWeek = { page = "week" },
                                                 onTakePhoto = { page = "my-photo" },
+                                                onSettings = { page = "settings" },
                                                 onSignOut = vm::signOut,
-                                                extra = {
-                                                    if (home.consentCurrent) SoundTestCard { AndroidSoundIn(container.app) }
-                                                },
                                             )
                                         }
                                     }
