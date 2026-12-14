@@ -38,6 +38,8 @@ class Verified:
     amount: float
     currency: str
     domain: str  # "test" or "live"
+    # How it was paid ("card", ...). Empty on a payment nobody has made.
+    channel: str = ""
 
 
 class Novac(Protocol):
@@ -125,6 +127,7 @@ class HttpNovac:
                 amount=float(data["amount"]),
                 currency=str(data["currency"]).upper(),
                 domain=str(data.get("domain") or "").lower(),
+                channel=str(data.get("channel") or "").lower(),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise NovacError("unexpected payment details") from exc

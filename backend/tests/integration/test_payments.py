@@ -55,6 +55,7 @@ class FakeNovac:
             "amount": old.amount,
             "currency": old.currency,
             "domain": old.domain,
+            "channel": "card" if status == "successful" else "",
         }
         fields.update(changes)
         self.answers[ref] = Verified(**fields)  # type: ignore[arg-type]
@@ -241,3 +242,18 @@ def test_unknown_plans_and_too_many_attempts_are_refused(
     for _ in range(10):
         _pay(api, student)
     assert api.client.post("/payments", json={"plan": "half"}, headers=student).status_code == 409
+
+
+def test_successful_with_no_way_of_paying_is_not_paid(
+    api: Api, course: Course, novac: FakeNovac
+) -> None:
+    """What Novac's test mode says about a payment nobody has made."""
+    student = api.sign_in(STUDENT)
+    _end_trial(api, STUDENT, at_days=-1)
+    ref = _pay(api, student)
+    novac.set(ref, "successful", channel="")
+    _webhook(api, ref)
+    assert _plan(api, student)["state"] == "expired"
+    assert api.client.get(f"/payments/{ref}", headers=student).json()["status"] == "pending"
+    novac.set(ref, "successful")  # now really paid, by card
+    assert _plan(api, student)["state"] == "paid"

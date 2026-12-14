@@ -21,6 +21,9 @@ Date: 2026-12-14. Status: accepted (owner).
 - A payment counts only when Novac's verify call says `successful` for our reference, the
   same amount, NGN, and the domain of our keys (test keys never grant from live and the
   reverse). The return address and the webhook body are never believed.
+  It must also record how it was paid (`channel`): on 2026-12-14 Novac's test mode reported a
+  payment as `successful` (code 00) the moment it was started, with no channel and nobody
+  having paid. Without this rule every student could have had a plan for nothing.
 - Webhooks are taken only from Novac's published address (18.233.137.110; Novac signs
   nothing), read from CF-Connecting-IP behind the Cloudflare tunnel, and only make us ask Novac.
 - A period is set once per payment, under a row lock, however often we are told.

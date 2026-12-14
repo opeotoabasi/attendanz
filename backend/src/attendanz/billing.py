@@ -165,7 +165,12 @@ def settle(db: Session, novac: Novac, reference: str, now: datetime) -> Payment 
         payment.status = "mismatch"
         payment.verified_at = now
         return payment
-    if verified.status == PAID and payment.period_end is None:
+    status = verified.status
+    # Novac's test mode reports a payment as successful as soon as it is started, before anyone
+    # has paid (seen 2026-12-14). Such a one records no way of paying, so it is still pending.
+    if status == PAID and not verified.channel:
+        status = "pending"
+    if status == PAID and payment.period_end is None:
         # Lock the student, so two payments confirmed at once queue one after the other.
         user = db.get(User, payment.user_id, with_for_update=True)
         assert user is not None  # noqa: S101 - the foreign key guarantees it
@@ -173,7 +178,7 @@ def settle(db: Session, novac: Novac, reference: str, now: datetime) -> Payment 
         payment.period_start = start
         payment.period_end = start + timedelta(days=PLANS[payment.plan].days)
         log.info("payment granted reference=%s user_id=%s", reference, user.id)
-    payment.status = verified.status
+    payment.status = status
     payment.verified_at = now
     return payment
 
