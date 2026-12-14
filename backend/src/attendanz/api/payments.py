@@ -59,6 +59,8 @@ class MyPlanOut(BaseModel):
     # The latest payment, if it was started and we have not seen it paid: the app offers
     # "I have paid" for it.
     unfinished: str | None = None
+    # Test keys: no real money moves, and the app says so.
+    test_mode: bool = False
 
 
 def _payment_out(p: Payment) -> PaymentOut:
@@ -93,6 +95,7 @@ def my_plan(user: CurrentUser, db: DB, clock: AppClock, novac: AppNovac) -> MyPl
         plans=[PlanOut(id=p.id, label=p.label, amount=p.amount) for p in billing.PLANS.values()],
         payments=[_payment_out(p) for p in payments],
         unfinished=billing.unfinished(db, user.id, now) if novac is not None else None,
+        test_mode=novac is not None and novac.domain == "test",
     )
 
 

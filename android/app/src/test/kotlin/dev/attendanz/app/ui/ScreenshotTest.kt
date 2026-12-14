@@ -322,7 +322,7 @@ class ScreenshotTest {
 
     @Test
     fun transferScreen() = shot("30-transfer") {
-        TransferScreen(dev.attendanz.app.net.TransferDto("United Bank for Africa", "3547762513", "Ada Okutade", 300.0, 20), 1_180_000, false, null, noop, noop, noop)
+        TransferScreen(dev.attendanz.app.net.TransferDto("United Bank for Africa", "3547762513", "Ada Okutade", 300.0, 20), 1_180_000, false, null, noop, noop, noop, testMode = true)
     }
 
     @Test
@@ -331,5 +331,5 @@ class ScreenshotTest {
     }
 
     @Test
-    fun ussdCode() = shot("32-ussd-code") { UssdScreen(emptyList(), "Test Bank 1", "*123*1#", false, null, {}, {}, noop, noop, noop) }
+    fun ussdCode() = shot("32-ussd-code") { UssdScreen(emptyList(), "Test Bank 1", "*123*1#", false, null, {}, {}, noop, noop, noop, testMode = true) }
 }

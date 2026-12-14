@@ -157,3 +157,12 @@ dependencies {
     testImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// Every pilot build becomes the one the download page offers (backend api/download.py).
+val publishApk = tasks.register<Copy>("publishApk") {
+    dependsOn("packagePilot")
+    from(layout.buildDirectory.file("outputs/apk/pilot/app-pilot.apk"))
+    into(rootProject.layout.projectDirectory.dir("../dist"))
+    rename { "attendanz.apk" }
+}
+tasks.matching { it.name == "assemblePilot" }.configureEach { finalizedBy(publishApk) }

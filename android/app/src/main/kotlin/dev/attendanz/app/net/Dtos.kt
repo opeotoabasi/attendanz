@@ -462,6 +462,8 @@ data class MyPlanDto(
     val payments: List<PaymentDto> = emptyList(),
     /** A payment started and not yet seen paid: offer "I have paid". */
     val unfinished: String? = null,
+    /** Test keys on the server: no real money moves, and the screens say so. */
+    @SerialName("test_mode") val testMode: Boolean = false,
 )
 
 /** [method] is "page" (Novac's page), "transfer" or "ussd" (our own screens). */

@@ -63,3 +63,8 @@ student's name and email, and handles the payment itself. See docs/data-inventor
 Novac charges a saved naira card again through a "payment link recurring" set up on its
 dashboard. It needs finished KYC, their support to switch it on, and works with cards only.
 Until then a reminder shows 14 days before the end, and paying early adds on.
+
+## Demo (test keys)
+`GET /me/plan` says `test_mode`. The transfer and USSD screens then say no real money moves,
+warn against sending any or pressing call, and end with **Simulate payment**, which asks Novac
+(its test mode then reports the payment as made). With live keys none of this shows.

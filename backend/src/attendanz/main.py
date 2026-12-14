@@ -14,6 +14,7 @@ from attendanz.api import (
     code_page,
     courses,
     devices,
+    download,
     health,
     invite,
     notifications,
@@ -112,6 +113,7 @@ def create_app(
     for module in (
         health,
         invite,
+        download,
         code_page,
         auth,
         devices,

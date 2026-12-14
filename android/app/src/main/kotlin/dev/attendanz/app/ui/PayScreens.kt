@@ -54,7 +54,8 @@ fun PayFlow(vm: PlanViewModel, returnUrl: String) {
                 millisLeft = saved.expiresAtMillis - ticking(1_000),
                 busy = vm.busy,
                 message = vm.message,
-                onPaid = { vm.confirm(saved.reference) },
+                testMode = vm.testMode,
+                onPaid = { if (vm.testMode) vm.simulate(saved.reference) else vm.confirm(saved.reference) },
                 onNewNumber = { vm.pay(saved.plan, PayWay.TRANSFER) },
                 onBack = vm::leaveCheckout,
             )
@@ -70,7 +71,8 @@ fun PayFlow(vm: PlanViewModel, returnUrl: String) {
                 message = vm.message,
                 onBank = vm::chooseBank,
                 onDial = { if (!openDialler(context, it)) vm.say("This phone has no dialler. Dial the code from another phone.") },
-                onPaid = { paying.reference?.let(vm::confirm) },
+                testMode = vm.testMode,
+                onPaid = { paying.reference?.let { if (vm.testMode) vm.simulate(it) else vm.confirm(it) } },
                 onRetry = { vm.loadBanks() },
                 onBack = back,
             )
@@ -109,12 +111,14 @@ fun TransferScreen(
     onPaid: () -> Unit,
     onNewNumber: () -> Unit,
     onBack: () -> Unit,
+    testMode: Boolean = false,
 ) {
     val context = LocalContext.current
     var copied by remember(transfer.accountNumber) { mutableStateOf(false) }
     val expired = millisLeft <= 0
     Page("Bank transfer", onBack) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = App.colors.signal, trackColor = App.colors.sunken)
+        if (testMode) TestModeNotice("Do not send money to this number.")
         Section("") {
             Mono("Send exactly", caps = true)
             Text(naira(transfer.amount), style = MaterialTheme.typography.displayMedium)
@@ -141,7 +145,9 @@ fun TransferScreen(
         } else {
             Hint("Pay from your bank app, then come back. This number works once, for ${clockLeft(millisLeft)} more.")
         }
-        PrimaryButton(onClick = onPaid, enabled = !busy, modifier = Modifier.fillMaxWidth()) { ButtonLabel("I have paid") }
+        PrimaryButton(onClick = onPaid, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            ButtonLabel(if (testMode) "Simulate payment" else "I have paid")
+        }
         message?.let { Notice(it, NoticeKind.INFO) }
     }
 }
@@ -158,9 +164,11 @@ fun UssdScreen(
     onPaid: () -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit,
+    testMode: Boolean = false,
 ) {
     Page("USSD code", onBack, subtitle = bank) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = App.colors.signal, trackColor = App.colors.sunken)
+        if (testMode) TestModeNotice("The code is not real: do not press call.")
         if (dial != null) {
             Section("") {
                 Mono("Dial this on the phone with your bank number", caps = true)
@@ -168,7 +176,9 @@ fun UssdScreen(
             }
             PrimaryButton(onClick = { onDial(dial) }, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Dial") }
             Hint("Follow your bank's steps, then come back.")
-            SecondaryButton(onClick = onPaid, enabled = !busy, modifier = Modifier.fillMaxWidth()) { ButtonLabel("I have paid") }
+            SecondaryButton(onClick = onPaid, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                ButtonLabel(if (testMode) "Simulate payment" else "I have paid")
+            }
         } else {
             Hint("Choose your bank. USSD needs no data.")
             if (!banks.isNullOrEmpty()) {
@@ -184,4 +194,10 @@ fun UssdScreen(
         }
         message?.let { Notice(it, NoticeKind.INFO) }
     }
+}
+
+/** Said plainly, so nobody takes a demo for a real payment or sends money to a test account. */
+@Composable
+private fun TestModeNotice(warning: String) {
+    Notice("No real money moves. $warning", NoticeKind.WARNING, title = "Test mode.")
 }

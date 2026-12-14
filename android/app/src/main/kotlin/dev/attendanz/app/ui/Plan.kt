@@ -58,6 +58,12 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
     var paying by mutableStateOf<Paying?>(null)
         private set
 
+    /**
+     * In test mode the transfer and USSD screens wait for "Simulate payment", so a demo moves
+     * at the speed of whoever is showing it.
+     */
+    val testMode: Boolean get() = plan?.testMode == true
+
     /** Banks that can pay by USSD; null until fetched. */
     var banks by mutableStateOf<List<BankDto>?>(null)
         private set
@@ -117,7 +123,7 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
                 pending = started.reference
                 sheetOpen = false
                 paying = Paying.Transfer(saved)
-                watch(started.reference)
+                if (!testMode) watch(started.reference)
             }
             PayWay.USSD -> {
                 sheetOpen = false
@@ -135,7 +141,7 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         val dial = started.dial ?: return@act
         pending = started.reference
         paying = ussd.copy(reference = started.reference, bank = bank.name, dial = dial)
-        watch(started.reference)
+        if (!testMode) watch(started.reference)
     }
 
     /** Back to the list of banks. */
@@ -158,11 +164,19 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
 
     /**
      * Novac's page finished and sent the student back. The payment has been submitted, so the
-     * server may ask Novac; it can take a few seconds to say yes.
+     * server may ask Novac.
      */
     fun returnedFromPage() {
-        val reference = (paying as? Paying.Page)?.reference ?: return
+        (paying as? Paying.Page)?.let { confirmNow(it.reference) }
+    }
+
+    /** "Simulate payment" in test mode: Novac's test mode pays it when asked. */
+    fun simulate(reference: String) = confirmNow(reference)
+
+    /** Ask until there is an answer; it can take a few seconds. */
+    private fun confirmNow(reference: String) {
         watching?.cancel()
+        message = null
         paying = Paying.Confirming
         watching = viewModelScope.launch {
             repeat(CONFIRM_TRIES) {
@@ -175,6 +189,7 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
                 delay(3_000)
             }
             paying = null
+            c.store.setTransfer(null)
             sheetOpen = true
             message = "Your payment is still being confirmed. It shows here once it is."
             load()
@@ -240,6 +255,8 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
     /** Back in the app: does the server know yet? This does not make it ask Novac. */
     fun checkPending() {
         val ref = pending ?: return
+        // Coming back from the dialler must not finish a demo before the button is tapped.
+        if (testMode && (paying is Paying.Transfer || paying is Paying.Ussd)) return
         viewModelScope.launch {
             val status = try {
                 api { c.api.payment(ref) }.status

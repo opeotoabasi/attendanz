@@ -62,6 +62,6 @@ disallow_subclassing_any = false
 
 # Every call into ReportLab is untyped; the rest of the code stays strict.
 [[tool.mypy.overrides]]
-module = ["attendanz.pdf"]
+module = ["attendanz.pdf", "attendanz.api.download"]
 disallow_untyped_calls = false
 warn_return_any = false

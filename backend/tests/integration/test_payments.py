@@ -143,6 +143,7 @@ def test_new_accounts_have_three_free_months_and_reps_never_pay(
     assert plan["days_left"] >= 89  # type: ignore[operator]
     assert [p["amount"] for p in plan["plans"]] == [300, 500]  # type: ignore[attr-defined]
     assert plan["can_pay"] is True
+    assert plan["test_mode"] is True  # the stand-in uses test payments
     for rep in (course.rep, course.assistant):
         assert _plan(api, rep)["state"] == "free"
         r = api.client.post("/payments", json={"plan": "half"}, headers=rep)
@@ -269,6 +270,7 @@ def test_novac_down_keeps_things_as_they_were(api: Api, course: Course, novac: F
 def test_without_novac_nobody_can_pay(api: Api, course: Course) -> None:
     student = api.sign_in(STUDENT)
     assert _plan(api, student)["can_pay"] is False
+    assert _plan(api, student)["test_mode"] is False
     assert api.client.post("/payments", json={"plan": "half"}, headers=student).status_code == 503
 
 
