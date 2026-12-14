@@ -74,7 +74,7 @@ import dev.attendanz.app.ui.PlanBanner
 import dev.attendanz.app.ui.PlanRow
 import dev.attendanz.app.ui.AppSheet
 import dev.attendanz.app.ui.GroupLabel
-import dev.attendanz.app.ui.PaymentScreen
+import dev.attendanz.app.ui.PayFlow
 import dev.attendanz.app.ui.NoticesRow
 import dev.attendanz.app.ui.PrivacyScreen
 import dev.attendanz.app.ui.SettingsScreen
@@ -219,7 +219,7 @@ class MainActivity : FragmentActivity() {
                                 checkin.sessions?.any { open -> !open.checkedIn && records.none { it.sessionId == open.sessionId } } == true
                             // The finding page and the start sheet ask for themselves.
                             val bluetoothWhy = when {
-                                !opened || plan.checkout != null || checkin.selfieRequest != null || page == "finding" || (sheet && page == "home") -> null
+                                !opened || plan.paying != null || checkin.selfieRequest != null || page == "finding" || (sheet && page == "home") -> null
                                 broadcasting is BroadcastStatus.Live -> BROADCAST_NEEDS_BLUETOOTH
                                 classOpen && page == "home" -> "A class is open now. Your phone needs Bluetooth to check in."
                                 else -> null
@@ -230,15 +230,7 @@ class MainActivity : FragmentActivity() {
                             when {
                                 // Everything above is already loading under the radar.
                                 !opened -> Unit
-                                plan.checkout != null -> plan.checkout?.let {
-                                    PaymentScreen(
-                                        url = it.checkoutUrl,
-                                        returnUrl = BuildConfig.API_BASE_URL + "payments/return",
-                                        onReturned = plan::leaveCheckout,
-                                        onPaid = plan::paidFromCheckout,
-                                        onClose = plan::leaveCheckout,
-                                    )
-                                }
+                                plan.paying != null -> PayFlow(plan, returnUrl = BuildConfig.API_BASE_URL + "payments/return")
                                 selfie != null -> PhotoCaptureScreen(
                                     title = "Selfie for ${selfie.target.label}",
                                     instruction = "${selfie.gesture.instruction}, facing the camera.",

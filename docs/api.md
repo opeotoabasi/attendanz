@@ -50,7 +50,9 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | POST | `/classes/start` | student | Declare yourself rep of your class, if it has none (ADR 0028) |
 | GET | `/join/{dept-year}` | none | The invite page of a class |
 | GET | `/me/plan` | student | Free, free months left, paid until, or over; plans and receipts (ADR 0030) |
-| POST | `/payments` | student | Start paying for a plan: returns Novac's payment page |
+| POST | `/payments` | student | Start paying for a plan: `method` page (Novac's page), transfer (account number) or ussd (code to dial) |
+| GET | `/payments/ussd-banks` | student | Banks that can pay by USSD |
+| GET | `/payments/logo.png` | none | Our logo on Novac's page |
 | GET | `/payments/{reference}` | student | How one of my payments ended (asks Novac) |
 | POST | `/payments/{reference}/check` | student | "I have paid": ask Novac now |
 | GET | `/payments/return` | none | Where Novac sends the student back; asks Novac, then offers to open the app |

@@ -1,0 +1,168 @@
+package dev.attendanz.app.ui
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
+import dev.attendanz.app.R
+import dev.attendanz.app.net.BankDto
+import dev.attendanz.app.net.TransferDto
+import java.util.Locale
+
+/** ₦300, or ₦300.50 if Novac ever asks for kobo. */
+fun naira(amount: Double): String =
+    "₦" + if (amount % 1.0 == 0.0) amount.toLong().toString() else String.format(Locale.UK, "%.2f", amount)
+
+/** Whichever payment screen is open. */
+@Composable
+fun PayFlow(vm: PlanViewModel, returnUrl: String) {
+    val context = LocalContext.current
+    when (val paying = vm.paying) {
+        is Paying.Page -> PaymentScreen(
+            url = paying.url,
+            returnUrl = returnUrl,
+            onReturned = vm::leaveCheckout,
+            onPaid = { vm.confirm(paying.reference) },
+            onClose = vm::leaveCheckout,
+        )
+        is Paying.Transfer -> {
+            BackHandler(onBack = vm::leaveCheckout)
+            val saved = paying.saved
+            TransferScreen(
+                saved.transfer,
+                millisLeft = saved.expiresAtMillis - ticking(1_000),
+                busy = vm.busy,
+                message = vm.message,
+                onPaid = { vm.confirm(saved.reference) },
+                onNewNumber = { vm.pay(saved.plan, PayWay.TRANSFER) },
+                onBack = vm::leaveCheckout,
+            )
+        }
+        is Paying.Ussd -> {
+            val back = if (paying.dial == null) vm::leaveCheckout else vm::otherBank
+            BackHandler(onBack = back)
+            UssdScreen(
+                banks = vm.banks,
+                bank = paying.bank,
+                dial = paying.dial,
+                busy = vm.busy,
+                message = vm.message,
+                onBank = vm::chooseBank,
+                onDial = { if (!openDialler(context, it)) vm.say("This phone has no dialler. Dial the code from another phone.") },
+                onPaid = { paying.reference?.let(vm::confirm) },
+                onRetry = { vm.loadBanks() },
+                onBack = back,
+            )
+        }
+        null -> Unit
+    }
+}
+
+private fun openDialler(context: Context, code: String): Boolean = try {
+    // The dialler opens with the code typed in; the student presses call. No permission needed.
+    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(code))))
+    true
+} catch (e: ActivityNotFoundException) {
+    false
+}
+
+@Composable
+fun TransferScreen(
+    transfer: TransferDto,
+    millisLeft: Long,
+    busy: Boolean,
+    message: String?,
+    onPaid: () -> Unit,
+    onNewNumber: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var copied by remember(transfer.accountNumber) { mutableStateOf(false) }
+    val expired = millisLeft <= 0
+    Page("Bank transfer", onBack) {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = App.colors.signal, trackColor = App.colors.sunken)
+        Section("") {
+            Mono("Send exactly", caps = true)
+            Text(naira(transfer.amount), style = MaterialTheme.typography.displayMedium)
+        }
+        Section("") {
+            Mono("To this account", caps = true)
+            Text(transfer.accountNumber, style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 2.sp), maxLines = 1)
+            Text(transfer.bankName, style = MaterialTheme.typography.titleMedium)
+            if (transfer.accountName.isNotBlank()) Hint(transfer.accountName)
+            SecondaryButton(
+                onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Account number", transfer.accountNumber))
+                    copied = true
+                },
+                enabled = !expired,
+                icon = if (copied) R.drawable.ic_check else R.drawable.ic_copy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { ButtonLabel(if (copied) "Copied" else "Copy account number") }
+        }
+        if (expired) {
+            Notice("This account number has expired. Do not send money to it.", NoticeKind.WARNING)
+            SecondaryButton(onClick = onNewNumber, enabled = !busy, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Get a new number") }
+        } else {
+            Hint("Pay from your bank app, then come back. This number works once, for ${clockLeft(millisLeft)} more.")
+        }
+        PrimaryButton(onClick = onPaid, enabled = !busy, modifier = Modifier.fillMaxWidth()) { ButtonLabel("I have paid") }
+        message?.let { Notice(it, NoticeKind.INFO) }
+    }
+}
+
+@Composable
+fun UssdScreen(
+    banks: List<BankDto>?,
+    bank: String?,
+    dial: String?,
+    busy: Boolean,
+    message: String?,
+    onBank: (BankDto) -> Unit,
+    onDial: (String) -> Unit,
+    onPaid: () -> Unit,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Page("USSD code", onBack, subtitle = bank) {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = App.colors.signal, trackColor = App.colors.sunken)
+        if (dial != null) {
+            Section("") {
+                Mono("Dial this on the phone with your bank number", caps = true)
+                Text(dial, style = MaterialTheme.typography.displaySmall, maxLines = 2)
+            }
+            PrimaryButton(onClick = { onDial(dial) }, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Dial") }
+            Hint("Follow your bank's steps, then come back.")
+            SecondaryButton(onClick = onPaid, enabled = !busy, modifier = Modifier.fillMaxWidth()) { ButtonLabel("I have paid") }
+        } else {
+            Hint("Choose your bank. USSD needs no data.")
+            if (!banks.isNullOrEmpty()) {
+                GroupCard {
+                    banks.forEachIndexed { i, b ->
+                        if (i > 0) RowDivider()
+                        ListRow(b.name, onClick = { if (!busy) onBank(b) })
+                    }
+                }
+            } else if (!busy) {
+                SecondaryButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Load the banks") }
+            }
+        }
+        message?.let { Notice(it, NoticeKind.INFO) }
+    }
+}

@@ -25,10 +25,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import dev.attendanz.app.AppContainer
 import dev.attendanz.app.R
+import dev.attendanz.app.net.BankDto
 import dev.attendanz.app.net.MyPlanDto
 import dev.attendanz.app.net.PlanBody
-import dev.attendanz.app.net.StartPaymentDto
+import dev.attendanz.app.net.SavedTransfer
 import dev.attendanz.app.net.api
+import dev.attendanz.app.net.apiJson
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.time.OffsetDateTime
@@ -36,9 +38,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * The student's plan (ADR 0030): free months, paid until when, or over. Paying happens on
- * Novac's own page, shown inside the app; afterwards the server is asked, and it asks Novac. The app never decides
- * that something was paid.
+ * The student's plan (ADR 0030): free months, paid until when, or over. Transfer and USSD have
+ * the app's own screens; card and wallets use Novac's page inside the app. Afterwards the server
+ * is asked, and it asks Novac. The app never decides that something was paid.
  */
 class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
     var plan by mutableStateOf<MyPlanDto?>(null)
@@ -48,13 +50,26 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
     /** The payment started last, until we know how it ended. */
     private var pending: String? = null
 
-    /** Novac's page to show inside the app, while the student is paying. */
-    var checkout by mutableStateOf<StartPaymentDto?>(null)
+    /** The screen open while the student pays, if any. */
+    var paying by mutableStateOf<Paying?>(null)
+        private set
+
+    /** Banks that can pay by USSD; null until fetched. */
+    var banks by mutableStateOf<List<BankDto>?>(null)
         private set
 
     init {
         load()
         viewModelScope.launch { c.paymentReturned.drop(1).collect { checkPending() } }
+        viewModelScope.launch { restoreTransfer() }
+    }
+
+    /** Android may close the app while the student is in their bank app: show the number again. */
+    private suspend fun restoreTransfer() {
+        val saved = c.store.transfer()?.let { runCatching { apiJson.decodeFromString<SavedTransfer>(it) }.getOrNull() } ?: return
+        if (saved.expiresAtMillis <= System.currentTimeMillis()) return c.store.setTransfer(null).let {}
+        pending = saved.reference
+        paying = Paying.Transfer(saved)
     }
 
     fun load() = viewModelScope.launch {
@@ -71,26 +86,64 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         load()
     }
 
-    fun pay(planId: String) = act {
-        val started = api { c.api.startPayment(PlanBody(planId)) }
-        pending = started.reference
-        sheetOpen = false
-        checkout = started
+    fun pay(planId: String, way: PayWay) {
+        message = null
+        when (way) {
+            PayWay.PAGE -> act {
+                val started = api { c.api.startPayment(PlanBody(planId)) }
+                val url = started.checkoutUrl ?: return@act
+                pending = started.reference
+                sheetOpen = false
+                paying = Paying.Page(started.reference, url)
+            }
+            PayWay.TRANSFER -> act {
+                val started = api { c.api.startPayment(PlanBody(planId, "transfer")) }
+                val account = started.transfer ?: return@act
+                val saved = SavedTransfer(started.reference, planId, account, System.currentTimeMillis() + account.expiresInMinutes * 60_000L)
+                c.store.setTransfer(apiJson.encodeToString(saved))
+                pending = started.reference
+                sheetOpen = false
+                paying = Paying.Transfer(saved)
+            }
+            PayWay.USSD -> {
+                sheetOpen = false
+                paying = Paying.Ussd(planId)
+                loadBanks()
+            }
+        }
     }
 
-    /** The payment page is done with (Novac sent the student back, or they closed it). */
+    fun loadBanks() = act { banks = api { c.api.ussdBanks() } }
+
+    fun chooseBank(bank: BankDto) = act {
+        val ussd = paying as? Paying.Ussd ?: return@act
+        val started = api { c.api.startPayment(PlanBody(ussd.plan, "ussd", bank.code)) }
+        val dial = started.dial ?: return@act
+        pending = started.reference
+        paying = ussd.copy(reference = started.reference, bank = bank.name, dial = dial)
+    }
+
+    /** Back to the list of banks. */
+    fun otherBank() {
+        message = null
+        paying = (paying as? Paying.Ussd)?.let { Paying.Ussd(it.plan) }
+    }
+
+    fun say(text: String) {
+        message = text
+    }
+
+    /** The payment screen is done with (Novac sent the student back, or they closed it). */
     fun leaveCheckout() {
-        checkout = null
+        message = null
+        close()
         sheetOpen = true
         checkPending()
     }
 
-    /** "I have paid" on the payment page. */
-    fun paidFromCheckout() {
-        val reference = checkout?.reference ?: return
-        checkout = null
-        sheetOpen = true
-        confirm(reference)
+    private fun close() {
+        paying = null
+        viewModelScope.launch { c.store.setTransfer(null) }
     }
 
     /** Back in the app: does the server know yet? This does not make it ask Novac. */
@@ -123,11 +176,29 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         message = when (status) {
             "successful" -> null
             "failed", "abandoned", "reversed", "mismatch" -> NOT_PAID
-            else -> "We cannot see your payment yet. If you did not finish paying, tap Pay to start again."
+            else -> "We cannot see your payment yet. If you have sent money, try again in a few minutes."
         }
-        if (status == "successful") pending = null
+        if (status == "successful") {
+            pending = null
+            close()
+            sheetOpen = true
+        }
         plan = api { c.api.myPlan() }
     }
+}
+
+/** The ways to pay, as the plan sheet offers them. */
+enum class PayWay { TRANSFER, USSD, PAGE }
+
+/** The screen open while the student pays. */
+sealed interface Paying {
+    /** Novac's own page: card, OPay, PalmPay. */
+    data class Page(val reference: String, val url: String) : Paying
+
+    data class Transfer(val saved: SavedTransfer) : Paying
+
+    /** First the list of banks; then, once [dial] is known, the code. */
+    data class Ussd(val plan: String, val reference: String? = null, val bank: String? = null, val dial: String? = null) : Paying
 }
 
 private const val NOT_PAID = "The payment did not go through. Nothing was taken for Attendanz."
@@ -196,7 +267,7 @@ fun PlanSheet(
     plan: MyPlanDto?,
     busy: Boolean,
     message: String?,
-    onPay: (String) -> Unit,
+    onPay: (String, PayWay) -> Unit,
     onDone: () -> Unit,
     onPaid: (String) -> Unit = {},
 ) {
@@ -232,10 +303,14 @@ fun PlanSheet(
         }
         val price = plans.firstOrNull { it.id == chosen }?.amount
         if (plan?.canPay == true && price != null) {
-            PrimaryButton(onClick = { onPay(chosen) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                ButtonLabel(if (busy) "Opening…" else "Pay ₦$price")
+            PrimaryButton(onClick = { onPay(chosen, PayWay.TRANSFER) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                ButtonLabel(if (busy) "Opening…" else "Pay ₦$price by transfer")
             }
-            Hint("You pay on Novac's secure page by card, transfer, USSD, OPay or PalmPay. Novac receives your name and email. Attendanz never sees your card.")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryButton(onClick = { onPay(chosen, PayWay.USSD) }, enabled = !busy, modifier = Modifier.weight(1f)) { ButtonLabel("USSD code") }
+                SecondaryButton(onClick = { onPay(chosen, PayWay.PAGE) }, enabled = !busy, modifier = Modifier.weight(1f)) { ButtonLabel("Card or wallet") }
+            }
+            Hint("Payments are handled by Novac, which receives your name and email. Attendanz never sees your card.")
         } else if (plan != null) {
             Hint("Paying opens soon.")
         }

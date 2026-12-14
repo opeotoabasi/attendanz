@@ -464,8 +464,31 @@ data class MyPlanDto(
     val unfinished: String? = null,
 )
 
+/** [method] is "page" (Novac's page), "transfer" or "ussd" (our own screens). */
 @Serializable
-data class PlanBody(val plan: String)
+data class PlanBody(val plan: String, val method: String = "page", @SerialName("bank_code") val bankCode: String? = null)
+
+/** A one-off account number for one payment. */
+@Serializable
+data class TransferDto(
+    @SerialName("bank_name") val bankName: String,
+    @SerialName("account_number") val accountNumber: String,
+    @SerialName("account_name") val accountName: String,
+    val amount: Double,
+    @SerialName("expires_in_minutes") val expiresInMinutes: Int,
+)
 
 @Serializable
-data class StartPaymentDto(val reference: String, @SerialName("checkout_url") val checkoutUrl: String)
+data class StartPaymentDto(
+    val reference: String,
+    @SerialName("checkout_url") val checkoutUrl: String? = null,
+    val transfer: TransferDto? = null,
+    val dial: String? = null,
+)
+
+@Serializable
+data class BankDto(val code: String, val name: String)
+
+/** The transfer screen as kept on the phone, so switching to a bank app does not lose it. */
+@Serializable
+data class SavedTransfer(val reference: String, val plan: String, val transfer: TransferDto, val expiresAtMillis: Long)

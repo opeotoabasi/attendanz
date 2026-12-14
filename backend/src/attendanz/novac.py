@@ -1,11 +1,13 @@
 """Novac, the payment provider (ADR 0030), behind an interface so tests need no network.
 
-Only two calls are used: start a checkout (the student pays on Novac's own page, so card
-details never reach us) and ask how a payment ended. Keys are never logged.
+We start a checkout, ask how a payment ended and, for the app's own transfer and USSD screens,
+ask for an account number or a code to dial. Card details are only ever typed on Novac's own
+page, so they never reach us. Keys are never logged.
 """
 
 import json
 import logging
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -27,6 +29,24 @@ class Checkout:
     last_name: str
     description: str
     redirect_url: str | None
+    logo_url: str | None = None
+
+
+@dataclass(frozen=True)
+class TransferAccount:
+    """A one-off account number for one payment."""
+
+    bank_name: str
+    account_number: str
+    account_name: str
+    amount: float  # exactly what to send
+    expires_in_minutes: int
+
+
+@dataclass(frozen=True)
+class UssdBank:
+    code: str
+    name: str
 
 
 @dataclass(frozen=True)
@@ -53,6 +73,14 @@ class Novac(Protocol):
         ...
 
     def verify(self, reference: str) -> Verified: ...
+
+    def bank_transfer(self, reference: str) -> TransferAccount: ...
+
+    def ussd_banks(self) -> list[UssdBank]: ...
+
+    def ussd(self, reference: str, bank_code: str) -> str:
+        """The code the student dials for this payment."""
+        ...
 
 
 class HttpNovac:
@@ -110,6 +138,8 @@ class HttpNovac:
         }
         if checkout.redirect_url:
             body["redirectUrl"] = checkout.redirect_url
+        if checkout.logo_url:
+            body["checkoutCustomizationData"]["logoUrl"] = checkout.logo_url
         data = self._call("POST", "/api/v1/initiate", self._public, body)
         url = data.get("paymentRedirectUrl") if isinstance(data, dict) else None
         if not isinstance(url, str) or not url.startswith("https://"):
@@ -131,3 +161,44 @@ class HttpNovac:
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise NovacError("unexpected payment details") from exc
+
+    def bank_transfer(self, reference: str) -> TransferAccount:
+        data = self._call(
+            "POST", "/api/v1/bank-transfer", self._public, {"transactionReference": reference}
+        )
+        try:
+            account = TransferAccount(
+                bank_name=str(data["bankName"]).strip(),
+                account_number=str(data["accountNumber"]),
+                account_name=str(data.get("accountName") or "").strip(),
+                amount=float(data["totalAmountPayable"]),
+                expires_in_minutes=int(data["expiresInMinute"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise NovacError("unexpected account details") from exc
+        if not account.account_number.isdigit():
+            raise NovacError("unexpected account number")
+        return account
+
+    def ussd_banks(self) -> list[UssdBank]:
+        data = self._call("GET", "/api/v1/ussd-getbanks", self._public)
+        try:
+            return [
+                UssdBank(code=str(b["bank_code"]), name=str(b["bank_name"]).strip())
+                for b in data["bankDetails"]
+            ]
+        except (KeyError, TypeError) as exc:
+            raise NovacError("unexpected list of banks") from exc
+
+    def ussd(self, reference: str, bank_code: str) -> str:
+        data = self._call(
+            "POST",
+            "/api/v1/ussd-payment",
+            self._public,
+            {"transactionReference": reference, "bankCode": bank_code},
+        )
+        code = data.get("ussdString") if isinstance(data, dict) else None
+        # Only something a dialler can safely be handed.
+        if not isinstance(code, str) or not re.fullmatch(r"\*[0-9*]{2,60}#", code):
+            raise NovacError("unexpected USSD code")
+        return code

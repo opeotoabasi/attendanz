@@ -31,6 +31,7 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         val BROADCAST_LABEL = stringPreferencesKey("broadcast_label")
         val SOUND_MODE = stringPreferencesKey("sound_mode")
         val THEME = stringPreferencesKey("theme")
+        val TRANSFER = stringPreferencesKey("payment_transfer")
         val ASKED_EMAIL = stringPreferencesKey("code_asked_for")
         val ASKED_AT = longPreferencesKey("code_asked_at")
         val NOTICES = stringPreferencesKey("class_notices")
@@ -131,6 +132,7 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         p.remove(K.BROADCAST_SESSION)
         p.remove(K.BROADCAST_LABEL)
         p.remove(K.ASKED_EMAIL)
+        p.remove(K.TRANSFER)
     }
 
     /** The address a sign-in code was asked for, while that code can still work (ADR 0029). */
@@ -153,4 +155,9 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
     suspend fun theme(): String? = ds.data.first()[K.THEME]
 
     suspend fun setTheme(mode: String) = ds.edit { p -> p[K.THEME] = mode }
+
+    /** The transfer screen that is open, as JSON (ADR 0030). */
+    suspend fun transfer(): String? = ds.data.first()[K.TRANSFER]
+
+    suspend fun setTransfer(json: String?) = ds.edit { p -> if (json == null) p.remove(K.TRANSFER) else p[K.TRANSFER] = json }
 }

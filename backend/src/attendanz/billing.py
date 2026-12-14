@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from attendanz.models import ClassRoleRow, Payment, User, UserRole
-from attendanz.novac import Checkout, Novac, NovacError, Verified
+from attendanz.novac import Checkout, Novac, NovacError, TransferAccount, Verified
 
 log = logging.getLogger(__name__)
 
@@ -103,10 +103,32 @@ class PaymentRefused(Exception):
     """Why a payment cannot be started, in words for the student."""
 
 
+@dataclass(frozen=True)
+class Started:
+    """A payment just begun, with what the student needs to make it."""
+
+    payment: Payment
+    checkout_url: str | None = None  # "page": Novac's own page
+    transfer: TransferAccount | None = None  # "transfer": where to send the money
+    dial: str | None = None  # "ussd": what to dial
+
+
 def start_payment(
-    db: Session, novac: Novac, user: User, plan_id: str, now: datetime, return_url: str | None
-) -> tuple[Payment, str]:
-    """Record the attempt, then ask Novac for the page where the student pays. Caller commits."""
+    db: Session,
+    novac: Novac,
+    user: User,
+    plan_id: str,
+    now: datetime,
+    return_url: str | None,
+    *,
+    method: str = "page",
+    bank_code: str | None = None,
+    logo_url: str | None = None,
+) -> Started:
+    """Record the attempt, then ask Novac for what the student needs to pay by `method`.
+    Each attempt is a new payment. Caller commits."""
+    if method == "ussd" and not bank_code:
+        raise PaymentRefused("Choose your bank.")
     plan = PLANS.get(plan_id)
     if plan is None:
         raise PaymentRefused("Unknown plan.")
@@ -140,12 +162,18 @@ def start_payment(
                 last_name=last or (user.matric_no or "Attendanz"),
                 description=f"Attendanz, {plan.label}",
                 redirect_url=return_url,
+                logo_url=logo_url,
             )
         )
+        if method == "transfer":
+            return Started(payment, transfer=novac.bank_transfer(payment.reference))
+        if method == "ussd":
+            assert bank_code is not None  # noqa: S101 - checked above
+            return Started(payment, dial=novac.ussd(payment.reference, bank_code))
     except NovacError:
         payment.status = "failed"
         raise
-    return payment, url
+    return Started(payment, checkout_url=url)
 
 
 def _matches(payment: Payment, v: Verified, domain: str) -> bool:

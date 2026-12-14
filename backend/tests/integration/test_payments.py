@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from attendanz.crypto.token import window_at
 from attendanz.models import User
-from attendanz.novac import Checkout, NovacError, Verified
+from attendanz.novac import Checkout, NovacError, TransferAccount, UssdBank, Verified
 from tests.integration.conftest import (
     ASSISTANT,
     REP,
@@ -40,6 +40,20 @@ class FakeNovac:
             checkout.reference, "pending", checkout.amount, "NGN", "test"
         )
         return f"https://checkout.example.test/pay?reference={checkout.reference}"
+
+    def bank_transfer(self, reference: str) -> TransferAccount:
+        amount = self.answers[reference].amount
+        return TransferAccount("Test Bank", "0123456789", "Test Student", amount, 20)
+
+    def ussd_banks(self) -> list[UssdBank]:
+        if self.down:
+            raise NovacError("down")
+        return [UssdBank("000", "Test Bank 1")]
+
+    def ussd(self, reference: str, bank_code: str) -> str:
+        if bank_code != "000":
+            raise NovacError("unknown bank")
+        return "*123*1#"
 
     def verify(self, reference: str) -> Verified:
         self.verifications += 1
@@ -305,3 +319,40 @@ def test_i_have_paid_asks_novac_for_the_owner_only(
     assert r.json()["status"] == "successful"
     plan = _plan(api, student)
     assert plan["state"] == "paid" and plan["unfinished"] is None
+
+
+def test_the_app_s_own_transfer_screen(api: Api, course: Course, novac: FakeNovac) -> None:
+    student = api.sign_in(STUDENT)
+    _end_trial(api, STUDENT, at_days=-1)
+    r = api.client.post("/payments", json={"plan": "half", "method": "transfer"}, headers=student)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["checkout_url"] is None and body["dial"] is None
+    assert body["transfer"]["account_number"] == "0123456789"
+    assert body["transfer"]["amount"] == 300
+    # Having an account number is not having paid.
+    assert _plan(api, student)["state"] == "expired"
+    novac.set(body["reference"], "successful")
+    r = api.client.post(f"/payments/{body['reference']}/check", headers=student)
+    assert r.json()["status"] == "successful"
+    assert _plan(api, student)["state"] == "paid"
+
+
+def test_the_app_s_own_ussd_screen(api: Api, course: Course, novac: FakeNovac) -> None:
+    student = api.sign_in(STUDENT)
+    banks = api.client.get("/payments/ussd-banks", headers=student)
+    assert banks.json() == [{"code": "000", "name": "Test Bank 1"}]
+    assert api.client.get("/payments/ussd-banks").status_code == 401
+    ask = {"plan": "year", "method": "ussd"}
+    assert api.client.post("/payments", json=ask, headers=student).status_code == 409  # no bank
+    r = api.client.post("/payments", json={**ask, "bank_code": "000"}, headers=student)
+    assert r.json()["dial"] == "*123*1#"
+    r = api.client.post("/payments", json={**ask, "bank_code": "999"}, headers=student)
+    assert r.status_code == 502
+    bad = {"plan": "year", "method": "cash"}
+    assert api.client.post("/payments", json=bad, headers=student).status_code == 422
+
+
+def test_the_logo_for_novac_s_page(api: Api) -> None:
+    r = api.client.get("/payments/logo.png")
+    assert r.status_code == 200 and r.content.startswith(b"\x89PNG")

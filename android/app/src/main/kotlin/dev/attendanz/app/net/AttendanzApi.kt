@@ -180,6 +180,9 @@ interface AttendanzApi {
     @POST("payments")
     suspend fun startPayment(@Body body: PlanBody): StartPaymentDto
 
+    @GET("payments/ussd-banks")
+    suspend fun ussdBanks(): List<BankDto>
+
     @GET("payments/{reference}")
     suspend fun payment(@Path("reference") reference: String): PaymentDto
 

@@ -318,5 +318,18 @@ class ScreenshotTest {
     }
 
     @Test
-    fun planSheet() = shot("29-plan-sheet") { AppBackground { PlanSheet(plan("trial", 9).copy(unfinished = "ATZ1"), busy = false, message = null, onPay = {}, onDone = noop) } }
+    fun planSheet() = shot("29-plan-sheet") { AppBackground { PlanSheet(plan("trial", 9).copy(unfinished = "ATZ1"), busy = false, message = null, onPay = { _, _ -> }, onDone = noop) } }
+
+    @Test
+    fun transferScreen() = shot("30-transfer") {
+        TransferScreen(dev.attendanz.app.net.TransferDto("United Bank for Africa", "3547762513", "Ada Okutade", 300.0, 20), 1_180_000, false, null, noop, noop, noop)
+    }
+
+    @Test
+    fun ussdBanks() = shot("31-ussd-banks", dark = true) {
+        UssdScreen(listOf(dev.attendanz.app.net.BankDto("000", "Test Bank 1"), dev.attendanz.app.net.BankDto("001", "Test Bank 2")), null, null, false, null, {}, {}, noop, noop, noop)
+    }
+
+    @Test
+    fun ussdCode() = shot("32-ussd-code") { UssdScreen(emptyList(), "Test Bank 1", "*123*1#", false, null, {}, {}, noop, noop, noop) }
 }

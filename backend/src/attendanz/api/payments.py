@@ -8,11 +8,12 @@ back from its page, and never while they may still be paying (see billing).
 import html
 import logging
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import FileResponse, HTMLResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from attendanz import billing
@@ -95,34 +96,105 @@ def my_plan(user: CurrentUser, db: DB, clock: AppClock, novac: AppNovac) -> MyPl
     )
 
 
+class StartIn(BaseModel):
+    plan: str
+    # "page" is Novac's own page (card, OPay, PalmPay); the others are screens of the app.
+    method: Literal["page", "transfer", "ussd"] = "page"
+    bank_code: str | None = Field(None, max_length=10)
+
+
+class TransferOut(BaseModel):
+    bank_name: str
+    account_number: str
+    account_name: str
+    amount: float
+    expires_in_minutes: int
+
+
 class StartOut(BaseModel):
     reference: str
-    checkout_url: str
+    checkout_url: str | None = None
+    transfer: TransferOut | None = None
+    dial: str | None = None
+
+
+def _no_payments() -> HTTPException:
+    return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Payments are not set up yet.")
+
+
+def _unreachable() -> HTTPException:
+    return HTTPException(
+        status.HTTP_502_BAD_GATEWAY, "The payment service could not be reached. Try again."
+    )
 
 
 @router.post("/payments", status_code=status.HTTP_201_CREATED)
 def start_payment(
+    body: StartIn,
     user: CurrentUser,
     db: DB,
     clock: AppClock,
     settings: AppSettings,
     novac: AppNovac,
-    plan: Annotated[str, Body(embed=True)],
 ) -> StartOut:
     if novac is None:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Payments are not set up yet.")
-    back = f"{settings.public_url.rstrip('/')}/payments/return" if settings.public_url else None
+        raise _no_payments()
+    site = settings.public_url.rstrip("/")
     try:
-        payment, url = billing.start_payment(db, novac, user, plan, clock.now(), back)
+        started = billing.start_payment(
+            db,
+            novac,
+            user,
+            body.plan,
+            clock.now(),
+            f"{site}/payments/return" if site else None,
+            method=body.method,
+            bank_code=body.bank_code,
+            logo_url=f"{site}/payments/logo.png" if site else None,
+        )
     except billing.PaymentRefused as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
     except NovacError:
         db.commit()  # keep the failed attempt on record
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY, "The payment service could not be reached. Try again."
-        ) from None
+        raise _unreachable() from None
     db.commit()
-    return StartOut(reference=payment.reference, checkout_url=url)
+    t = started.transfer
+    return StartOut(
+        reference=started.payment.reference,
+        checkout_url=started.checkout_url,
+        transfer=None
+        if t is None
+        else TransferOut(
+            bank_name=t.bank_name,
+            account_number=t.account_number,
+            account_name=t.account_name,
+            amount=t.amount,
+            expires_in_minutes=t.expires_in_minutes,
+        ),
+        dial=started.dial,
+    )
+
+
+class BankOut(BaseModel):
+    code: str
+    name: str
+
+
+# The fixed addresses come before /payments/{reference}, which would otherwise take them.
+@router.get("/payments/ussd-banks")
+def ussd_banks(user: CurrentUser, novac: AppNovac) -> list[BankOut]:
+    if novac is None:
+        raise _no_payments()
+    try:
+        return [BankOut(code=b.code, name=b.name) for b in novac.ussd_banks()]
+    except NovacError:
+        raise _unreachable() from None
+
+
+@router.get("/payments/logo.png", include_in_schema=False)
+def logo() -> FileResponse:
+    """Our logo, for the top of Novac's payment page."""
+    return FileResponse(Path(__file__).parents[1] / "email_logo.png", media_type="image/png")
 
 
 def _sender(request: Request) -> str | None:
