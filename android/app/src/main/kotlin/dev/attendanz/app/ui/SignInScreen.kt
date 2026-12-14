@@ -146,7 +146,7 @@ class SignInState(
 }
 
 @Composable
-fun SignInScreen(vm: SignInState) {
+fun SignInScreen(vm: SignInState, onTour: () -> Unit = {}) {
     if (vm.takingPhoto) {
         BackHandler { vm.takingPhoto = false }
         AppBackground {
@@ -189,6 +189,7 @@ fun SignInScreen(vm: SignInState) {
                 ButtonLabel(if (vm.busy) "Sending…" else "Send code")
             }
             QuietButton(onClick = vm::startJoining, modifier = Modifier.fillMaxWidth()) { ButtonLabel("No school email?") }
+            SecondaryButton(onClick = onTour, icon = R.drawable.ic_eye, modifier = Modifier.fillMaxWidth()) { ButtonLabel("See how it works") }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BrandMark(Modifier, big = false)

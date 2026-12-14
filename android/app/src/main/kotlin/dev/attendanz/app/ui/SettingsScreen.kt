@@ -25,6 +25,7 @@ fun SettingsScreen(
     onPrivacy: () -> Unit,
     onAbout: () -> Unit,
     onBack: () -> Unit,
+    onTour: () -> Unit = {},
     notices: @Composable () -> Unit = {},
     plan: @Composable () -> Unit = {},
     extra: @Composable () -> Unit = {},
@@ -36,6 +37,8 @@ fun SettingsScreen(
         notices()
         GroupLabel("Privacy and help")
         GroupCard {
+            ListRow("See how it works", subtitle = "A tour with sample data", leading = { IconBadge(R.drawable.ic_eye) }, onClick = onTour)
+            RowDivider()
             ListRow("Privacy and data", subtitle = "What is kept, and who sees it", leading = { IconBadge(R.drawable.ic_lock) }, onClick = onPrivacy)
             RowDivider()
             ListRow("About and help", subtitle = "Version and licences", leading = { IconBadge(R.drawable.ic_info) }, onClick = onAbout)

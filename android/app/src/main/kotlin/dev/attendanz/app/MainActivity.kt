@@ -80,6 +80,7 @@ import dev.attendanz.app.ui.NoticesRow
 import dev.attendanz.app.ui.PrivacyScreen
 import dev.attendanz.app.ui.SettingsScreen
 import dev.attendanz.app.ui.SoundTestCard
+import dev.attendanz.app.ui.TourScreen
 
 // FragmentActivity, because BiometricPrompt needs one.
 class MainActivity : FragmentActivity() {
@@ -138,6 +139,7 @@ class MainActivity : FragmentActivity() {
             AttendanzTheme(theme) {
                 Surface(Modifier.fillMaxSize()) {
                     val vm = viewModel { MainViewModel(container) }
+                    var tour by rememberSaveable { mutableStateOf(false) }
                     // The radar plays once, when the app is opened; never in the way of a notice or a link.
                     var opened by rememberSaveable { mutableStateOf(checkInAsked.value || container.codeFromLink.value != null) }
                     if (!opened) OpeningScreen(ready = vm.screen != Screen.Loading) { opened = true }
@@ -145,7 +147,7 @@ class MainActivity : FragmentActivity() {
                         Screen.Loading -> if (opened) {
                             AppBackground { CircularProgressIndicator(Modifier.align(Alignment.Center)) }
                         }
-                        Screen.SignIn -> if (opened)  SignInScreen(vm.signIn)
+                        Screen.SignIn -> if (opened)  SignInScreen(vm.signIn, onTour = { tour = true })
                         is Screen.Home -> {
                             val home = viewModel(key = s.me.id) { HomeViewModel(container, s.me) }
                             val runner = viewModel(key = "runner-" + s.me.id) { RunnerViewModel(container) }
@@ -297,6 +299,7 @@ class MainActivity : FragmentActivity() {
                                     onPrivacy = { page = "privacy" },
                                     onAbout = { page = "about" },
                                     onBack = back,
+                                    onTour = { tour = true },
                                     plan = { PlanRow(plan.plan, onOpen = plan::open) },
                                     notices = {
                                         if (s.me.isStudent && notices.available) {
@@ -400,6 +403,7 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     }
+                    if (tour) Surface(Modifier.fillMaxSize()) { TourScreen(onClose = { tour = false }) }
                 }
             }
         }
