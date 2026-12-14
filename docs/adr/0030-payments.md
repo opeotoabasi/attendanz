@@ -29,9 +29,12 @@ Date: 2026-12-14. Status: accepted (owner).
   having paid. Without this rule every student could have had a plan for nothing.
 - **Test mode cannot prove a payment.** On 2026-12-14 Novac's sandbox reported `successful`,
   with a payment method, after only asking for a transfer account or a USSD code, and for its
-  own *failing* test card. So in test mode "I have paid" succeeds without money.
+  own *failing* test card. So in test mode "I have paid" succeeds without money. A USSD code
+  request from the phone also produced a success notice by itself (22:18 that day), so the plan
+  was granted with nobody tapping anything.
 - **Before going live (do this first):** with live keys, ask for a transfer account, do not
-  pay, tap "I have paid", and check the payment stays pending; then pay one for real. Remove
+  pay, tap "I have paid", and check the payment stays pending; do the same with a USSD code
+  that is never dialled; then pay one for real. Remove
   test-mode payments from the database.
 - The app has its own screens for bank transfer (account number and countdown) and USSD (pick
   a bank, dial the code); card, OPay and PalmPay stay on Novac's page, so card details never
