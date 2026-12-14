@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.attendanz.app.ble.AndroidScanner
@@ -68,6 +69,11 @@ import dev.attendanz.app.ui.SignInScreen
 import dev.attendanz.app.ui.AboutScreen
 import dev.attendanz.app.ui.BROADCAST_NEEDS_BLUETOOTH
 import dev.attendanz.app.ui.BluetoothGate
+import dev.attendanz.app.ui.PlanViewModel
+import dev.attendanz.app.ui.PlanSheet
+import dev.attendanz.app.ui.PlanBanner
+import dev.attendanz.app.ui.PlanRow
+import dev.attendanz.app.ui.AppSheet
 import dev.attendanz.app.ui.GroupLabel
 import dev.attendanz.app.ui.NoticesRow
 import dev.attendanz.app.ui.PrivacyScreen
@@ -85,11 +91,15 @@ class MainActivity : FragmentActivity() {
         takeCode(intent)
     }
 
-    /** attendanz://signin/123456, from the page behind the sign-in email (ADR 0029). */
+    /** attendanz://signin/123456 (ADR 0029) and attendanz://paid (ADR 0030), from our pages. */
     private fun takeCode(intent: Intent) {
         val link = intent.data ?: return
-        if (intent.action != Intent.ACTION_VIEW || link.scheme != "attendanz" || link.host != "signin") return
-        container.codeFromLink.value = link.lastPathSegment
+        if (intent.action != Intent.ACTION_VIEW || link.scheme != "attendanz") return
+        when (link.host) {
+            "signin" -> container.codeFromLink.value = link.lastPathSegment
+            // Back from paying: only a reason to ask the server, which asks Novac (ADR 0030).
+            "paid" -> container.paymentReturned.value++
+        }
     }
 
     companion object {
@@ -150,6 +160,18 @@ class MainActivity : FragmentActivity() {
                             }
                             val photo = viewModel(key = "photo-" + s.me.id) { PhotoViewModel(container) }
                             val notices = viewModel(key = "notices-" + s.me.id) { NoticesViewModel(container) }
+                            val plan = viewModel(key = "plan-" + s.me.id) { PlanViewModel(container) }
+                            // Back from Novac's page without the link (the browser was just closed).
+                            LifecycleResumeEffect(Unit) {
+                                plan.checkPending()
+                                onPauseOrDispose {}
+                            }
+                            if (plan.sheetOpen) {
+                                val here = LocalContext.current
+                                AppSheet(onDismiss = { plan.sheetOpen = false }) {
+                                    PlanSheet(plan.plan, plan.busy, plan.message, onPay = { plan.pay(here, it) }, onDone = { plan.sheetOpen = false })
+                                }
+                            }
                             val review = viewModel(key = "review-" + s.me.id) { ReviewViewModel(container) }
                             val register = viewModel(key = "register-" + s.me.id) { RegisterViewModel(container) }
                             // Pages: "home" (the tabs), "finding", "waiting", "live", "week", "history", "class",
@@ -266,6 +288,7 @@ class MainActivity : FragmentActivity() {
                                     onPrivacy = { page = "privacy" },
                                     onAbout = { page = "about" },
                                     onBack = back,
+                                    plan = { PlanRow(plan.plan, onOpen = plan::open) },
                                     notices = {
                                         if (s.me.isStudent && notices.available) {
                                             GroupLabel("Notifications")
@@ -330,6 +353,7 @@ class MainActivity : FragmentActivity() {
                                                 onWaiting = { page = "waiting" },
                                                 onHistory = { page = "history" },
                                                 onStart = { sheet = true },
+                                                planBanner = { PlanBanner(plan.plan, onOpen = plan::open) },
                                             )
                                             Tab.CLASS -> ClassTab(
                                                 klass, runner, review,

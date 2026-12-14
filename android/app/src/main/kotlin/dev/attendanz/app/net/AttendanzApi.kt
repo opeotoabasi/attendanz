@@ -174,6 +174,15 @@ interface AttendanzApi {
     @DELETE("sessions/{id}/marks/{userId}")
     suspend fun unmark(@Path("id") sessionId: String, @Path("userId") userId: String): Response<Unit>
 
+    @GET("me/plan")
+    suspend fun myPlan(): MyPlanDto
+
+    @POST("payments")
+    suspend fun startPayment(@Body body: PlanBody): StartPaymentDto
+
+    @GET("payments/{reference}")
+    suspend fun payment(@Path("reference") reference: String): PaymentDto
+
     @GET("me/attendance")
     suspend fun myAttendance(): List<MyCourseDto>
 

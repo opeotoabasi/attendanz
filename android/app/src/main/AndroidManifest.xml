@@ -63,6 +63,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="attendanz" android:host="signin" />
+                <data android:scheme="attendanz" android:host="paid" />
             </intent-filter>
         </activity>
 

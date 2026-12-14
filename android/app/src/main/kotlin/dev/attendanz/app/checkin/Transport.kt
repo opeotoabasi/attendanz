@@ -39,6 +39,7 @@ fun describe(result: CheckinResult): String = when {
     result.pendingReview -> "Recorded. A person will review this check-in."
     else -> "Not recorded: " + when (result.reason) {
         "not_enrolled" -> "you are not on this course's list. Ask your class rep."
+        "not_paid" -> "your free months are over. Pay on the Today page to check in yourself, or ask your class rep to mark you present."
         "already_checked_in" -> "you have already checked in to this session."
         "unknown_session" -> "that session is not known (it may have ended)."
         "unknown_device", "bad_signature" -> "this phone's key was not accepted. Set up this phone again."

@@ -436,3 +436,34 @@ data class MyCourseDto(
     /** Null until a class has been held. */
     val percent: Int? get() = if (held == 0) null else Math.round(100f * present / held)
 }
+
+/** A plan a student can pay for (ADR 0030). */
+@Serializable
+data class PlanOptionDto(val id: String, val label: String, val amount: Int)
+
+@Serializable
+data class PaymentDto(
+    val reference: String,
+    val plan: String,
+    val amount: Int,
+    val status: String,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("period_end") val periodEnd: String? = null,
+)
+
+/** "free" (reps), "trial", "paid" or "expired". */
+@Serializable
+data class MyPlanDto(
+    val state: String,
+    @SerialName("access_until") val accessUntil: String? = null,
+    @SerialName("days_left") val daysLeft: Int? = null,
+    @SerialName("can_pay") val canPay: Boolean = false,
+    val plans: List<PlanOptionDto> = emptyList(),
+    val payments: List<PaymentDto> = emptyList(),
+)
+
+@Serializable
+data class PlanBody(val plan: String)
+
+@Serializable
+data class StartPaymentDto(val reference: String, @SerialName("checkout_url") val checkoutUrl: String)

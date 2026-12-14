@@ -26,11 +26,13 @@ fun SettingsScreen(
     onAbout: () -> Unit,
     onBack: () -> Unit,
     notices: @Composable () -> Unit = {},
+    plan: @Composable () -> Unit = {},
     extra: @Composable () -> Unit = {},
 ) {
     Page("Settings", onBack) {
         GroupLabel("Appearance")
         SegmentedChoice(ThemeMode.entries.map { it.label }, theme.ordinal) { onTheme(ThemeMode.entries[it]) }
+        plan()
         notices()
         GroupLabel("Privacy and help")
         GroupCard {

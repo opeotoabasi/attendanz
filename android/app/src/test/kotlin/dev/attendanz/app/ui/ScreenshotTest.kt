@@ -5,6 +5,7 @@ import dev.attendanz.app.net.ArrivalDto
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import android.app.Application
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -299,4 +300,23 @@ class ScreenshotTest {
 
     @Test
     fun savedFile() = shot("27-saved") { AppBackground { SavedFileActions("EEE101-sheet.pdf", noop, noop, noop, noop) } }
+
+    private fun plan(state: String, days: Int?) = dev.attendanz.app.net.MyPlanDto(
+        state = state, accessUntil = "2027-03-14T10:00:00+00:00", daysLeft = days, canPay = true,
+        plans = listOf(dev.attendanz.app.net.PlanOptionDto("half", "6 months", 300), dev.attendanz.app.net.PlanOptionDto("year", "1 year", 500)),
+    )
+
+    @Test
+    fun planBanners() = shot("28-plan-banners") {
+        AppBackground {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlanBanner(plan("trial", 41)) {}
+                PlanBanner(plan("trial", 9)) {}
+                PlanBanner(plan("expired", 0)) {}
+            }
+        }
+    }
+
+    @Test
+    fun planSheet() = shot("29-plan-sheet") { AppBackground { PlanSheet(plan("trial", 9), busy = false, message = null, onPay = {}, onDone = noop) } }
 }

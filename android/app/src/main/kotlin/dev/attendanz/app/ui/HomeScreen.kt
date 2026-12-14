@@ -79,6 +79,7 @@ fun TodayTab(
     onWaiting: () -> Unit,
     onHistory: () -> Unit,
     onStart: () -> Unit,
+    planBanner: @Composable () -> Unit = {},
 ) {
     val runs = klass.klass?.runs == true
     Column {
@@ -103,6 +104,7 @@ fun TodayTab(
     }
     val bound = vm.device is DeviceState.Bound
     if (vm.device != null && !bound) DeviceSection(vm)
+    planBanner()
     if (vm.consentCurrent && (photo.status == "none" || photo.status == "rejected")) PhotoPrompt(photo.status == "rejected", onTakePhoto)
     val records by checkin.recent.collectAsState()
     val open = checkin.sessions?.firstOrNull { s -> !s.checkedIn && records.none { it.sessionId == s.sessionId } } ?: checkin.sessions?.firstOrNull()

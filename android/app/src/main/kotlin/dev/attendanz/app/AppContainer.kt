@@ -90,6 +90,9 @@ class AppContainer(val app: Application) {
         scope.launch { store.setSoundMode(mode.wire) }
     }
 
+    /** Bumped when Novac's page sends the student back to the app (ADR 0030). */
+    val paymentReturned = MutableStateFlow(0)
+
     /** A sign-in code that arrived by link, until the sign-in screen takes it (ADR 0029). */
     val codeFromLink = MutableStateFlow<String?>(null)
 
