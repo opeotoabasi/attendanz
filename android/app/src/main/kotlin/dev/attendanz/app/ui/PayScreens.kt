@@ -7,6 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +42,7 @@ fun PayFlow(vm: PlanViewModel, returnUrl: String) {
         is Paying.Page -> PaymentScreen(
             url = paying.url,
             returnUrl = returnUrl,
-            onReturned = vm::leaveCheckout,
+            onReturned = vm::returnedFromPage,
             onPaid = { vm.confirm(paying.reference) },
             onClose = vm::leaveCheckout,
         )
@@ -68,6 +74,19 @@ fun PayFlow(vm: PlanViewModel, returnUrl: String) {
                 onRetry = { vm.loadBanks() },
                 onBack = back,
             )
+        }
+        Paying.Confirming -> {
+            BackHandler {} // a few seconds; leaving would only hide the answer
+            AppBackground {
+                Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator(color = App.colors.signal)
+                    Text("Confirming your payment…", style = MaterialTheme.typography.titleMedium)
+                }
+            }
         }
         null -> Unit
     }

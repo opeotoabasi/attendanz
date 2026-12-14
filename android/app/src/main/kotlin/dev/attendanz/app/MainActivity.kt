@@ -74,6 +74,7 @@ import dev.attendanz.app.ui.PlanBanner
 import dev.attendanz.app.ui.PlanRow
 import dev.attendanz.app.ui.AppSheet
 import dev.attendanz.app.ui.GroupLabel
+import dev.attendanz.app.ui.PaidDialog
 import dev.attendanz.app.ui.PayFlow
 import dev.attendanz.app.ui.NoticesRow
 import dev.attendanz.app.ui.PrivacyScreen
@@ -180,6 +181,14 @@ class MainActivity : FragmentActivity() {
                             var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
                             var findMode by rememberSaveable { mutableStateOf(FindMode.NONE) }
                             var sheet by rememberSaveable { mutableStateOf(false) }
+                            // A confirmed payment goes to Today, with the news on top.
+                            plan.justPaid?.let { until ->
+                                LaunchedEffect(until) {
+                                    page = "home"
+                                    tab = Tab.TODAY
+                                }
+                                PaidDialog(until, onDone = plan::seenPaid)
+                            }
                             // Leaving a page reloads what it may have changed: the class's
                             // lectures, and the courses the home screen can start sessions for.
                             val back = {

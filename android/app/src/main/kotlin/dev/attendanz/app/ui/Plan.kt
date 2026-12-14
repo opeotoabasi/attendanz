@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,12 +26,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import dev.attendanz.app.AppContainer
 import dev.attendanz.app.R
+import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.BankDto
 import dev.attendanz.app.net.MyPlanDto
 import dev.attendanz.app.net.PlanBody
 import dev.attendanz.app.net.SavedTransfer
 import dev.attendanz.app.net.api
 import dev.attendanz.app.net.apiJson
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.time.OffsetDateTime
@@ -58,6 +62,13 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
     var banks by mutableStateOf<List<BankDto>?>(null)
         private set
 
+    /** Set once a payment is confirmed: the date it now runs to, shown on Today. */
+    var justPaid by mutableStateOf<String?>(null)
+        private set
+
+    /** Asks our server now and then whether the open payment has been confirmed. */
+    private var watching: Job? = null
+
     init {
         load()
         viewModelScope.launch { c.paymentReturned.drop(1).collect { checkPending() } }
@@ -70,12 +81,13 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         if (saved.expiresAtMillis <= System.currentTimeMillis()) return c.store.setTransfer(null).let {}
         pending = saved.reference
         paying = Paying.Transfer(saved)
+        watch(saved.reference)
     }
 
     fun load() = viewModelScope.launch {
         try {
             plan = api { c.api.myPlan() }
-        } catch (e: dev.attendanz.app.net.ApiException) {
+        } catch (e: ApiException) {
             // Offline: keep what is shown.
         }
     }
@@ -95,6 +107,7 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
                 pending = started.reference
                 sheetOpen = false
                 paying = Paying.Page(started.reference, url)
+                watch(started.reference)
             }
             PayWay.TRANSFER -> act {
                 val started = api { c.api.startPayment(PlanBody(planId, "transfer")) }
@@ -104,6 +117,7 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
                 pending = started.reference
                 sheetOpen = false
                 paying = Paying.Transfer(saved)
+                watch(started.reference)
             }
             PayWay.USSD -> {
                 sheetOpen = false
@@ -121,6 +135,7 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         val dial = started.dial ?: return@act
         pending = started.reference
         paying = ussd.copy(reference = started.reference, bank = bank.name, dial = dial)
+        watch(started.reference)
     }
 
     /** Back to the list of banks. */
@@ -133,7 +148,7 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         message = text
     }
 
-    /** The payment screen is done with (Novac sent the student back, or they closed it). */
+    /** The person closed the payment screen. */
     fun leaveCheckout() {
         message = null
         close()
@@ -141,9 +156,85 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         checkPending()
     }
 
+    /**
+     * Novac's page finished and sent the student back. The payment has been submitted, so the
+     * server may ask Novac; it can take a few seconds to say yes.
+     */
+    fun returnedFromPage() {
+        val reference = (paying as? Paying.Page)?.reference ?: return
+        watching?.cancel()
+        paying = Paying.Confirming
+        watching = viewModelScope.launch {
+            repeat(CONFIRM_TRIES) {
+                val status = try {
+                    api { c.api.checkPayment(reference) }.status
+                } catch (e: ApiException) {
+                    null
+                }
+                if (settle(status)) return@launch
+                delay(3_000)
+            }
+            paying = null
+            sheetOpen = true
+            message = "Your payment is still being confirmed. It shows here once it is."
+            load()
+        }
+    }
+
     private fun close() {
+        watching?.cancel()
         paying = null
         viewModelScope.launch { c.store.setTransfer(null) }
+    }
+
+    /**
+     * While a payment screen is open: has the server heard from Novac? This only reads what the
+     * server knows, so it is safe before the student has paid.
+     */
+    private fun watch(reference: String) {
+        watching?.cancel()
+        watching = viewModelScope.launch {
+            repeat(WATCH_TRIES) {
+                delay(4_000)
+                val status = try {
+                    api { c.api.payment(reference) }.status
+                } catch (e: ApiException) {
+                    null
+                }
+                if (settle(status)) return@launch
+            }
+        }
+    }
+
+    /** True once [status] is final: paid goes home with the news, failed back to the plans. */
+    private suspend fun settle(status: String?): Boolean = when (status) {
+        "successful" -> {
+            pending = null
+            message = null
+            sheetOpen = false
+            paying = null
+            c.store.setTransfer(null)
+            try {
+                plan = api { c.api.myPlan() }
+            } catch (e: ApiException) {
+                // Paid either way; the date shows next time.
+            }
+            justPaid = planDate(plan?.accessUntil)
+            true
+        }
+        "failed", "abandoned", "reversed", "mismatch" -> {
+            pending = null
+            paying = null
+            c.store.setTransfer(null)
+            message = NOT_PAID
+            sheetOpen = true
+            true
+        }
+        else -> false
+    }
+
+    fun seenPaid() {
+        justPaid = null
     }
 
     /** Back in the app: does the server know yet? This does not make it ask Novac. */
@@ -152,40 +243,25 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         viewModelScope.launch {
             val status = try {
                 api { c.api.payment(ref) }.status
-            } catch (e: dev.attendanz.app.net.ApiException) {
+            } catch (e: ApiException) {
                 null
             }
-            when (status) {
-                "successful" -> {
-                    pending = null
-                    message = null
-                    sheetOpen = true
-                }
-                "failed", "abandoned", "reversed", "mismatch" -> {
-                    pending = null
-                    message = NOT_PAID
-                }
-            }
-            load()
+            if (!settle(status)) load()
         }
     }
 
     /** "I have paid": only now is it safe for the server to ask Novac. */
     fun confirm(reference: String) = act {
         val status = api { c.api.checkPayment(reference) }.status
-        message = when (status) {
-            "successful" -> null
-            "failed", "abandoned", "reversed", "mismatch" -> NOT_PAID
-            else -> "We cannot see your payment yet. If you have sent money, try again in a few minutes."
+        if (!settle(status)) {
+            message = "We cannot see your payment yet. If you have sent money, try again in a few minutes."
+            plan = api { c.api.myPlan() }
         }
-        if (status == "successful") {
-            pending = null
-            close()
-            sheetOpen = true
-        }
-        plan = api { c.api.myPlan() }
     }
 }
+
+private const val CONFIRM_TRIES = 12
+private const val WATCH_TRIES = 300 // every 4 s: twenty minutes, as long as an account number lasts
 
 /** The ways to pay, as the plan sheet offers them. */
 enum class PayWay { TRANSFER, USSD, PAGE }
@@ -197,6 +273,9 @@ sealed interface Paying {
 
     data class Transfer(val saved: SavedTransfer) : Paying
 
+    /** Back from Novac's page, waiting for the answer. */
+    data object Confirming : Paying
+
     /** First the list of banks; then, once [dial] is known, the code. */
     data class Ussd(val plan: String, val reference: String? = null, val bank: String? = null, val dial: String? = null) : Paying
 }
@@ -206,6 +285,19 @@ private const val NOT_PAID = "The payment did not go through. Nothing was taken 
 private val day = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
 
 fun planDate(iso: String?): String = iso?.let { OffsetDateTime.parse(it).atZoneSameInstant(LAGOS).format(day) } ?: ""
+
+/** Shown on Today when a payment comes through. */
+@Composable
+fun PaidDialog(until: String, onDone: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDone,
+        icon = { IconBadge(R.drawable.ic_check, tint = App.colors.present, background = App.colors.presentTint, size = 64.dp) },
+        title = { Text("Payment received") },
+        text = { Text(if (until.isBlank()) "Thank you. You can keep checking in." else "Thank you. Attendanz is yours until $until.") },
+        containerColor = App.colors.surface,
+        confirmButton = { PrimaryButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Done") } },
+    )
+}
 
 /** On Today, in one line: how long the free months last, or that they are over. */
 @Composable
