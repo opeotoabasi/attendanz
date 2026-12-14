@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,8 +94,11 @@ fun ColumnScope.StartSession(vm: RunnerViewModel, lectures: List<LectureDto>?, o
         if (problem == null) action?.invoke()
     }
 
+    var tries by remember { mutableIntStateOf(0) }
+
     /** Ask for Bluetooth permissions if needed, check the radio, then run [action]. */
     fun withBluetooth(action: () -> Unit) {
+        tries++
         val missing = BlePermissions.missing(context, BlePermissions.forBroadcast())
         if (missing.isNotEmpty()) {
             pendingAction = action
@@ -105,6 +109,10 @@ fun ColumnScope.StartSession(vm: RunnerViewModel, lectures: List<LectureDto>?, o
         if (problem == null) action()
     }
 
+    BluetoothGate(
+        if (status is BroadcastStatus.Live) BROADCAST_NEEDS_BLUETOOTH else "Your classmates' phones find yours by Bluetooth.",
+        again = tries,
+    ) { problem = null }
     if (vm.offline) Notice("start from what was downloaded.", NoticeKind.OFFLINE, title = "No internet:")
     ErrorText(problem)
     vm.message?.let { Notice(it, NoticeKind.INFO) }
@@ -123,7 +131,7 @@ private fun OfflineReady(vm: RunnerViewModel, status: BroadcastStatus, withBluet
     val upcoming = records.filter { serverNow <= it.lectureEndsAtMillis || it.startedHere }
     if (upcoming.isEmpty()) return
     GroupLabel("Ready to start with no internet")
-    if (!vm.offline) Hint("Saved on this phone, so you can start them even if the internet fails. A session started that way is always a Lecture.")
+    if (!vm.offline) Hint("Saved on this phone, so you can start them even if the internet fails. A session started that way is always an Open class.")
     GroupCard {
         upcoming.forEachIndexed { i, r ->
             if (i > 0) RowDivider()
@@ -436,3 +444,6 @@ fun LiveSummary(label: String, checkedIn: Int?, students: Int?, onOpen: () -> Un
         }
     }
 }
+
+/** Said to a rep whose running session cannot be heard. */
+const val BROADCAST_NEEDS_BLUETOOTH = "Your class cannot check in by Bluetooth while it is off."

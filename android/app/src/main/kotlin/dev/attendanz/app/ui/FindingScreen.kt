@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.mutableIntStateOf
 import dev.attendanz.app.R
 import dev.attendanz.app.ble.BlePermissions
 import dev.attendanz.app.device.DeviceState
@@ -82,7 +83,9 @@ fun FindingScreen(vm: CheckinViewModel, home: HomeViewModel, mode: FindMode, onB
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) onScanQr() else vm.say("Without the camera permission you cannot scan the QR code.")
     }
+    var tries by remember { mutableIntStateOf(0) }
     fun begin(how: FindMode) {
+        tries++
         val wantsMicrophone = home.consentCurrent && !SoundPermissions.hasMicrophone(context)
         val radio = BlePermissions.missing(context, BlePermissions.forScan())
         when (how) {
@@ -104,6 +107,8 @@ fun FindingScreen(vm: CheckinViewModel, home: HomeViewModel, mode: FindMode, onB
             onBegan()
         }
     }
+    // Sound and QR still work, so "Not now" leaves the search running.
+    BluetoothGate("So your phone can hear the class. You can also use sound or QR.", again = tries) { begin(FindMode.AUTO) }
     Page("", onBack, trailing = { Mono(if (vm.scanning && vm.listeningForSound) "Bluetooth + sound" else if (vm.listeningForSound) "Sound" else "Bluetooth", caps = true) }) {
         FindingView(
             scanning = vm.scanning,

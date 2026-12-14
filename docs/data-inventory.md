@@ -53,7 +53,7 @@ wherever the rep chose, and from then on in their hands.
 Backups and device-to-device transfer of app data are turned off.
 
 **Permissions.** Bluetooth ("Nearby devices") to scan or broadcast, only while checking in
-or running a session; on Android 12+ it is declared as never used for location. On Android
+or running a session, and to show Android's "turn on Bluetooth?" box when the person taps it; on Android 12+ it is declared as never used for location. On Android
 11 and older, Android requires the **location permission** (and Location switched on) for
 any Bluetooth scan; the app never reads location. Notifications, to show that a session is
 broadcasting and, for students who ask, that a class has opened. Biometric, to unlock the check-in key; the fingerprint never leaves the phone.

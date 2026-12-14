@@ -66,6 +66,8 @@ import dev.attendanz.app.ui.RunnerViewModel
 import dev.attendanz.app.ui.Screen
 import dev.attendanz.app.ui.SignInScreen
 import dev.attendanz.app.ui.AboutScreen
+import dev.attendanz.app.ui.BROADCAST_NEEDS_BLUETOOTH
+import dev.attendanz.app.ui.BluetoothGate
 import dev.attendanz.app.ui.GroupLabel
 import dev.attendanz.app.ui.NoticesRow
 import dev.attendanz.app.ui.PrivacyScreen
@@ -156,6 +158,7 @@ class MainActivity : FragmentActivity() {
                             var page by rememberSaveable { mutableStateOf("home") }
                             var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
                             var findMode by rememberSaveable { mutableStateOf(FindMode.NONE) }
+                            var sheet by rememberSaveable { mutableStateOf(false) }
                             // Leaving a page reloads what it may have changed: the class's
                             // lectures, and the courses the home screen can start sessions for.
                             val back = {
@@ -189,6 +192,18 @@ class MainActivity : FragmentActivity() {
                             }
                             LaunchedEffect(Unit) { container.notices.opened.collect { if (s.me.isStudent) checkin.refreshToday() } }
                             BackHandler(enabled = page != "home", onBack = back)
+                            val broadcasting by runner.broadcast.collectAsState()
+                            val records by checkin.recent.collectAsState()
+                            val classOpen = s.me.isStudent && home.device is DeviceState.Bound &&
+                                checkin.sessions?.any { open -> !open.checkedIn && records.none { it.sessionId == open.sessionId } } == true
+                            // The finding page and the start sheet ask for themselves.
+                            val bluetoothWhy = when {
+                                !opened || checkin.selfieRequest != null || page == "finding" || (sheet && page == "home") -> null
+                                broadcasting is BroadcastStatus.Live -> BROADCAST_NEEDS_BLUETOOTH
+                                classOpen && page == "home" -> "A class is open now. Your phone needs Bluetooth to check in."
+                                else -> null
+                            }
+                            BluetoothGate(bluetoothWhy)
                             val selfie = checkin.selfieRequest
                             if (selfie != null) BackHandler(onBack = checkin::cancelSelfie)
                             when {
@@ -262,7 +277,6 @@ class MainActivity : FragmentActivity() {
                                 page == "privacy" -> PrivacyScreen(onBack = back)
                                 page == "about" -> AboutScreen(onBack = back)
                                 else -> {
-                                    var sheet by rememberSaveable { mutableStateOf(false) }
                                     val runs = klass.klass?.runs == true
                                     val status by runner.broadcast.collectAsState()
                                     BackHandler(enabled = tab != Tab.TODAY) { tab = Tab.TODAY }
