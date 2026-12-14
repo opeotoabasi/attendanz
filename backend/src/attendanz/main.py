@@ -17,6 +17,7 @@ from attendanz.api import (
     health,
     invite,
     notifications,
+    payments,
     photos,
     register,
     reviews,
@@ -30,6 +31,7 @@ from attendanz.crypto.secretbox import SecretBox
 from attendanz.logging import configure_logging
 from attendanz.mailer import ConsoleMailer, Mailer, SmtpMailer
 from attendanz.notifier import FcmNotifier, NoNotifier, Notifier
+from attendanz.novac import HttpNovac, Novac
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +44,7 @@ def create_app(
     notifier: Notifier | None = None,
     engine: Engine | None = None,
     attestation_roots: frozenset[bytes] | None = None,
+    novac: Novac | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -91,6 +94,13 @@ def create_app(
     app.state.clock = clock or SystemClock()
     app.state.mailer = mailer
     app.state.notifier = notifier
+    if novac is None and settings.novac_secret_key.get_secret_value():
+        novac = HttpNovac(
+            settings.novac_base_url,
+            settings.novac_public_key.get_secret_value(),
+            settings.novac_secret_key.get_secret_value(),
+        )
+    app.state.novac = novac
     app.state.secretbox = box
     # Public keys trusted at the top of a key attestation chain; tests pass their own.
     app.state.attestation_roots = (
@@ -114,6 +124,7 @@ def create_app(
         reviews,
         photos,
         notifications,
+        payments,
     ):
         app.include_router(module.router)
     return app

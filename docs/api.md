@@ -49,6 +49,11 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/sessions/active` | student | Open sessions for courses I take (no secret): live ones, and prepared ones inside their lecture window (ADR 0018). `my_status` and `my_checkin_at` say whether I am already counted |
 | POST | `/classes/start` | student | Declare yourself rep of your class, if it has none (ADR 0028) |
 | GET | `/join/{dept-year}` | none | The invite page of a class |
+| GET | `/me/plan` | student | Free, free months left, paid until, or over; plans and receipts (ADR 0030) |
+| POST | `/payments` | student | Start paying for a plan: returns Novac's payment page |
+| GET | `/payments/{reference}` | student | How one of my payments ended (asks Novac) |
+| GET | `/payments/return` | none | Where Novac sends the student back; asks Novac, then offers to open the app |
+| POST | `/payments/webhook` | Novac's address | Novac's notice; only makes us ask Novac |
 | GET | `/code` | none | Behind the sign-in email's button: copy the code or open the app (ADR 0029) |
 | POST | `/auth/join` | none | Sign up with no school email: code, name, matric number, photo (ADR 0027) |
 | GET | `/classes/{id}/join-requests` | rep, assistant | Who is waiting to join |

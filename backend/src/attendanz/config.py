@@ -72,6 +72,14 @@ class Settings(BaseSettings):
     # e.g. "Attendanz <no-reply@your-domain>": a sender verified at the provider.
     mail_from: str = ""
 
+    # --- Payments (ADR 0030): Novac. Unset keys: nobody can pay, and the free period still
+    # ends. Test keys (nc_test...) only accept test payments, live keys only real ones.
+    novac_public_key: SecretStr = SecretStr("")
+    novac_secret_key: SecretStr = SecretStr("")
+    novac_base_url: str = "https://api.novacpayment.com"
+    # Novac sends its payment notices from here (its webhook page); anything else is refused.
+    novac_webhook_ips: Annotated[list[str], NoDecode] = ["18.233.137.110"]
+
     # --- One-time codes --------------------------------------------------------------------
     otp_minutes: int = 10
     otp_max_attempts: int = 5
@@ -101,6 +109,9 @@ class Settings(BaseSettings):
             raw = data.get("staff_email_domains")
             if isinstance(raw, str):
                 data["staff_email_domains"] = [d.strip().lower() for d in raw.split(",") if d]
+            ips = data.get("novac_webhook_ips")
+            if isinstance(ips, str):
+                data["novac_webhook_ips"] = [i.strip() for i in ips.split(",") if i.strip()]
         return data
 
     @model_validator(mode="after")

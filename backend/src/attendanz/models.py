@@ -104,6 +104,11 @@ class User(Base):
     consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     consent_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = _created()
+    # Free use ends here unless paid for (ADR 0030): three months from sign-up, and for those
+    # who had an account before payments existed, three months from that day.
+    trial_ends_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now() + interval '90 days'")
+    )
 
 
 class Device(Base):
@@ -443,3 +448,24 @@ class RefreshToken(Base):
     replaced_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("refresh_tokens.id", ondelete="SET NULL")
     )
+
+
+class Payment(Base):
+    """One attempt to pay for a plan through Novac (ADR 0030). Its period is set once, when
+    Novac confirms it; a reversed payment keeps its period on record but no longer counts."""
+
+    __tablename__ = "payments"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    reference: Mapped[str] = mapped_column(String(64), unique=True)
+    plan: Mapped[str] = mapped_column(String(16))
+    amount: Mapped[int] = mapped_column(Integer)  # naira
+    # pending | verification_pending | successful | failed | abandoned | reversed | mismatch
+    status: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    period_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -22,6 +22,7 @@ Every item the system collects is listed here with its reason and how long it is
 | Enrolment photo of the face (encrypted) | The student, in the app (ADR 0020) | So a reviewer can compare selfies with it, by eye. Seen only by the student and the rep and assistants of their class and courses | Until the student deletes it, or at once if rejected (to confirm: when they leave the university) | 4 |
 | Selfie (encrypted), with the gesture asked for | Check-in: every Test, a fifth of a Tutorial, a new phone, a phone without fingerprint unlock | A person checks who was holding the phone | **Deleted when reviewed**, or after 7 days | 4 |
 | Firebase installation id of the student's phone | The app, only after the student asks to be notified (ADR 0022) | Sending "a class has opened" to that phone | Until they turn it off or sign out, or Google says the app is gone | 4 |
+| Payments: reference, plan, amount, status, when made and confirmed, the period paid for; when the free months end | Novac, and the student choosing a plan (ADR 0030) | Whether the student may check in by themselves, and their receipts | Life of account (to confirm: tax and accounting rules may require longer) | 5 |
 | Review decisions (who decided what, when) | The class rep or an assistant | Accountability for refusals | With the check-in record | 4 |
 
 ## Shared with service providers
@@ -29,6 +30,7 @@ Every item the system collects is listed here with its reason and how long it is
 | Provider | What it receives | Why | Where | Notes |
 |---|---|---|---|---|
 | Brevo (email, ADR 0012) | School email address, 6-digit sign-in code; if the email's button is tapped, when it was tapped and the IP address of that tap (link tracking, which we cannot turn off) | Deliver the sign-in code | France (EU): a transfer outside Nigeria; state it in the privacy notice | Code expires in 10 minutes. Brevo keeps its own delivery logs under its terms |
+| Novac (payments, ADR 0030) | Name, email, the amount and our payment reference; the student types card or bank details on Novac's own page, never in our app | Take the payment | Nigeria | Only when the student chooses to pay. Novac keeps its own records under its terms |
 | Google (Firebase Cloud Messaging, ADR 0022) | The installation id, IP address and app details of phones whose owner asked to be notified; for each notice: course code and title, session id, closing time | Deliver "a class has opened" | Outside Nigeria (to confirm where); state it in the privacy notice | Opt-in. No name, email or matric number. Turning it off deletes the id at Google |
 
 ## On the student's phone (Android app)

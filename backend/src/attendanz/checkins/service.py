@@ -34,6 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from attendanz.billing import may_check_in
 from attendanz.checkins.schemas import CheckinIn
 from attendanz.classes import enrolled_courses, role_in
 from attendanz.config import Settings
@@ -74,6 +75,8 @@ class Reject:
     REPLAYED_NONCE = "replayed_nonce"
     ALREADY_CHECKED_IN = "already_checked_in"
     OFFLINE_TOO_LATE = "offline_too_late"
+    # The free months are over and nothing is paid (ADR 0030): the rep can still mark them.
+    NOT_PAID = "not_paid"
 
 
 @dataclass
@@ -145,6 +148,9 @@ def process_checkin(
     if isinstance(found, str):
         return _reject(found, user, None)
     session = found
+    # Judged at the session's start, so a check-in sent later from the phone's queue counts.
+    if not may_check_in(db, user, session.started_at):
+        return _reject(Reject.NOT_PAID, user, session.id)
 
     device = db.get(Device, item.device_id)
     if device is None:

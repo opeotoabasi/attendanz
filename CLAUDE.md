@@ -113,6 +113,11 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - The sign-in email has a "Use this code" button to a page that copies the code or signs in the phone that asked for it (ADR 0029).
 - A dialog asks to turn Bluetooth on whenever it is needed and off: checking in, a class open and not checked in, a rep starting or running attendance.
 
+## Payments (2026-12-14, owner's choices, ADR 0030)
+- Free for three months per account; then ₦300 for 6 months or ₦500 a year through Novac (hosted checkout, keys only on the server). Attendanz pays the fee. Reps, assistants and staff are free.
+- Unpaid after the free months: the student's own check-ins are refused (`not_paid`); the rep marks them by hand. A banner on Today counts down the free months.
+- A payment counts only when Novac's verify call confirms reference, amount, NGN and domain; webhooks only from Novac's address and only as a reason to ask. `scripts/trial.py` ends free months for demos.
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.

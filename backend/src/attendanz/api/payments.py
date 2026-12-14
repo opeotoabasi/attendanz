@@ -1,0 +1,218 @@
+"""Paying for Attendanz through Novac (ADR 0030).
+
+The phone never says whether a payment worked: it opens Novac's page, then asks us, and we
+ask Novac. Novac's notices (the webhook) only tell us when to ask.
+"""
+
+import html
+import logging
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
+from sqlalchemy import select
+
+from attendanz import billing
+from attendanz.deps import DB, AppClock, AppSettings, CurrentUser
+from attendanz.models import Payment
+from attendanz.novac import Novac, NovacError
+
+log = logging.getLogger(__name__)
+
+router = APIRouter(tags=["payments"])
+
+
+def get_novac(request: Request) -> Novac | None:
+    novac: Novac | None = request.app.state.novac
+    return novac
+
+
+AppNovac = Annotated[Novac | None, Depends(get_novac)]
+
+
+class PlanOut(BaseModel):
+    id: str
+    label: str
+    amount: int
+
+
+class PaymentOut(BaseModel):
+    reference: str
+    plan: str
+    amount: int
+    status: str
+    created_at: datetime
+    period_end: datetime | None
+
+
+class MyPlanOut(BaseModel):
+    state: Literal["free", "trial", "paid", "expired"]
+    access_until: datetime | None
+    days_left: int | None
+    can_pay: bool
+    plans: list[PlanOut]
+    payments: list[PaymentOut]
+
+
+def _payment_out(p: Payment) -> PaymentOut:
+    return PaymentOut(
+        reference=p.reference,
+        plan=p.plan,
+        amount=p.amount,
+        status=p.status,
+        created_at=p.created_at,
+        period_end=p.period_end if p.status == billing.PAID else None,
+    )
+
+
+@router.get("/me/plan")
+def my_plan(user: CurrentUser, db: DB, clock: AppClock, novac: AppNovac) -> MyPlanOut:
+    """Free, in the free months, paid until when, or over; and how to pay."""
+    now = clock.now()
+    if novac is not None:
+        billing.settle_open(db, novac, user.id, now)
+        db.commit()
+    state = billing.plan_state(db, user, now)
+    payments = db.scalars(
+        select(Payment)
+        .where(Payment.user_id == user.id, Payment.status.in_((billing.PAID, "reversed")))
+        .order_by(Payment.created_at.desc())
+    ).all()
+    return MyPlanOut(
+        state=state.state,
+        access_until=state.access_until,
+        days_left=state.days_left,
+        can_pay=novac is not None and state.state != "free",
+        plans=[PlanOut(id=p.id, label=p.label, amount=p.amount) for p in billing.PLANS.values()],
+        payments=[_payment_out(p) for p in payments],
+    )
+
+
+class StartOut(BaseModel):
+    reference: str
+    checkout_url: str
+
+
+@router.post("/payments", status_code=status.HTTP_201_CREATED)
+def start_payment(
+    user: CurrentUser,
+    db: DB,
+    clock: AppClock,
+    settings: AppSettings,
+    novac: AppNovac,
+    plan: Annotated[str, Body(embed=True)],
+) -> StartOut:
+    if novac is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Payments are not set up yet.")
+    back = f"{settings.public_url.rstrip('/')}/payments/return" if settings.public_url else None
+    try:
+        payment, url = billing.start_payment(db, novac, user, plan, clock.now(), back)
+    except billing.PaymentRefused as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    except NovacError:
+        db.commit()  # keep the failed attempt on record
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "The payment service could not be reached. Try again."
+        ) from None
+    db.commit()
+    return StartOut(reference=payment.reference, checkout_url=url)
+
+
+def _sender(request: Request) -> str | None:
+    # Behind the Cloudflare tunnel the visitor's address is in CF-Connecting-IP, which
+    # Cloudflare sets itself; the server only listens on this machine.
+    return request.headers.get("cf-connecting-ip") or (
+        request.client.host if request.client else None
+    )
+
+
+@router.post("/payments/webhook")
+async def novac_webhook(
+    request: Request, db: DB, clock: AppClock, settings: AppSettings, novac: AppNovac
+) -> dict[str, bool]:
+    """A notice from Novac. Only taken from Novac's address, and even then only as a reason
+    to ask Novac: the body is never believed."""
+    if _sender(request) not in settings.novac_webhook_ips:
+        log.warning("payment notice from an unknown address refused")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
+    try:
+        body: Any = await request.json()
+    except ValueError:
+        return {"received": True}
+    data = body.get("data") if isinstance(body, dict) else None
+    reference = None
+    if isinstance(data, dict):
+        reference = data.get("transactionReference") or data.get("reference")
+    if novac is not None and isinstance(reference, str) and len(reference) <= 64:
+        billing.settle(db, novac, reference, clock.now())
+        db.commit()
+    return {"received": True}
+
+
+_RETURN_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Attendanz payment</title>
+<style>
+body{{margin:0;background:#f0efea;color:#15151a;font:17px/1.55 system-ui,sans-serif}}
+main{{max-width:24rem;margin:0 auto;padding:3rem 1.25rem;text-align:center}}
+h1{{font-size:1.6rem;margin:0 0 .75rem}}
+p{{color:#5e5e66}}
+a{{display:block;background:#f05a22;color:#15151a;border-radius:14px;padding:.95rem;
+margin:1.5rem 0;font-weight:600;text-decoration:none}}
+</style></head><body><main>
+<h1>{title}</h1>
+<p>{text}</p>
+<a href="intent://paid#Intent;scheme=attendanz;package={package};end">Back to Attendanz</a>
+</main></body></html>"""
+
+
+@router.get("/payments/return", response_class=HTMLResponse, include_in_schema=False)
+def payment_return(
+    db: DB, clock: AppClock, settings: AppSettings, novac: AppNovac, reference: str = ""
+) -> HTMLResponse:
+    """Where Novac sends the student after paying. What the address says is not believed:
+    we ask Novac."""
+    payment = None
+    if novac is not None and reference and len(reference) <= 64:
+        payment = billing.settle(db, novac, reference, clock.now())
+        db.commit()
+    if payment is not None and payment.status == billing.PAID and payment.period_end is not None:
+        title = "Payment received"
+        text = f"Thank you. Attendanz is yours until {payment.period_end:%d %b %Y}."
+    elif payment is not None and payment.status in ("pending", "verification_pending"):
+        title, text = (
+            "Almost there",
+            "Your payment is still being confirmed. The app shows it once it is.",
+        )
+    else:
+        title, text = "Not paid", "The payment did not go through. Nothing was taken for Attendanz."
+    page = _RETURN_PAGE.format(
+        title=html.escape(title), text=html.escape(text), package=html.escape(settings.app_package)
+    )
+    return HTMLResponse(
+        page,
+        headers={
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
+
+
+# After /payments/return, which would otherwise be taken for a reference.
+@router.get("/payments/{reference}")
+def payment_status(
+    reference: str, user: CurrentUser, db: DB, clock: AppClock, novac: AppNovac
+) -> PaymentOut:
+    """The app asks this when the student comes back from Novac's page."""
+    payment = db.scalar(select(Payment).where(Payment.reference == reference))
+    if payment is None or payment.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such payment")
+    if novac is not None and payment.status in billing.OPEN_STATUSES:
+        payment = billing.settle(db, novac, reference, clock.now()) or payment
+        db.commit()
+    return _payment_out(payment)
