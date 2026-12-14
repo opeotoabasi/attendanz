@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -110,6 +111,11 @@ fun PaymentScreen(url: String, returnUrl: String, onReturned: () -> Unit, onPaid
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 factory = { viewContext ->
                     WebView(viewContext).apply {
+                        // Without this the view is sized to its content, and a page that sizes
+                        // itself to the screen (the card form) collapses to a blank one.
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.allowFileAccess = false
