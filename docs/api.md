@@ -57,6 +57,8 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | POST | `/payments/{reference}/check` | student | "I have paid": ask Novac now |
 | GET | `/payments/return` | none | Where Novac sends the student back; asks Novac, then offers to open the app |
 | POST | `/payments/webhook` | Novac's address | Novac's notice; only makes us ask Novac |
+| POST | `/demo/request-code`, `/demo/start` | none | Try the app with no school email: a private demo class (ADR 0031) |
+| POST | `/demo/role`, `/demo/invite` | demo | Switch between student and rep; add a second person |
 | GET | `/download`, `/download/attendanz.apk` | none | Get the app without an app store |
 | GET | `/code` | none | Behind the sign-in email's button: copy the code or open the app (ADR 0029) |
 | POST | `/auth/join` | none | Sign up with no school email: code, name, matric number, photo (ADR 0027) |

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, exists, or_, select, update
 from sqlalchemy.orm import Session
 
+from attendanz import demo
 from attendanz.models import Checkin, JoinRequest, Selfie, User
 
 JOIN_REQUEST_DAYS = 30
@@ -66,7 +67,9 @@ if __name__ == "__main__":
         n = purge_checkin_metadata(session, SystemClock().now(), settings.checkin_metadata_days)
         selfies = purge_selfies(session, SystemClock().now(), settings.selfie_days)
         requests = purge_join_requests(session, SystemClock().now())
+        demos = demo.purge(session, SystemClock().now())
+        session.commit()
     print(
         f"cleared metadata on {n} check-ins; deleted {selfies} selfies, "
-        f"{requests} unapproved accounts"
+        f"{requests} unapproved accounts, {demos} demo classes"
     )

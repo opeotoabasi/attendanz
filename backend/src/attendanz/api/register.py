@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
-from attendanz import marks, pdf, register
+from attendanz import demo, marks, pdf, register
 from attendanz.classes import (
     enrolled_courses,
     get_class,
@@ -199,7 +199,7 @@ class ArrivalsOut(BaseModel):
 
 @router.get("/sessions/{session_id}/arrivals")
 def session_arrivals(
-    session_id: uuid.UUID, user: CurrentUser, db: DB, after: datetime | None = None
+    session_id: uuid.UUID, user: CurrentUser, db: DB, clock: AppClock, after: datetime | None = None
 ) -> ArrivalsOut:
     """Who has just checked in, for the rep's live screen: small enough to ask for every few
     seconds. `after` leaves out earlier ones (at most 50 are listed). Ask for a little overlap
@@ -207,6 +207,8 @@ def session_arrivals(
     if after is not None and after.tzinfo is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "after needs a time zone")
     course, s = _session(db, session_id, user)
+    demo.classmates_arrive(db, s, course, clock.now())
+    db.commit()
     states = [
         register.state_of(c)
         for c in db.scalars(select(Checkin).where(Checkin.session_id == session_id))

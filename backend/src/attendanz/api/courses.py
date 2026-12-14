@@ -21,6 +21,7 @@ from attendanz.classes import (
     require_course_runner,
 )
 from attendanz.config import Settings
+from attendanz.demo import DEPT as DEMO_DEPT
 from attendanz.deps import DB, AppSettings, CurrentUser
 from attendanz.identity import UnrecognisedEmail, classify_email, normalise_email
 from attendanz.models import (
@@ -41,7 +42,8 @@ def student_by_email(db: Session, settings: Settings, email: str, name: str | No
     Raises UnrecognisedEmail for anything but a student school email."""
     # An approved account with no school email is added by its address too (ADR 0027).
     known = db.scalar(select(User).where(User.email == normalise_email(email)))
-    if known is not None and known.dept is not None and known.role is UserRole.STUDENT:
+    # Demo people stay in their demo class (ADR 0031).
+    if known is not None and known.dept not in (None, DEMO_DEPT) and known.role is UserRole.STUDENT:
         return known
     identity = classify_email(email, settings)
     if identity.kind != "student":
@@ -199,6 +201,9 @@ def add_course_students(
     """Add carry-overs from other classes, or take back class members removed earlier."""
     course = require_course_runner(db, course_id, user)
     klass = get_class(db, course.class_id)
+    # Adding by email is for real classes: a demo rep uses /demo/invite.
+    if klass.dept == DEMO_DEPT:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "In the demo, use Add someone.")
     added = already = 0
     invalid: list[str] = []
     for s in body.students:

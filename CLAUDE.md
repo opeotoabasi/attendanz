@@ -119,6 +119,9 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - A payment counts only when Novac's verify call confirms reference, amount, NGN and domain; webhooks only from Novac's address and only as a reason to ask. `scripts/trial.py` ends free months for demos.
 - Planned, awaiting Novac KYC: automatic yearly renewal by card (not built).
 
+## Demo class (2026-12-14, ADR 0031)
+- "Try the demo class" gives anyone without a school email a private class (department `DEMO`) with made-up classmates, a Student/Class rep switch and "Add someone". Walled off from real classes, no photos, deleted after 7 days. "See how it works" is a tour with sample data that needs no account.
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.

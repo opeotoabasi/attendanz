@@ -13,6 +13,7 @@ from attendanz.api import (
     classes,
     code_page,
     courses,
+    demo,
     devices,
     download,
     health,
@@ -127,6 +128,7 @@ def create_app(
         photos,
         notifications,
         payments,
+        demo,
     ):
         app.include_router(module.router)
     return app

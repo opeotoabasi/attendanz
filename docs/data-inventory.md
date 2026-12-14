@@ -23,6 +23,7 @@ Every item the system collects is listed here with its reason and how long it is
 | Selfie (encrypted), with the gesture asked for | Check-in: every Test, a fifth of a Tutorial, a new phone, a phone without fingerprint unlock | A person checks who was holding the phone | **Deleted when reviewed**, or after 7 days | 4 |
 | Firebase installation id of the student's phone | The app, only after the student asks to be notified (ADR 0022) | Sending "a class has opened" to that phone | Until they turn it off or sign out, or Google says the app is gone | 4 |
 | Payments: reference, plan, amount, status, when made and confirmed, the period paid for; when the free months end | Novac, and the student choosing a plan (ADR 0030) | Whether the student may check in by themselves, and their receipts | Life of account (to confirm: tax and accounting rules may require longer) | 5 |
+| Demo class: the name and email a visitor types (no school email), their phone key if they set one up, and what they do in the demo | The visitor, after agreeing on the demo form (ADR 0031) | Let judges and visitors try the app | **Deleted after 7 days** | 5 |
 | Review decisions (who decided what, when) | The class rep or an assistant | Accountability for refusals | With the check-in record | 4 |
 
 ## Shared with service providers

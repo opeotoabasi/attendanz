@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from attendanz.auth import service
+from attendanz.demo import is_demo
 from attendanz.deps import DB, AppClock, AppMailer, AppSecretBox, AppSettings, CurrentUser
 from attendanz.identity import UnrecognisedEmail, classify_email, parse_matric
 from attendanz.mailer import MailerError
@@ -61,6 +62,8 @@ class MeOut(BaseModel):
     consent_policy_version: str
     # True until a class rep approves an account with no school email.
     waiting_for_rep: bool
+    # In a demo class: may switch between student and rep, and add someone (ADR 0031).
+    demo: bool = False
 
 
 def _tokens(pair: service.TokenPair) -> TokensOut:
@@ -173,6 +176,7 @@ class UpdateMeIn(BaseModel):
 def _me(db: DB, user: CurrentUser, settings: AppSettings) -> MeOut:
     return MeOut(
         waiting_for_rep=user.dept is None and db.get(JoinRequest, user.id) is not None,
+        demo=is_demo(user),
         id=str(user.id),
         email=user.email,
         matric_no=user.matric_no,

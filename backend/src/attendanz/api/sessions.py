@@ -11,10 +11,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from attendanz.api.notifications import notify_session_open
-from attendanz.classes import enrolled_courses, require_course_runner
+from attendanz.classes import enrolled_courses, get_class, require_course_runner
 from attendanz.config import Settings
 from attendanz.crypto.secretbox import SecretBox
 from attendanz.crypto.token import SECRET_BYTES, WINDOW_SECONDS
+from attendanz.demo import DEPT as DEMO_DEPT
 from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, CurrentUser, Student
 from attendanz.host import mark_starter_present
 from attendanz.models import (
@@ -170,7 +171,14 @@ def start_session(
     box: AppSecretBox,
     settings: AppSettings,
 ) -> BroadcastOut:
-    require_course_runner(db, body.course_id, user)
+    of_course = require_course_runner(db, body.course_id, user)
+    if get_class(db, of_course.class_id).dept == DEMO_DEPT and body.tier in (
+        Tier.TEST,
+        Tier.TUTORIAL,
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "The demo takes no selfies: pick Open or Lecture."
+        )
     now = clock.now()
     if body.lecture_id is not None:
         _check_lecture(db, body.lecture_id, body.course_id, now)

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from attendanz.classes import class_of, enrolled_courses, role_in
+from attendanz.demo import is_demo
 from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, CurrentUser, Student
 from attendanz.identity import parse_matric
 from attendanz.models import (
@@ -102,6 +103,8 @@ def submit_photo(
     box: AppSecretBox,
     settings: AppSettings,
 ) -> PhotoStateOut:
+    if is_demo(user):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The demo keeps no photos.")
     if user.consent_version != settings.consent_policy_version:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "agree to the current consent text first")
     try:

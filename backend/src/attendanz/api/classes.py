@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from attendanz import rep_codes
 from attendanz.api.courses import student_by_email
 from attendanz.classes import class_of, get_class, require_class_runner, require_rep, role_in
+from attendanz.demo import DEPT as DEMO_DEPT
 from attendanz.deps import DB, AppClock, AppSettings, CurrentUser, Student
 from attendanz.identity import UnrecognisedEmail, classify_email
 from attendanz.models import (
@@ -237,6 +238,8 @@ def decide_join(
 def claim_rep(
     body: ClaimIn, user: Student, db: DB, settings: AppSettings, clock: AppClock
 ) -> ClassOut:
+    if user.dept == DEMO_DEPT:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "In the demo, use the Class rep switch.")
     try:
         klass = rep_codes.claim(db, settings, clock.now(), user, body.code)
     except rep_codes.TooManyTries as exc:
@@ -253,6 +256,8 @@ def start_as_rep(user: Student, db: DB) -> ClassOut:
     the one in their school email. A rep code still replaces them."""
     if user.dept is None or user.entry_year is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "your account is not in a class yet")
+    if user.dept == DEMO_DEPT:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "In the demo, use the Class rep switch.")
     db.execute(
         insert(SchoolClass)
         .values(
@@ -354,6 +359,8 @@ def add_assistant(
 ) -> MemberOut:
     require_rep(db, class_id, user)
     klass = get_class(db, class_id)
+    if klass.dept == DEMO_DEPT:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "The demo class has no assistants.")
     try:
         student = student_by_email(db, settings, body.email, None)
     except UnrecognisedEmail:

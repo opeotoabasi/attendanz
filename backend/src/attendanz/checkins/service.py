@@ -48,6 +48,7 @@ from attendanz.crypto.token import (
     window_at_ms,
     window_in_session,
 )
+from attendanz.demo import is_demo
 from attendanz.models import (
     Checkin,
     ClassSession,
@@ -236,7 +237,7 @@ def process_checkin(
     # A photo is kept only when one is needed, and only with consent to the current text.
     selfie = item.selfie_bytes()
     keep_selfie = False
-    if selfie_needed(session, user.id, device):
+    if not is_demo(user) and selfie_needed(session, user.id, device):
         keep_selfie = selfie is not None and user.consent_version == settings.consent_policy_version
         flags.append(Flag.SELFIE_TO_REVIEW if keep_selfie else Flag.SELFIE_MISSING)
 

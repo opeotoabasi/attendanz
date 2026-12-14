@@ -24,6 +24,7 @@ from sqlalchemy import select
 from attendanz.attestation import ChallengeCheck, issue_challenge, verify_attestation
 from attendanz.config import Settings
 from attendanz.crypto.signature import InvalidPublicKey, load_device_public_key, verify_signature
+from attendanz.demo import is_demo
 from attendanz.deps import DB, AppClock, AppSettings, AttestationRoots, Student
 from attendanz.models import Device, DeviceStatus
 
@@ -147,7 +148,8 @@ def bind_device(
         current.status = DeviceStatus.REVOKED
         current.revoked_at = now
         db.flush()
-        new_status = DeviceStatus.PENDING_REVERIFICATION
+        # The demo takes no selfies, so a new phone there is simply trusted.
+        new_status = DeviceStatus.ACTIVE if is_demo(user) else DeviceStatus.PENDING_REVERIFICATION
 
     device = Device(
         user_id=user.id,
