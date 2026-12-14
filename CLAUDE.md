@@ -117,6 +117,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Free for three months per account; then ₦300 for 6 months or ₦500 a year through Novac (hosted checkout, keys only on the server). Attendanz pays the fee. Reps, assistants and staff are free.
 - Unpaid after the free months: the student's own check-ins are refused (`not_paid`); the rep marks them by hand. A banner on Today counts down the free months.
 - A payment counts only when Novac's verify call confirms reference, amount, NGN and domain; webhooks only from Novac's address and only as a reason to ask. `scripts/trial.py` ends free months for demos.
+- Planned, awaiting Novac KYC: automatic yearly renewal by card (not built).
 
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.

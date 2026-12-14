@@ -43,3 +43,8 @@ Date: 2026-12-14. Status: accepted (owner).
 ## Personal data
 We keep each payment's reference, plan, amount, status and dates. Novac receives the
 student's name and email, and handles the payment itself. See docs/data-inventory.md.
+
+## Planned: automatic yearly renewal (awaiting KYC)
+Novac charges a saved naira card again through a "payment link recurring" set up on its
+dashboard. It needs finished KYC, their support to switch it on, and works with cards only.
+Until then a reminder shows 14 days before the end, and paying early adds on.
