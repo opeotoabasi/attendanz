@@ -41,7 +41,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.attendanz.app.ble.AndroidScanner
@@ -75,6 +74,7 @@ import dev.attendanz.app.ui.PlanBanner
 import dev.attendanz.app.ui.PlanRow
 import dev.attendanz.app.ui.AppSheet
 import dev.attendanz.app.ui.GroupLabel
+import dev.attendanz.app.ui.PaymentScreen
 import dev.attendanz.app.ui.NoticesRow
 import dev.attendanz.app.ui.PrivacyScreen
 import dev.attendanz.app.ui.SettingsScreen
@@ -167,9 +167,8 @@ class MainActivity : FragmentActivity() {
                                 onPauseOrDispose {}
                             }
                             if (plan.sheetOpen) {
-                                val here = LocalContext.current
                                 AppSheet(onDismiss = { plan.sheetOpen = false }) {
-                                    PlanSheet(plan.plan, plan.busy, plan.message, onPay = { plan.pay(here, it) }, onDone = { plan.sheetOpen = false }, onPaid = { plan.confirm(it) })
+                                    PlanSheet(plan.plan, plan.busy, plan.message, onPay = plan::pay, onDone = { plan.sheetOpen = false }, onPaid = { plan.confirm(it) })
                                 }
                             }
                             val review = viewModel(key = "review-" + s.me.id) { ReviewViewModel(container) }
@@ -220,7 +219,7 @@ class MainActivity : FragmentActivity() {
                                 checkin.sessions?.any { open -> !open.checkedIn && records.none { it.sessionId == open.sessionId } } == true
                             // The finding page and the start sheet ask for themselves.
                             val bluetoothWhy = when {
-                                !opened || checkin.selfieRequest != null || page == "finding" || (sheet && page == "home") -> null
+                                !opened || plan.checkout != null || checkin.selfieRequest != null || page == "finding" || (sheet && page == "home") -> null
                                 broadcasting is BroadcastStatus.Live -> BROADCAST_NEEDS_BLUETOOTH
                                 classOpen && page == "home" -> "A class is open now. Your phone needs Bluetooth to check in."
                                 else -> null
@@ -231,6 +230,15 @@ class MainActivity : FragmentActivity() {
                             when {
                                 // Everything above is already loading under the radar.
                                 !opened -> Unit
+                                plan.checkout != null -> plan.checkout?.let {
+                                    PaymentScreen(
+                                        url = it.checkoutUrl,
+                                        returnUrl = BuildConfig.API_BASE_URL + "payments/return",
+                                        onReturned = plan::leaveCheckout,
+                                        onPaid = plan::paidFromCheckout,
+                                        onClose = plan::leaveCheckout,
+                                    )
+                                }
                                 selfie != null -> PhotoCaptureScreen(
                                     title = "Selfie for ${selfie.target.label}",
                                     instruction = "${selfie.gesture.instruction}, facing the camera.",

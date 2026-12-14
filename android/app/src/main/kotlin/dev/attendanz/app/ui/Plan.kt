@@ -1,9 +1,5 @@
 package dev.attendanz.app.ui
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,12 +19,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import dev.attendanz.app.AppContainer
 import dev.attendanz.app.R
 import dev.attendanz.app.net.MyPlanDto
 import dev.attendanz.app.net.PlanBody
+import dev.attendanz.app.net.StartPaymentDto
 import dev.attendanz.app.net.api
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -36,7 +37,7 @@ import java.util.Locale
 
 /**
  * The student's plan (ADR 0030): free months, paid until when, or over. Paying happens on
- * Novac's own page; afterwards the server is asked, and it asks Novac. The app never decides
+ * Novac's own page, shown inside the app; afterwards the server is asked, and it asks Novac. The app never decides
  * that something was paid.
  */
 class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
@@ -44,8 +45,12 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         private set
     var sheetOpen by mutableStateOf(false)
 
-    /** The payment opened on Novac's page, until we know how it ended. */
+    /** The payment started last, until we know how it ended. */
     private var pending: String? = null
+
+    /** Novac's page to show inside the app, while the student is paying. */
+    var checkout by mutableStateOf<StartPaymentDto?>(null)
+        private set
 
     init {
         load()
@@ -66,14 +71,26 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         load()
     }
 
-    fun pay(context: Context, planId: String) = act {
+    fun pay(planId: String) = act {
         val started = api { c.api.startPayment(PlanBody(planId)) }
         pending = started.reference
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(started.checkoutUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: ActivityNotFoundException) {
-            message = "No browser on this phone can open the payment page."
-        }
+        sheetOpen = false
+        checkout = started
+    }
+
+    /** The payment page is done with (Novac sent the student back, or they closed it). */
+    fun leaveCheckout() {
+        checkout = null
+        sheetOpen = true
+        checkPending()
+    }
+
+    /** "I have paid" on the payment page. */
+    fun paidFromCheckout() {
+        val reference = checkout?.reference ?: return
+        checkout = null
+        sheetOpen = true
+        confirm(reference)
     }
 
     /** Back in the app: does the server know yet? This does not make it ask Novac. */
@@ -85,10 +102,16 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
             } catch (e: dev.attendanz.app.net.ApiException) {
                 null
             }
-            if (status == "successful") {
-                pending = null
-                message = null
-                sheetOpen = true
+            when (status) {
+                "successful" -> {
+                    pending = null
+                    message = null
+                    sheetOpen = true
+                }
+                "failed", "abandoned", "reversed", "mismatch" -> {
+                    pending = null
+                    message = NOT_PAID
+                }
             }
             load()
         }
@@ -99,7 +122,7 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         val status = api { c.api.checkPayment(reference) }.status
         message = when (status) {
             "successful" -> null
-            "failed", "abandoned", "reversed", "mismatch" -> "The payment did not go through. Nothing was taken for Attendanz."
+            "failed", "abandoned", "reversed", "mismatch" -> NOT_PAID
             else -> "We cannot see your payment yet. If you did not finish paying, tap Pay to start again."
         }
         if (status == "successful") pending = null
@@ -107,41 +130,43 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
     }
 }
 
+private const val NOT_PAID = "The payment did not go through. Nothing was taken for Attendanz."
+
 private val day = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
 
 fun planDate(iso: String?): String = iso?.let { OffsetDateTime.parse(it).atZoneSameInstant(LAGOS).format(day) } ?: ""
 
-/** On Today: how long the free months last, or that they are over. Nothing once paid. */
+/** On Today, in one line: how long the free months last, or that they are over. */
 @Composable
 fun PlanBanner(plan: MyPlanDto?, onOpen: () -> Unit) {
     if (plan == null) return
     val c = App.colors
     val days = plan.daysLeft ?: 0
+    val soon = days <= 14
     when {
-        plan.state == "expired" -> Notice(
-            "Pay to check in yourself again. Until then your class rep can mark you present.",
-            NoticeKind.WARNING,
-            title = "Your free months are over.",
-            action = { PrimaryButton(onClick = onOpen) { ButtonLabel("Pay ₦300") } },
+        plan.state == "expired" -> PlanLine("Free months are over", "Pay", R.drawable.ic_warning, c.review, onOpen)
+        plan.state == "trial" -> PlanLine(
+            if (days == 0) "Free until today" else if (days == 1) "Free for 1 more day" else "Free for $days more days",
+            if (soon) "Pay now" else "See plans",
+            R.drawable.ic_clock,
+            if (soon) c.signal else c.hairline,
+            onOpen,
         )
-        plan.state == "trial" -> {
-            val soon = days <= 14
-            GroupCard(border = if (soon) c.signal else c.hairline) {
-                ListRow(
-                    title = if (days == 0) "Free for less than a day" else if (days == 1) "Free for 1 more day" else "Free for $days more days",
-                    subtitle = "Then ₦300 for 6 months, or ₦500 a year.",
-                    leading = { IconBadge(R.drawable.ic_clock) },
-                    trailing = { QuietButton(onClick = onOpen) { ButtonLabel(if (soon) "Pay now" else "See plans") } },
-                )
-            }
-        }
-        plan.state == "paid" && days <= 14 -> GroupCard(border = c.signal) {
-            ListRow(
-                title = "Paid until ${planDate(plan.accessUntil)}",
-                subtitle = "Pay now and the new months start when these end.",
-                leading = { IconBadge(R.drawable.ic_clock) },
-                trailing = { QuietButton(onClick = onOpen) { ButtonLabel("Renew") } },
-            )
+        plan.state == "paid" && soon -> PlanLine("Paid until ${planDate(plan.accessUntil)}", "Renew", R.drawable.ic_clock, c.signal, onOpen)
+    }
+}
+
+@Composable
+private fun PlanLine(title: String, action: String, icon: Int, edge: Color, onOpen: () -> Unit) {
+    GroupCard(border = edge) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(painterResource(icon), contentDescription = null, Modifier.size(18.dp), tint = App.colors.inkSoft)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            QuietButton(onClick = onOpen) { ButtonLabel(action) }
         }
     }
 }

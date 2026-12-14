@@ -16,7 +16,10 @@ Date: 2026-12-14. Status: accepted (owner).
 
 ## How a payment is trusted
 - Keys live only on the server (`ATTENDANZ_NOVAC_PUBLIC_KEY`, `ATTENDANZ_NOVAC_SECRET_KEY`).
-  The app opens Novac's own page; card details never reach us. Novac's Android SDK is not used
+  The app shows Novac's own page on a screen inside the app (Android's WebView, so no new
+  library and nobody leaves the app). There is no script bridge and the page is never read, so
+  card details go only to Novac. Only https pages load; wallet, bank and USSD links open
+  outside. Novac's Android SDK is not used
   because it puts a key in the app.
 - A payment counts only when Novac's verify call says `successful` for our reference, the
   same amount, NGN, and the domain of our keys (test keys never grant from live and the

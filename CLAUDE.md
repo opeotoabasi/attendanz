@@ -114,7 +114,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - A dialog asks to turn Bluetooth on whenever it is needed and off: checking in, a class open and not checked in, a rep starting or running attendance.
 
 ## Payments (2026-12-14, owner's choices, ADR 0030)
-- Free for three months per account; then ₦300 for 6 months or ₦500 a year through Novac (hosted checkout, keys only on the server). Attendanz pays the fee. Reps, assistants and staff are free.
+- Free for three months per account; then ₦300 for 6 months or ₦500 a year through Novac (their checkout page shown inside the app, keys only on the server). Attendanz pays the fee. Reps, assistants and staff are free.
 - Unpaid after the free months: the student's own check-ins are refused (`not_paid`); the rep marks them by hand. A banner on Today counts down the free months.
 - A payment counts only when Novac's verify call confirms reference, amount, NGN and domain; webhooks only from Novac's address and only as a reason to ask. `scripts/trial.py` ends free months for demos.
 - Planned, awaiting Novac KYC: automatic yearly renewal by card (not built).
