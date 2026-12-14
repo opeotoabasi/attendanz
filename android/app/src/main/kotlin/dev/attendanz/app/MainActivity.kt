@@ -169,7 +169,7 @@ class MainActivity : FragmentActivity() {
                             if (plan.sheetOpen) {
                                 val here = LocalContext.current
                                 AppSheet(onDismiss = { plan.sheetOpen = false }) {
-                                    PlanSheet(plan.plan, plan.busy, plan.message, onPay = { plan.pay(here, it) }, onDone = { plan.sheetOpen = false })
+                                    PlanSheet(plan.plan, plan.busy, plan.message, onPay = { plan.pay(here, it) }, onDone = { plan.sheetOpen = false }, onPaid = { plan.confirm(it) })
                                 }
                             }
                             val review = viewModel(key = "review-" + s.me.id) { ReviewViewModel(container) }

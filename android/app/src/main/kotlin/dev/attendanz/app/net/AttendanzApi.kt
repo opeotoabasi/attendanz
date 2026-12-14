@@ -183,6 +183,9 @@ interface AttendanzApi {
     @GET("payments/{reference}")
     suspend fun payment(@Path("reference") reference: String): PaymentDto
 
+    @POST("payments/{reference}/check")
+    suspend fun checkPayment(@Path("reference") reference: String): PaymentDto
+
     @GET("me/attendance")
     suspend fun myAttendance(): List<MyCourseDto>
 

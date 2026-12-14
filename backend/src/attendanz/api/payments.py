@@ -1,7 +1,8 @@
 """Paying for Attendanz through Novac (ADR 0030).
 
-The phone never says whether a payment worked: it opens Novac's page, then asks us, and we
-ask Novac. Novac's notices (the webhook) only tell us when to ask.
+The phone never says whether a payment worked: it opens Novac's page, then asks us what we
+know. We learn it from Novac, asked after its notice (the webhook) or when the student comes
+back from its page, and never while they may still be paying (see billing).
 """
 
 import html
@@ -54,6 +55,9 @@ class MyPlanOut(BaseModel):
     can_pay: bool
     plans: list[PlanOut]
     payments: list[PaymentOut]
+    # The latest payment, if it was started and we have not seen it paid: the app offers
+    # "I have paid" for it.
+    unfinished: str | None = None
 
 
 def _payment_out(p: Payment) -> PaymentOut:
@@ -87,6 +91,7 @@ def my_plan(user: CurrentUser, db: DB, clock: AppClock, novac: AppNovac) -> MyPl
         can_pay=novac is not None and state.state != "free",
         plans=[PlanOut(id=p.id, label=p.label, amount=p.amount) for p in billing.PLANS.values()],
         payments=[_payment_out(p) for p in payments],
+        unfinished=billing.unfinished(db, user.id, now) if novac is not None else None,
     )
 
 
@@ -145,8 +150,20 @@ async def novac_webhook(
     reference = None
     if isinstance(data, dict):
         reference = data.get("transactionReference") or data.get("reference")
-    if novac is not None and isinstance(reference, str) and len(reference) <= 64:
-        billing.settle(db, novac, reference, clock.now())
+        # For tracing only, never believed. No names, emails or card details.
+        log.info(
+            "payment notice reference=%.64s status=%.24s channel=%.24s",
+            reference,
+            data.get("status"),
+            data.get("channel"),
+        )
+    if (
+        novac is not None
+        and isinstance(data, dict)
+        and isinstance(reference, str)
+        and len(reference) <= 64
+    ):
+        billing.on_notice(db, novac, reference, bool(data.get("channel")), clock.now())
         db.commit()
     return {"received": True}
 
@@ -205,10 +222,20 @@ def payment_return(
 
 # After /payments/return, which would otherwise be taken for a reference.
 @router.get("/payments/{reference}")
-def payment_status(
+def payment_status(reference: str, user: CurrentUser, db: DB) -> PaymentOut:
+    """The app asks this when the student comes back to it: what we know so far. Novac is
+    not asked here, because the student may only be switching to their bank app."""
+    payment = db.scalar(select(Payment).where(Payment.reference == reference))
+    if payment is None or payment.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such payment")
+    return _payment_out(payment)
+
+
+@router.post("/payments/{reference}/check")
+def i_have_paid(
     reference: str, user: CurrentUser, db: DB, clock: AppClock, novac: AppNovac
 ) -> PaymentOut:
-    """The app asks this when the student comes back from Novac's page."""
+    """The student says they have finished paying, so it is now safe to ask Novac."""
     payment = db.scalar(select(Payment).where(Payment.reference == reference))
     if payment is None or payment.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such payment")

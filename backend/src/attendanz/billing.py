@@ -6,6 +6,11 @@ check in, but their rep can still mark them present by hand, so nobody loses att
 
 A payment counts only once Novac itself says so (never what the phone or a webhook claims),
 for the right reference, amount and currency, and only once however often we are told.
+
+Novac is only asked when there is a sign that the student has finished paying (they come back
+from its page or say so, a notice names how it was paid, or half an hour has passed), never
+while they may still be paying: in its test mode, asking about an unpaid payment marks it
+"successful" with no payment, and Novac then refuses the student's card (seen 2026-12-14).
 """
 
 import logging
@@ -41,6 +46,8 @@ PAID = "successful"
 # payment can still become successful): checked again for this long.
 OPEN_STATUSES = ("pending", "verification_pending", "failed", "abandoned")
 RECHECK_FOR = timedelta(hours=48)
+# Without a notice from Novac, ask only once the student has surely left the payment page.
+ASK_AFTER = timedelta(minutes=30)
 STARTS_PER_HOUR = 10
 
 
@@ -183,13 +190,37 @@ def settle(db: Session, novac: Novac, reference: str, now: datetime) -> Payment 
     return payment
 
 
+def unfinished(db: Session, user_id: uuid.UUID, now: datetime) -> str | None:
+    """The reference of the latest payment, if it is recent and not yet seen paid."""
+    last = db.scalar(
+        select(Payment)
+        .where(Payment.user_id == user_id)
+        .order_by(Payment.created_at.desc())
+        .limit(1)
+    )
+    if last is None or last.status not in OPEN_STATUSES or last.created_at <= now - RECHECK_FOR:
+        return None
+    return last.reference
+
+
+def on_notice(
+    db: Session, novac: Novac, reference: str, names_payment_method: bool, now: datetime
+) -> None:
+    """Novac says something happened. Ask it, unless the notice shows that nobody has paid
+    yet; a payment already counted is always asked about again (it may have been reversed)."""
+    status = db.scalar(select(Payment.status).where(Payment.reference == reference))
+    if status is not None and (names_payment_method or status == PAID):
+        settle(db, novac, reference, now)
+
+
 def settle_open(db: Session, novac: Novac, user_id: uuid.UUID, now: datetime) -> None:
-    """Catch up with this student's recent unfinished payments (a missed webhook)."""
+    """Catch up with this student's unfinished payments, in case a notice never came."""
     refs = db.scalars(
         select(Payment.reference).where(
             Payment.user_id == user_id,
             Payment.status.in_(OPEN_STATUSES),
             Payment.created_at > now - RECHECK_FOR,
+            Payment.created_at <= now - ASK_AFTER,
         )
     ).all()
     for ref in refs:

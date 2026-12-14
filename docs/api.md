@@ -52,6 +52,7 @@ All routes except `/health` and `/auth/*` need `Authorization: Bearer <access_to
 | GET | `/me/plan` | student | Free, free months left, paid until, or over; plans and receipts (ADR 0030) |
 | POST | `/payments` | student | Start paying for a plan: returns Novac's payment page |
 | GET | `/payments/{reference}` | student | How one of my payments ended (asks Novac) |
+| POST | `/payments/{reference}/check` | student | "I have paid": ask Novac now |
 | GET | `/payments/return` | none | Where Novac sends the student back; asks Novac, then offers to open the app |
 | POST | `/payments/webhook` | Novac's address | Novac's notice; only makes us ask Novac |
 | GET | `/code` | none | Behind the sign-in email's button: copy the code or open the app (ADR 0029) |

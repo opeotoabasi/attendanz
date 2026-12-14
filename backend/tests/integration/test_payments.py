@@ -93,10 +93,18 @@ def _pay(api: Api, headers: dict[str, str], plan: str = "half") -> str:
     return ref
 
 
-def _webhook(api: Api, reference: str, ip: str = NOVAC_IP, body_status: str = "successful") -> int:
+def _webhook(
+    api: Api,
+    reference: str,
+    ip: str = NOVAC_IP,
+    body_status: str = "successful",
+    channel: str = "card",
+) -> int:
     r = api.client.post(
         "/payments/webhook",
-        json={"data": {"transactionReference": reference, "status": body_status}},
+        json={
+            "data": {"transactionReference": reference, "status": body_status, "channel": channel}
+        },
         headers={"CF-Connecting-IP": ip},
     )
     return r.status_code
@@ -208,13 +216,31 @@ def test_a_missed_notice_is_caught_up_and_a_reversal_takes_it_back(
     student = api.sign_in(STUDENT)
     _end_trial(api, STUDENT, at_days=-1)
     ref = _pay(api, student)
-    novac.set(ref, "failed")
-    _plan(api, student)
-    novac.set(ref, "successful")  # a failed payment can still succeed; no webhook came
+    novac.set(ref, "successful")  # paid, but Novac's notice never arrives
+    assert _plan(api, student)["state"] == "expired"
+    api.clock.advance(31 * 60)
+    student = api.sign_in(STUDENT)
     assert _plan(api, student)["state"] == "paid"
     novac.set(ref, "reversed")
-    assert _webhook(api, ref) == 200
+    assert _webhook(api, ref, channel="") == 200  # a paid one is asked about regardless
     assert _plan(api, student)["state"] == "expired"
+
+
+def test_novac_is_not_asked_while_the_student_may_still_be_paying(
+    api: Api, course: Course, novac: FakeNovac
+) -> None:
+    """Asking too early breaks the payment in Novac's test mode."""
+    student = api.sign_in(STUDENT)
+    ref = _pay(api, student)
+    _plan(api, student)
+    assert api.client.get(f"/payments/{ref}", headers=student).json()["status"] == "pending"
+    assert _webhook(api, ref, channel="") == 200  # a notice showing nobody has paid
+    assert _webhook(api, "ATZ-NOT-OURS") == 200
+    assert novac.verifications == 0
+    novac.set(ref, "successful")
+    _webhook(api, ref)
+    assert novac.verifications == 1
+    assert api.client.get(f"/payments/{ref}", headers=student).json()["status"] == "successful"
 
 
 def test_novac_down_keeps_things_as_they_were(api: Api, course: Course, novac: FakeNovac) -> None:
@@ -252,8 +278,30 @@ def test_successful_with_no_way_of_paying_is_not_paid(
     _end_trial(api, STUDENT, at_days=-1)
     ref = _pay(api, student)
     novac.set(ref, "successful", channel="")
-    _webhook(api, ref)
+    api.client.get(f"/payments/return?reference={ref}")
+    assert novac.verifications == 1
     assert _plan(api, student)["state"] == "expired"
     assert api.client.get(f"/payments/{ref}", headers=student).json()["status"] == "pending"
     novac.set(ref, "successful")  # now really paid, by card
+    _webhook(api, ref)
     assert _plan(api, student)["state"] == "paid"
+
+
+def test_i_have_paid_asks_novac_for_the_owner_only(
+    api: Api, course: Course, novac: FakeNovac
+) -> None:
+    """Novac's test mode sends no notice until it has been asked, so the student can ask."""
+    student = api.sign_in(STUDENT)
+    _end_trial(api, STUDENT, at_days=-1)
+    ref = _pay(api, student)
+    assert _plan(api, student)["unfinished"] == ref
+    other = api.sign_in(ASSISTANT)
+    assert api.client.post(f"/payments/{ref}/check", headers=other).status_code == 404
+    assert novac.verifications == 0
+    r = api.client.post(f"/payments/{ref}/check", headers=student)
+    assert r.json()["status"] == "pending"  # said so, but Novac has no payment yet
+    novac.set(ref, "successful")
+    r = api.client.post(f"/payments/{ref}/check", headers=student)
+    assert r.json()["status"] == "successful"
+    plan = _plan(api, student)
+    assert plan["state"] == "paid" and plan["unfinished"] is None

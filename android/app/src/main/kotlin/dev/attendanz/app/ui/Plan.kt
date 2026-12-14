@@ -28,7 +28,6 @@ import dev.attendanz.app.R
 import dev.attendanz.app.net.MyPlanDto
 import dev.attendanz.app.net.PlanBody
 import dev.attendanz.app.net.api
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.time.OffsetDateTime
@@ -77,36 +76,34 @@ class PlanViewModel(private val c: AppContainer) : ActionViewModel() {
         }
     }
 
-    /** Back in the app (by the link, or just by switching back): has it been paid? */
+    /** Back in the app: does the server know yet? This does not make it ask Novac. */
     fun checkPending() {
         val ref = pending ?: return
         viewModelScope.launch {
-            // Novac can take a few seconds to confirm a transfer.
-            repeat(5) { attempt ->
-                val status = try {
-                    api { c.api.payment(ref) }.status
-                } catch (e: dev.attendanz.app.net.ApiException) {
-                    null
-                }
-                when (status) {
-                    "successful" -> {
-                        pending = null
-                        load()
-                        message = null
-                        sheetOpen = true
-                        return@launch
-                    }
-                    "failed", "abandoned", "reversed", "mismatch" -> {
-                        pending = null
-                        message = "The payment did not go through. Nothing was taken for Attendanz."
-                        return@launch
-                    }
-                }
-                if (attempt < 4) delay(3_000)
+            val status = try {
+                api { c.api.payment(ref) }.status
+            } catch (e: dev.attendanz.app.net.ApiException) {
+                null
             }
-            message = "Your payment is still being confirmed. It shows here once it is."
+            if (status == "successful") {
+                pending = null
+                message = null
+                sheetOpen = true
+            }
             load()
         }
+    }
+
+    /** "I have paid": only now is it safe for the server to ask Novac. */
+    fun confirm(reference: String) = act {
+        val status = api { c.api.checkPayment(reference) }.status
+        message = when (status) {
+            "successful" -> null
+            "failed", "abandoned", "reversed", "mismatch" -> "The payment did not go through. Nothing was taken for Attendanz."
+            else -> "We cannot see your payment yet. If you did not finish paying, tap Pay to start again."
+        }
+        if (status == "successful") pending = null
+        plan = api { c.api.myPlan() }
     }
 }
 
@@ -170,7 +167,14 @@ fun PlanRow(plan: MyPlanDto?, onOpen: () -> Unit) {
 
 /** The sheet behind the banner: the two plans, Pay, and past payments. */
 @Composable
-fun PlanSheet(plan: MyPlanDto?, busy: Boolean, message: String?, onPay: (String) -> Unit, onDone: () -> Unit) {
+fun PlanSheet(
+    plan: MyPlanDto?,
+    busy: Boolean,
+    message: String?,
+    onPay: (String) -> Unit,
+    onDone: () -> Unit,
+    onPaid: (String) -> Unit = {},
+) {
     var chosen by rememberSaveable { mutableStateOf("year") }
     val c = App.colors
     Column(
@@ -209,6 +213,10 @@ fun PlanSheet(plan: MyPlanDto?, busy: Boolean, message: String?, onPay: (String)
             Hint("You pay on Novac's secure page by card, transfer, USSD, OPay or PalmPay. Novac receives your name and email. Attendanz never sees your card.")
         } else if (plan != null) {
             Hint("Paying opens soon.")
+        }
+        plan?.unfinished?.let { reference ->
+            SecondaryButton(onClick = { onPaid(reference) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { ButtonLabel("I have paid") }
+            Hint("Tap it only after you finish paying.")
         }
         message?.let { Notice(it, NoticeKind.INFO) }
         val receipts = plan?.payments.orEmpty()

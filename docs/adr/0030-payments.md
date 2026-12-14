@@ -27,8 +27,16 @@ Date: 2026-12-14. Status: accepted (owner).
 - Webhooks are taken only from Novac's published address (18.233.137.110; Novac signs
   nothing), read from CF-Connecting-IP behind the Cloudflare tunnel, and only make us ask Novac.
 - A period is set once per payment, under a row lock, however often we are told.
-- Unfinished payments of the last 48 hours are asked about again whenever the student opens
-  the app, so a missed webhook costs nothing. A failed or abandoned payment that later
+- **Novac is not asked while the student may still be paying.** In test mode (2026-12-14),
+  calling verify on an unpaid payment marked it `successful` with no channel, sent a webhook,
+  and made Novac refuse the card afterwards ("Payment failed" on their page). So verify is
+  called only after a notice that names a payment method (or about a payment already counted),
+  when Novac sends the student back to our return page, or, as a safety net for a lost notice,
+  when the student opens the app more than 30 minutes after starting (up to 48 hours).
+  `GET /payments/{reference}` only reports what we have recorded.
+- In test mode Novac sends a payment's webhook only after verify has been called, never on the
+  payment alone. So the app also has an **I have paid** button (`POST
+  /payments/{reference}/check`), for when the browser does not bring the student back. A failed or abandoned payment that later
   succeeds is honoured; a reversed one stops counting.
 - `scripts/trial.py` ends or shortens someone's free months, for demos.
 

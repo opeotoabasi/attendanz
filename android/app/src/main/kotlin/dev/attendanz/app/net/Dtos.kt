@@ -460,6 +460,8 @@ data class MyPlanDto(
     @SerialName("can_pay") val canPay: Boolean = false,
     val plans: List<PlanOptionDto> = emptyList(),
     val payments: List<PaymentDto> = emptyList(),
+    /** A payment started and not yet seen paid: offer "I have paid". */
+    val unfinished: String? = null,
 )
 
 @Serializable
