@@ -1,5 +1,6 @@
 package dev.attendanz.app.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -31,9 +32,9 @@ enum class PdfRange(val label: String) {
 fun fileSafe(text: String): String = text.replace(Regex("[^A-Za-z0-9_-]+"), "-").trim('-').ifEmpty { "attendance" }
 
 /**
- * Attendance PDFs the app hands to the share sheet or the printer. They hold names and matric
- * numbers, so they live only in the cache and are deleted before the next one is made, and at
- * sign-out.
+ * Attendance files (PDF, CSV) on their way to the save screen, the share sheet or the printer.
+ * They hold names and matric numbers, so they live only in the cache and are deleted before the
+ * next one is made, and at sign-out.
  */
 object PdfFiles {
     private const val DIR = "shared"
@@ -44,21 +45,52 @@ object PdfFiles {
 
     private fun authority(context: Context) = context.packageName + ".files"
 
-    /** Write [bytes] and return a link other apps may read for now. */
-    fun write(context: Context, name: String, bytes: ByteArray): Uri {
+    /** The cached file [fileName] ("CSC401-sheet.pdf"). Never outside the cache folder. */
+    fun file(context: Context, fileName: String): File =
+        File(File(context.cacheDir, DIR), fileSafe(fileName.substringBeforeLast('.')) + "." + fileSafe(fileName.substringAfterLast('.')))
+
+    fun type(fileName: String): String = if (fileName.endsWith(".csv")) "text/csv" else "application/pdf"
+
+    /** Keep [bytes] as [fileName], replacing whatever was there. */
+    fun write(context: Context, fileName: String, bytes: ByteArray) {
         clear(context)
-        val dir = File(context.cacheDir, DIR).apply { mkdirs() }
-        val file = File(dir, fileSafe(name) + ".pdf")
+        val file = file(context, fileName)
+        file.parentFile?.mkdirs()
         file.writeBytes(bytes)
-        return FileProvider.getUriForFile(context, authority(context), file)
     }
 
-    fun share(context: Context, uri: Uri) {
+    /**
+     * Copy the cached file into the place the person chose. The bytes are on the phone before the
+     * save screen opens, so this works even if Android closed the app while that screen was up.
+     */
+    fun copyTo(context: Context, fileName: String, to: Uri) {
+        val from = file(context, fileName)
+        if (from.length() == 0L) throw IOException("nothing to save")
+        val out = context.contentResolver.openOutputStream(to) ?: throw IOException("no stream")
+        out.use { target -> from.inputStream().use { it.copyTo(target) } }
+    }
+
+    /** A link other apps may read for now. */
+    private fun uri(context: Context, fileName: String): Uri =
+        FileProvider.getUriForFile(context, authority(context), file(context, fileName))
+
+    fun share(context: Context, fileName: String) {
         val send = Intent(Intent.ACTION_SEND)
-            .setType("application/pdf")
-            .putExtra(Intent.EXTRA_STREAM, uri)
+            .setType(type(fileName))
+            .putExtra(Intent.EXTRA_STREAM, uri(context, fileName))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(send, "Share attendance").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Show the file in whichever app reads it. False if the phone has none. */
+    fun open(context: Context, fileName: String): Boolean = try {
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri(context, fileName), type(fileName))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(view)
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
     }
 
     /** Opens Android's print dialog, which also offers "Save as PDF" and Wi-Fi printers. */

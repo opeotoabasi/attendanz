@@ -296,4 +296,7 @@ class ScreenshotTest {
             SemesterCards(listOf(course("EEE101", 4, 4), course("GET106", 5, 2)))
         }
     }
+
+    @Test
+    fun savedFile() = shot("27-saved") { AppBackground { SavedFileActions("EEE101-sheet.pdf", noop, noop, noop, noop) } }
 }

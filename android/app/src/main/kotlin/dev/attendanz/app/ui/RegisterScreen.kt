@@ -1,5 +1,11 @@
 package dev.attendanz.app.ui
 
+import kotlinx.coroutines.launch
+import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -95,6 +101,7 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
     /** One step back; false if already at the list of courses. */
     fun up(): Boolean {
         message = null
+        saved = null
         return when {
             session != null -> {
                 session = null
@@ -128,19 +135,49 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
     private fun pdfName(wholeCourse: Boolean): String =
         if (wholeCourse) "${course?.code}-${if (tickSheet) "sheet" else "attendance"}" else "${course?.code}-${lagosDate(session?.startedAt ?: return "attendance")}"
 
-    fun suggestedPdfName(wholeCourse: Boolean) = pdfName(wholeCourse) + ".pdf"
+    /** The file just saved, still in the cache: offered for sharing and opening. */
+    var saved by mutableStateOf<String?>(null)
 
-    /** Write the PDF to the file the rep chose. */
-    fun savePdf(to: Uri, wholeCourse: Boolean) = act {
-        val bytes = pdfBytes(wholeCourse) ?: return@act
-        message = writeTo(to, bytes)
+    /**
+     * Make the file first, then [ask] where to put it. The save screen creates an empty file, so
+     * it is only opened once there is something to fill it with.
+     */
+    fun prepare(wholeCourse: Boolean, csv: Boolean, ask: (fileName: String) -> Unit) = act {
+        saved = null
+        val bytes = (if (csv) csvBytes(wholeCourse) else pdfBytes(wholeCourse)) ?: return@act
+        val name = if (csv && wholeCourse) "${course?.code}-attendance" else pdfName(wholeCourse)
+        val fileName = fileSafe(name) + if (csv) ".csv" else ".pdf"
+        withContext(Dispatchers.IO) { PdfFiles.write(c.app, fileName, bytes) }
+        ask(fileName)
+    }
+
+    /**
+     * Fill the file the rep chose. Not through [act]: after Android has closed the app and reopened
+     * it, the screen is already loading, and that must not drop the save.
+     */
+    fun finishSave(to: Uri, fileName: String) {
+        viewModelScope.launch {
+            val written = withContext(Dispatchers.IO) {
+                try {
+                    PdfFiles.copyTo(c.app, fileName, to)
+                    true
+                } catch (e: IOException) {
+                    false
+                } catch (e: SecurityException) {
+                    false
+                }
+            }
+            if (written) saved = fileName else message = "The file could not be saved. Try again."
+        }
     }
 
     /** Open the share sheet (WhatsApp, email, Drive...) with the PDF. */
     fun sharePdf(wholeCourse: Boolean) = act {
+        saved = null
         val bytes = pdfBytes(wholeCourse) ?: return@act
-        val uri = withContext(Dispatchers.IO) { PdfFiles.write(c.app, pdfName(wholeCourse), bytes) }
-        PdfFiles.share(c.app, uri)
+        val fileName = fileSafe(pdfName(wholeCourse)) + ".pdf"
+        withContext(Dispatchers.IO) { PdfFiles.write(c.app, fileName, bytes) }
+        PdfFiles.share(c.app, fileName)
     }
 
     /** Open Android's print dialog (printers, or "Save as PDF"). */
@@ -149,26 +186,26 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
         PdfFiles.print(context, pdfName(wholeCourse), bytes)
     }
 
-    private suspend fun writeTo(to: Uri, bytes: ByteArray): String = withContext(Dispatchers.IO) {
-        try {
-            val out = c.app.contentResolver.openOutputStream(to) ?: throw IOException("no stream")
-            out.use { it.write(bytes) }
-            "Saved."
-        } catch (e: IOException) {
-            "The file could not be written. Choose another place."
-        }
+    /** The open session's register, or the whole course's, for a spreadsheet. */
+    private suspend fun csvBytes(wholeCourse: Boolean): ByteArray? = if (wholeCourse) {
+        val id = course?.id ?: return null
+        download { c.api.courseCsv(id) }
+    } else {
+        val id = session?.sessionId ?: return null
+        download { c.api.sessionCsv(id) }
     }
 
-    /** Write the open session's register, or the whole course's, to the file the rep chose. */
-    fun save(to: Uri, wholeCourse: Boolean) = act {
-        val bytes = if (wholeCourse) {
-            val id = course?.id ?: return@act
-            download { c.api.courseCsv(id) }
-        } else {
-            val id = session?.sessionId ?: return@act
-            download { c.api.sessionCsv(id) }
-        }
-        message = writeTo(to, bytes)
+    fun openSaved(context: android.content.Context) {
+        val fileName = saved ?: return
+        if (!PdfFiles.open(context, fileName)) message = "No app on this phone opens this kind of file. You can still share it."
+    }
+
+    fun shareSaved(context: android.content.Context) = saved?.let { PdfFiles.share(context, it) }
+
+    fun printSaved(context: android.content.Context) {
+        val fileName = saved ?: return
+        val file = PdfFiles.file(c.app, fileName)
+        if (file.exists()) PdfFiles.print(context, fileName.substringBeforeLast('.'), file.readBytes())
     }
 }
 
@@ -177,17 +214,30 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
     LaunchedEffect(Unit) { vm.load() }
     val back = { if (!vm.up()) onLeave() }
     BackHandler(onBack = back)
-    val saveSession = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) vm.save(uri, wholeCourse = false)
+    // Which cached file the open save screen is for; kept if Android rebuilds the app meanwhile.
+    var pending by rememberSaveable { mutableStateOf<String?>(null) }
+    fun chosen(uri: Uri?) {
+        val fileName = pending
+        pending = null
+        if (uri != null && fileName != null) vm.finishSave(uri, fileName)
     }
-    val saveCourse = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) vm.save(uri, wholeCourse = true)
+    val pdfTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { chosen(it) }
+    val csvTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { chosen(it) }
+    fun save(wholeCourse: Boolean, csv: Boolean) = vm.prepare(wholeCourse, csv) { fileName ->
+        pending = fileName
+        (if (csv) csvTo else pdfTo).launch(fileName)
     }
-    val pdfSession = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) vm.savePdf(uri, wholeCourse = false)
-    }
-    val pdfCourse = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) vm.savePdf(uri, wholeCourse = true)
+    val saving = LocalContext.current
+    vm.saved?.let { fileName ->
+        AppSheet(onDismiss = { vm.saved = null }) {
+            SavedFileActions(
+                fileName,
+                onShare = { vm.shareSaved(saving) },
+                onOpen = { vm.openSaved(saving) },
+                onPrint = if (fileName.endsWith(".pdf")) ({ vm.printSaved(saving) }) else null,
+                onDone = { vm.saved = null },
+            )
+        }
     }
     vm.chosen?.let { row ->
         if (row.markReason != null) {
@@ -213,7 +263,7 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
         },
     ) {
         if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = App.colors.signal, trackColor = App.colors.sunken)
-        vm.message?.let { Notice(it, if (it == "Saved.") NoticeKind.INFO else NoticeKind.ERROR, icon = if (it == "Saved.") R.drawable.ic_check else null) }
+        vm.message?.let { Notice(it, NoticeKind.ERROR) }
         when {
             course == null -> {
                 if (vm.courses.isEmpty() && !vm.busy) {
@@ -253,14 +303,14 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                             OptionRow("Add a sheet for every class", vm.everySheet) { vm.everySheet = it }
                             OptionRow("List absent students on those sheets", vm.includeAbsent) { vm.includeAbsent = it }
                         }
-                        PrimaryButton(onClick = { pdfCourse.launch(vm.suggestedPdfName(true)) }, enabled = !vm.busy, icon = R.drawable.ic_document, modifier = Modifier.fillMaxWidth()) {
+                        PrimaryButton(onClick = { save(wholeCourse = true, csv = false) }, enabled = !vm.busy, icon = R.drawable.ic_document, modifier = Modifier.fillMaxWidth()) {
                             ButtonLabel("Save PDF")
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             SecondaryButton(onClick = { vm.sharePdf(true) }, enabled = !vm.busy, icon = R.drawable.ic_share, modifier = Modifier.weight(1f)) { ButtonLabel("Share") }
                             SecondaryButton(onClick = { vm.printPdf(context, true) }, enabled = !vm.busy, icon = R.drawable.ic_print, modifier = Modifier.weight(1f)) { ButtonLabel("Print") }
                         }
-                        QuietButton(onClick = { saveCourse.launch("${course.code}-attendance.csv") }, enabled = !vm.busy) {
+                        QuietButton(onClick = { save(wholeCourse = true, csv = true) }, enabled = !vm.busy) {
                             ButtonLabel("Save as CSV for a spreadsheet")
                         }
                     }
@@ -289,11 +339,11 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                     RowDivider()
                     OptionRow("List absent students in the PDF", vm.includeAbsent) { vm.includeAbsent = it }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SecondaryButton(onClick = { pdfSession.launch(vm.suggestedPdfName(false)) }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { ButtonLabel("Save PDF") }
+                        SecondaryButton(onClick = { save(wholeCourse = false, csv = false) }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { ButtonLabel("Save PDF") }
                         SecondaryButton(onClick = { vm.sharePdf(false) }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { ButtonLabel("Share") }
                         SecondaryButton(onClick = { vm.printPdf(context, false) }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { ButtonLabel("Print") }
                     }
-                    QuietButton(onClick = { saveSession.launch("${course.code}-${lagosDate(session.startedAt)}.csv") }, enabled = !vm.busy) {
+                    QuietButton(onClick = { save(wholeCourse = false, csv = true) }, enabled = !vm.busy) {
                         ButtonLabel("Save as CSV for a spreadsheet")
                     }
                 }
@@ -336,3 +386,21 @@ private fun OptionRow(text: String, checked: Boolean, onChecked: (Boolean) -> Un
     }
 }
 
+
+/** After a save: send it on, look at it, or print it. */
+@Composable
+fun SavedFileActions(fileName: String, onShare: () -> Unit, onOpen: () -> Unit, onPrint: (() -> Unit)?, onDone: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Saved", style = PageTitle)
+        Mono(fileName)
+        PrimaryButton(onClick = onShare, icon = R.drawable.ic_share, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Share") }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton(onClick = onOpen, icon = R.drawable.ic_eye, modifier = Modifier.weight(1f)) { ButtonLabel("Open") }
+            if (onPrint != null) SecondaryButton(onClick = onPrint, icon = R.drawable.ic_print, modifier = Modifier.weight(1f)) { ButtonLabel("Print") }
+        }
+        QuietButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Done") }
+    }
+}
