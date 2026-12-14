@@ -4,6 +4,7 @@ import dev.attendanz.app.data.Store
 import dev.attendanz.app.net.ApiException
 import dev.attendanz.app.net.AttendanzApi
 import dev.attendanz.app.net.ConsentBody
+import dev.attendanz.app.net.DemoStartBody
 import dev.attendanz.app.net.EmailBody
 import dev.attendanz.app.net.JoinBody
 import dev.attendanz.app.net.MeDto
@@ -49,6 +50,22 @@ class AuthRepository(
         if (!r.isSuccessful) throw ApiException(r.code(), r.errorMessage())
         // A join request needs the form too, which is not kept: only sign-in is remembered.
         store.setCodeAskedFor(email.trim().lowercase().takeUnless { noSchoolEmail }, System.currentTimeMillis())
+    }
+
+    /** A code for the demo class (ADR 0031): for people with no school email. */
+    suspend fun demoRequestCode(email: String) {
+        val r = api { api.demoRequestCode(EmailBody(email.trim().lowercase())) }
+        if (!r.isSuccessful) throw ApiException(r.code(), r.errorMessage())
+    }
+
+    /** Sign in to a new demo class, or to the place held for this address in one. */
+    suspend fun demoStart(email: String, code: String, name: String): MeDto {
+        val r = api { api.demoStart(DemoStartBody(email.trim().lowercase(), code.trim(), name.trim(), consent = true)) }
+        val body = r.body()
+        if (!r.isSuccessful || body == null) throw ApiException(r.code(), r.errorMessage())
+        tokens.set(body)
+        store.setCodeAskedFor(null, 0)
+        return refreshProfile()
     }
 
     /** The address this phone asked a code for, if that was in the last few minutes. */

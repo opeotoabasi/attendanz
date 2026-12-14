@@ -62,6 +62,24 @@ class SignInState(
     /** Signing up with no school email (ADR 0027). */
     var joining by mutableStateOf(false)
         private set
+
+    /** Trying the demo class, with no school email (ADR 0031). */
+    var demo by mutableStateOf(false)
+        private set
+
+    fun startDemo() {
+        demo = true
+        joining = false
+        consentGiven = false
+        error = null
+    }
+
+    fun stopDemo() {
+        demo = false
+        changeEmail()
+    }
+
+    val demoReady: Boolean get() = "@" in email && name.trim().length >= 2 && consentGiven
     var name by mutableStateOf("")
     var matric by mutableStateOf("")
     var photo by mutableStateOf<ByteArray?>(null)
@@ -108,7 +126,7 @@ class SignInState(
     }
 
     fun sendCode() = run {
-        auth.requestCode(email, noSchoolEmail = joining)
+        if (demo) auth.demoRequestCode(email) else auth.requestCode(email, noSchoolEmail = joining)
         codeSent = true
         code = ""
     }
@@ -131,6 +149,7 @@ class SignInState(
     }
 
     private suspend fun check() {
+        if (demo) return onSignedIn(auth.demoStart(email, code, name))
         when (val r = auth.verify(email, code, consent = consentNeeded && consentGiven)) {
             VerifyOutcome.ConsentRequired -> consentNeeded = true
             is VerifyOutcome.SignedIn -> onSignedIn(r.me)
@@ -172,7 +191,9 @@ fun SignInScreen(vm: SignInState, onTour: () -> Unit = {}) {
             .padding(horizontal = 24.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (!vm.codeSent && vm.joining) {
+        if (!vm.codeSent && vm.demo) {
+            DemoForm(vm)
+        } else if (!vm.codeSent && vm.joining) {
             JoinForm(vm)
         } else if (!vm.codeSent) {
             BrandMark(Modifier.padding(top = 40.dp), big = true)
@@ -189,6 +210,7 @@ fun SignInScreen(vm: SignInState, onTour: () -> Unit = {}) {
                 ButtonLabel(if (vm.busy) "Sending…" else "Send code")
             }
             QuietButton(onClick = vm::startJoining, modifier = Modifier.fillMaxWidth()) { ButtonLabel("No school email?") }
+            SecondaryButton(onClick = vm::startDemo, icon = R.drawable.ic_users, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Try the demo class") }
             SecondaryButton(onClick = onTour, icon = R.drawable.ic_eye, modifier = Modifier.fillMaxWidth()) { ButtonLabel("See how it works") }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -217,7 +239,7 @@ fun SignInScreen(vm: SignInState, onTour: () -> Unit = {}) {
                     Spacer(Modifier.width(10.dp))
                     ButtonLabel("Signing in…")
                 } else {
-                    ButtonLabel(if (vm.joining) "Ask to join" else if (vm.consentNeeded) "Agree and sign in" else "Sign in")
+                    ButtonLabel(if (vm.demo) "Start the demo" else if (vm.joining) "Ask to join" else if (vm.consentNeeded) "Agree and sign in" else "Sign in")
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -260,6 +282,33 @@ private fun JoinForm(vm: SignInState) {
         ButtonLabel(if (vm.busy) "Sending…" else "Send code")
     }
     QuietButton(onClick = vm::stopJoining, modifier = Modifier.fillMaxWidth()) { ButtonLabel("I have a school email") }
+}
+
+/** A name and any email: enough for a private class to try everything in. */
+@Composable
+private fun DemoForm(vm: SignInState) {
+    Text("Try Attendanz", style = PageTitle)
+    Hint("No school email needed. You get your own class with made-up classmates, and can be its rep or a student.")
+    LabeledField("Your name", value = vm.name, onValueChange = { vm.name = it.take(100) })
+    LabeledField(
+        "Your email",
+        value = vm.email,
+        onValueChange = { vm.email = it.trim() },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+    )
+    Section("Before you start") {
+        ConsentParagraph(R.drawable.ic_lock, "What the demo keeps", DEMO_CONSENT_TEXT)
+        ConsentParagraph(R.drawable.ic_speaker, "Sound and camera", CONSENT_SOUND_QR_TEXT)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = vm.consentGiven, onCheckedChange = { vm.consentGiven = it }, colors = CheckboxDefaults.colors(checkedColor = App.colors.signal))
+        Text("I agree", style = MaterialTheme.typography.bodyLarge)
+    }
+    ErrorText(vm.error)
+    PrimaryButton(onClick = vm::sendCode, enabled = !vm.busy && vm.demoReady, modifier = Modifier.fillMaxWidth()) {
+        ButtonLabel(if (vm.busy) "Sending…" else "Send code")
+    }
+    QuietButton(onClick = vm::stopDemo, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Back") }
 }
 
 /** The app's mark: a dot sending out rings, as a session phone does in a lecture room. */

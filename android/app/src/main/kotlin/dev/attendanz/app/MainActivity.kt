@@ -73,6 +73,8 @@ import dev.attendanz.app.ui.PlanSheet
 import dev.attendanz.app.ui.PlanBanner
 import dev.attendanz.app.ui.PlanRow
 import dev.attendanz.app.ui.AppSheet
+import dev.attendanz.app.ui.DemoCard
+import dev.attendanz.app.ui.DemoViewModel
 import dev.attendanz.app.ui.GroupLabel
 import dev.attendanz.app.ui.PaidDialog
 import dev.attendanz.app.ui.PayFlow
@@ -164,6 +166,7 @@ class MainActivity : FragmentActivity() {
                             val photo = viewModel(key = "photo-" + s.me.id) { PhotoViewModel(container) }
                             val notices = viewModel(key = "notices-" + s.me.id) { NoticesViewModel(container) }
                             val plan = viewModel(key = "plan-" + s.me.id) { PlanViewModel(container) }
+                            val demo = viewModel(key = "demo-" + s.me.id) { DemoViewModel(container) }
                             // Back from Novac's page without the link (the browser was just closed).
                             LifecycleResumeEffect(Unit) {
                                 plan.checkPending()
@@ -366,9 +369,26 @@ class MainActivity : FragmentActivity() {
                                                 onHistory = { page = "history" },
                                                 onStart = { sheet = true },
                                                 planBanner = { PlanBanner(plan.plan, onOpen = plan::open) },
+                                                demoCard = {
+                                                    if (s.me.demo) {
+                                                        DemoCard(
+                                                            isRep = runs,
+                                                            busy = demo.busy,
+                                                            message = demo.message,
+                                                            onRole = { rep ->
+                                                                demo.choose(rep) {
+                                                                    klass.refresh()
+                                                                    plan.load()
+                                                                }
+                                                            },
+                                                            onAdd = demo::add,
+                                                        )
+                                                    }
+                                                },
                                             )
                                             Tab.CLASS -> ClassTab(
                                                 klass, runner, review,
+                                                demo = s.me.demo,
                                                 onLive = { page = "live" },
                                                 onManageClass = { page = "class" },
                                                 onRegister = { page = "register" },

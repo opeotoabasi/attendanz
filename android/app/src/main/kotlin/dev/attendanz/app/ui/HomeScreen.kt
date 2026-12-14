@@ -80,12 +80,14 @@ fun TodayTab(
     onHistory: () -> Unit,
     onStart: () -> Unit,
     planBanner: @Composable () -> Unit = {},
+    demoCard: @Composable () -> Unit = {},
 ) {
     val runs = klass.klass?.runs == true
     Column {
         Mono(java.time.LocalDate.now(LAGOS).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.UK)), caps = true, size = 14.sp)
         Text(greeting(vm.name), style = PageTitle)
     }
+    demoCard()
     val broadcast by runner.broadcast.collectAsState()
     if (runs) {
         SessionStatus(runner, onOpen = onLive)
@@ -105,7 +107,7 @@ fun TodayTab(
     val bound = vm.device is DeviceState.Bound
     if (vm.device != null && !bound) DeviceSection(vm)
     planBanner()
-    if (vm.consentCurrent && (photo.status == "none" || photo.status == "rejected")) PhotoPrompt(photo.status == "rejected", onTakePhoto)
+    if (!vm.me.demo && vm.consentCurrent && (photo.status == "none" || photo.status == "rejected")) PhotoPrompt(photo.status == "rejected", onTakePhoto)
     val records by checkin.recent.collectAsState()
     val open = checkin.sessions?.firstOrNull { s -> !s.checkedIn && records.none { it.sessionId == s.sessionId } } ?: checkin.sessions?.firstOrNull()
     val lecture = klass.week?.firstOrNull { it.sessionId != null && it.sessionId == open?.sessionId }
@@ -392,6 +394,7 @@ fun ClassTab(
     onManageClass: () -> Unit,
     onRegister: () -> Unit,
     onReview: () -> Unit,
+    demo: Boolean = false,
 ) {
     val runs = klass.klass?.runs == true
     Text("Class", style = PageTitle)
@@ -419,7 +422,7 @@ fun ClassTab(
             )
         }
     }
-    ClassCard(klass, onManageClass)
+    ClassCard(klass, onManageClass, demo)
 }
 
 /** Every check-in from this phone, newest first. */
@@ -461,12 +464,14 @@ fun MeTab(
         GroupCard { ListRow("This week", subtitle = "Your timetable", leading = { IconBadge(R.drawable.ic_calendar) }, onClick = onWeek) }
         if (klass.klass?.runs != true) {
             GroupLabel("Your class")
-            ClassCard(klass, onManage = {})
+            ClassCard(klass, onManage = {}, demo = vm.me.demo)
         }
         GroupLabel("This phone")
         DeviceSection(vm)
-        GroupLabel("Your photo")
-        PhotoSection(photo, consented = vm.consentCurrent, onTake = onTakePhoto)
+        if (!vm.me.demo) {
+            GroupLabel("Your photo")
+            PhotoSection(photo, consented = vm.consentCurrent, onTake = onTakePhoto)
+        }
     }
     GroupCard { ListRow("Settings", subtitle = "Appearance, privacy and help", leading = { IconBadge(R.drawable.ic_settings) }, onClick = onSettings) }
     SignOutButton(onSignOut)

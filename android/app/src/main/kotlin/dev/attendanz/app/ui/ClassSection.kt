@@ -22,7 +22,7 @@ import dev.attendanz.app.R
 
 /** The student's class, or how to set it up with a rep code (ADR 0013). */
 @Composable
-fun ClassCard(vm: ClassViewModel, onManage: () -> Unit) {
+fun ClassCard(vm: ClassViewModel, onManage: () -> Unit, demo: Boolean = false) {
     when (val s = vm.state) {
         ClassState.Loading -> Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) {
             CircularProgressIndicator(color = App.colors.signal)
@@ -59,11 +59,12 @@ fun ClassCard(vm: ClassViewModel, onManage: () -> Unit) {
                     }
                 }
             }
-            if (!k.runs) {
+            // A demo class has its own switch and its own way of adding people.
+            if (!k.runs && !demo) {
                 if (k.repName == null) IAmTheRep(vm)
                 ClaimForm(vm, compact = true)
             }
-            if (k.runs) {
+            if (k.runs && !demo) {
                 Section("Invite your class") {
                     Hint("Post this link in the class group. It shows them how to get in.")
                     CopyShareButtons(vm.inviteMessage(k))

@@ -332,4 +332,14 @@ class ScreenshotTest {
 
     @Test
     fun ussdCode() = shot("32-ussd-code") { UssdScreen(emptyList(), "Test Bank 1", "*123*1#", false, null, {}, {}, noop, noop, noop, testMode = true) }
+
+    @Test
+    fun demoCard() = shot("45-demo-card") {
+        AppBackground {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DemoCard(isRep = false, busy = false, message = null, onRole = {}, onAdd = {})
+                DemoCard(isRep = true, busy = false, message = "Added. On their phone they tap Try the demo class and use friend@example.com.", onRole = {}, onAdd = {})
+            }
+        }
+    }
 }

@@ -174,6 +174,18 @@ interface AttendanzApi {
     @DELETE("sessions/{id}/marks/{userId}")
     suspend fun unmark(@Path("id") sessionId: String, @Path("userId") userId: String): Response<Unit>
 
+    @POST("demo/request-code")
+    suspend fun demoRequestCode(@Body body: EmailBody): Response<Unit>
+
+    @POST("demo/start")
+    suspend fun demoStart(@Body body: DemoStartBody): Response<TokensDto>
+
+    @POST("demo/role")
+    suspend fun demoRole(@Body body: RoleBody): Response<Unit>
+
+    @POST("demo/invite")
+    suspend fun demoInvite(@Body body: EmailBody): Response<Unit>
+
     @GET("me/plan")
     suspend fun myPlan(): MyPlanDto
 

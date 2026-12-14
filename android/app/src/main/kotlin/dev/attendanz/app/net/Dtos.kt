@@ -72,6 +72,8 @@ data class MeDto(
     @SerialName("consent_policy_version") val consentPolicyVersion: String? = null,
     /** An account with no school email that no rep has approved yet. */
     @SerialName("waiting_for_rep") val waitingForRep: Boolean = false,
+    /** In a demo class: may switch between student and rep, and add someone (ADR 0031). */
+    val demo: Boolean = false,
 ) {
     val isStudent: Boolean get() = role == "student"
 }
@@ -494,3 +496,9 @@ data class BankDto(val code: String, val name: String)
 /** The transfer screen as kept on the phone, so switching to a bank app does not lose it. */
 @Serializable
 data class SavedTransfer(val reference: String, val plan: String, val transfer: TransferDto, val expiresAtMillis: Long)
+
+@Serializable
+data class DemoStartBody(val email: String, val code: String, val name: String, val consent: Boolean)
+
+@Serializable
+data class RoleBody(val rep: Boolean)
