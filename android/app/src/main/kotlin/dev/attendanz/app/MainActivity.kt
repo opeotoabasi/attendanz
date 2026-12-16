@@ -119,10 +119,12 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         container.foreground.current = this
+        container.watcher.start()
     }
 
     override fun onStop() {
         if (container.foreground.current === this) container.foreground.current = null
+        container.watcher.left()
         super.onStop()
     }
 

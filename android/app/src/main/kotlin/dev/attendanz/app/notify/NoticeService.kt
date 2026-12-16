@@ -75,6 +75,8 @@ class NoticeService : FirebaseMessagingService() {
                 .setContentIntent(checkIn)
                 .addAction(R.drawable.ic_check, "Check in", checkIn)
                 .setAutoCancel(true)
+                .setOngoing(false) // the student can swipe it away
+                .setOnlyAlertOnce(true)
                 // It counts down to the closing time, then goes away.
                 .setWhen(System.currentTimeMillis() + lastsMillis)
                 .setUsesChronometer(true)
@@ -82,6 +84,11 @@ class NoticeService : FirebaseMessagingService() {
                 .setTimeoutAfter(lastsMillis)
                 .build()
             nm.notify(notice.id, notification)
+        }
+
+        /** One class's notice goes: checked in, or the class closed. */
+        fun clear(context: Context, sessionId: String) {
+            NotificationManagerCompat.from(context).cancel(sessionId.hashCode())
         }
 
         /** Checked in: the invitations have done their work. */

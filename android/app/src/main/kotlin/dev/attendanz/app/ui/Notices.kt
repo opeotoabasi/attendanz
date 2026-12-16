@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 class NoticesViewModel(c: AppContainer) : ActionViewModel() {
     private val notices = c.notices
     val available = notices.available
+    val viaGoogle = notices.viaGoogle
     val choice = notices.choice
 
     init {
@@ -66,11 +67,11 @@ private fun turnOnAction(vm: NoticesViewModel): () -> Unit {
 fun NoticesCard(vm: NoticesViewModel) {
     val choice by vm.choice.collectAsState()
     if (!vm.available || choice != NoticeChoice.NOT_ASKED) return
-    NoticesQuestion(busy = vm.busy, message = vm.message, onTurnOn = turnOnAction(vm), onDecline = vm::decline)
+    NoticesQuestion(busy = vm.busy, message = vm.message, onTurnOn = turnOnAction(vm), onDecline = vm::decline, viaGoogle = vm.viaGoogle)
 }
 
 @Composable
-fun NoticesQuestion(busy: Boolean, message: String?, onTurnOn: () -> Unit, onDecline: () -> Unit) {
+fun NoticesQuestion(busy: Boolean, message: String?, onTurnOn: () -> Unit, onDecline: () -> Unit, viaGoogle: Boolean = true) {
     GroupCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +81,13 @@ fun NoticesQuestion(busy: Boolean, message: String?, onTurnOn: () -> Unit, onDec
                     Hint("A notification with a Check in button, as soon as your rep starts.")
                 }
             }
-            Hint("Google delivers it. It holds only the course and the closing time, never your name.")
+            Hint(
+                if (viaGoogle) {
+                    "Google delivers it. It holds only the course and the closing time, never your name."
+                } else {
+                    "Attendanz looks once a minute while it is running. A phone that has closed it in the background may not tell you."
+                },
+            )
             ErrorText(message)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton(onClick = onDecline, enabled = !busy, modifier = Modifier.weight(1f)) { ButtonLabel("Not now") }

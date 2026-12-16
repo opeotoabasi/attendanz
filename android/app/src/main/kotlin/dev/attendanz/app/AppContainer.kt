@@ -1,6 +1,8 @@
 package dev.attendanz.app
 
 import dev.attendanz.app.notify.ClassNotices
+import dev.attendanz.app.notify.ClassWatcher
+import dev.attendanz.app.notify.NoticeService
 import android.app.Application
 import dev.attendanz.app.auth.AuthRepository
 import dev.attendanz.app.broadcast.BroadcastStatus
@@ -66,7 +68,10 @@ class AppContainer(val app: Application) {
 
     val notices = ClassNotices(app, api, store)
 
-    val auth = AuthRepository(api, tokens, store, onSigningOut = { notices.turnOff() }, onSignOut = {
+    val auth = AuthRepository(api, tokens, store, onSigningOut = {
+        watcher.reset()
+        notices.turnOff()
+    }, onSignOut = {
         prepared.clear()
         PdfFiles.clear(app)
         PreparedWorker.cancelAll(app)
@@ -111,6 +116,18 @@ class AppContainer(val app: Application) {
         foreground,
         mode = { userId?.let { devices.keyMode(it) } ?: KeyMode.BIOMETRIC },
         openKeyRegistered = { userId?.let { store.openKey(it) } ?: false },
+    )
+
+    /** Tells the student a class is open while this process lives (ADR 0033). */
+    val watcher = ClassWatcher(
+        scope = scope,
+        notices = notices,
+        signedIn = { tokens.signedIn && userId != null },
+        activeSessions = { api { api.activeSessions() } },
+        nowMillis = clock::nowMillis,
+        appOpen = { foreground.current != null },
+        show = { notice, lasts -> NoticeService.show(app, notice, lasts) },
+        cancel = { id -> NoticeService.clear(app, id) },
     )
 
     val db = AppDatabase.open(app)

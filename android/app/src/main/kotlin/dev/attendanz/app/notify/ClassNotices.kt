@@ -24,19 +24,24 @@ import kotlin.coroutines.resume
 enum class NoticeChoice { NOT_LOADED, NOT_ASKED, ON, OFF }
 
 /**
- * "EEE101 is open" notices through Firebase Cloud Messaging (ADR 0022). Off until the student
- * turns them on: before that nothing is asked of Google. Not [available] in a build made without
- * a Firebase project (no google-services.json).
+ * "EEE101 is open" notices. Off until the student turns them on. With a Firebase project (a
+ * google-services.json) Google delivers them even to a closed app (ADR 0022); without one
+ * ([viaGoogle] false) [ClassWatcher] shows them while the app's process is alive (ADR 0033).
+ * Before they are turned on nothing is asked of Google.
  */
 class ClassNotices(private val app: Application, private val api: AttendanzApi, private val store: Store) {
-    val available: Boolean = BuildConfig.FCM_APP_ID.isNotEmpty()
+    /** The choice can be offered in every build; only the delivery differs. */
+    val available: Boolean = true
+
+    /** Whether this build can use Google to reach a closed app. */
+    val viaGoogle: Boolean = BuildConfig.FCM_APP_ID.isNotEmpty()
     val choice = MutableStateFlow(NoticeChoice.NOT_LOADED)
 
     /** Fires when a notice arrives, so an open Today page can look again. */
     val opened = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     init {
-        if (available) {
+        if (viaGoogle) {
             FirebaseApp.initializeApp(
                 app,
                 FirebaseOptions.Builder()
@@ -51,9 +56,8 @@ class ClassNotices(private val app: Application, private val api: AttendanzApi, 
 
     /** Read the choice. If it is on, tell the server this phone's address again, in case it changed. */
     suspend fun load() {
-        if (!available) return
         choice.value = fromStored(store.notices())
-        if (choice.value == NoticeChoice.ON) {
+        if (viaGoogle && choice.value == NoticeChoice.ON) {
             try {
                 register()
             } catch (_: ApiException) {
@@ -63,7 +67,7 @@ class ClassNotices(private val app: Application, private val api: AttendanzApi, 
     }
 
     suspend fun turnOn() {
-        register()
+        if (viaGoogle) register()
         choose(NoticeChoice.ON)
     }
 
@@ -71,13 +75,12 @@ class ClassNotices(private val app: Application, private val api: AttendanzApi, 
     suspend fun decline() {
         val was = choice.value
         choose(NoticeChoice.OFF)
-        if (was == NoticeChoice.ON) forget()
+        if (viaGoogle && was == NoticeChoice.ON) forget()
     }
 
     /** On signing out: this phone stops getting the student's notices. Never fails. */
     suspend fun turnOff() {
-        if (!available) return
-        if (fromStored(store.notices()) == NoticeChoice.ON) forget()
+        if (viaGoogle && fromStored(store.notices()) == NoticeChoice.ON) forget()
         choose(NoticeChoice.NOT_ASKED)
     }
 

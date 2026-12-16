@@ -423,6 +423,8 @@ class CheckinViewModel(
                     else -> OutcomeKind.REFUSED
                 }
                 val done = (attempt as? CheckinAttempt.Done)?.result
+                // In (or saved to send): the "class is open" notice has done its work.
+                if (outcomeKind != OutcomeKind.REFUSED) c.watcher.checkedIn(target.shortId.hex)
                 receipt = Receipt(
                     label = target.label,
                     atMillis = c.clock.nowMillis(),

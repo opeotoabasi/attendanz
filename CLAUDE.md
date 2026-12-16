@@ -125,6 +125,9 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 ## Hosting (2026-12-16, ADR 0032)
 - Owner chose Render's free tier (Docker web service + free Postgres, Frankfurt) for the competition; steps in docs/deploy-render.md. Sign-in email goes through Brevo's HTTPS API there (SMTP ports are blocked), the app file is a redirect to a public GitHub release, and the domain stays api.attendanz.com.ng. Not deployed or verified on Render yet.
 
+## Class-open notice without Firebase (2026-12-16, ADR 0033)
+- Swipeable, goes after check-in or when the class closes, for everyone in the course except whoever started it. Without Firebase the app asks the server once a minute while its process lives; a closed or frozen app hears nothing. Not tried on a real phone yet.
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.
