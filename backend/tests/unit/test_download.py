@@ -34,3 +34,15 @@ def test_no_file(tmp_path: Path) -> None:
     client = _client(tmp_path / "missing.apk")
     assert "not available" in client.get("/download").text
     assert client.get("/download/attendanz.apk").status_code == 404
+
+
+def test_redirect_to_a_release_page(tmp_path: Path) -> None:
+    release = "https://github.com/example/app/releases/latest/download/attendanz.apk"
+    settings = make_settings().model_copy(
+        update={"app_download_url": release, "public_url": "https://api.example.test"}
+    )
+    client = TestClient(create_app(settings))
+    page = client.get("/download")
+    assert 'href="/download/attendanz.apk"' in page.text and "not available" not in page.text
+    r = client.get("/download/attendanz.apk", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == release

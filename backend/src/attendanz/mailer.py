@@ -1,16 +1,20 @@
 """Sends one-time sign-in codes (ADR 0002, ADR 0012).
 
-Production sends through an SMTP relay (Brevo). Development prints codes to the console.
+Production sends through an SMTP relay (Brevo) or, where SMTP ports are blocked (Render's free
+tier), through Brevo's HTTPS API. Development prints codes to the console.
 Codes never reach log files. The email has a plain-text part and an HTML one in the app's
 colours, with the logo sent inside the message so nothing is fetched from a server.
 """
 
+import json
 import logging
 import smtplib
 import ssl
 import sys
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
-from email.utils import make_msgid
+from email.utils import make_msgid, parseaddr
 from functools import cache
 from html import escape
 from importlib.resources import files
@@ -62,7 +66,7 @@ class MemoryMailer:
         self.sent[email] = code
 
 
-def _code_html(code: str, minutes: int, logo_cid: str, link: str) -> str:
+def _code_html(code: str, minutes: int, logo_src: str, link: str) -> str:
     """Tables and inline styles only: that is what email clients keep."""
     code = escape(code)
     table = 'role="presentation" cellpadding="0" cellspacing="0" border="0"'
@@ -94,7 +98,7 @@ your phone.</p>"""
 <table {table} width="100%" style="max-width:440px;">
 <tr><td align="center" bgcolor="{_INK}" \
 style="background-color:{_INK};border-radius:20px 20px 0 0;padding:28px 24px;">
-<img src="cid:{logo_cid}" width="206" height="44" alt="attendanz" \
+<img src="{escape(logo_src)}" width="206" height="44" alt="attendanz" \
 style="display:block;border:0;color:{_PAGE};font:bold 26px {_TITLE};">
 </td></tr>
 <tr><td height="4" bgcolor="{_SIGNAL}" \
@@ -143,7 +147,7 @@ def code_message(
     logo_cid = make_msgid(domain=domain)
     # After the "#" the code is not sent to our server, so it cannot reach a log there.
     link = f"{public_url.rstrip('/')}/code#{code}" if public_url else ""
-    msg.add_alternative(_code_html(code, minutes, logo_cid[1:-1], link), subtype="html")
+    msg.add_alternative(_code_html(code, minutes, "cid:" + logo_cid[1:-1], link), subtype="html")
     themed = msg.get_body(preferencelist=("html",))
     assert themed is not None  # noqa: S101 - added on the line above
     themed.add_related(
@@ -187,4 +191,72 @@ class SmtpMailer:
         except (smtplib.SMTPException, OSError) as exc:
             # The exception text can quote the server's reply but never the message body.
             log.error("sign-in email not sent: %s", type(exc).__name__)
+            raise MailerError("could not send the sign-in email") from exc
+
+
+def _plain_text(minutes: int, code: str) -> str:
+    return (
+        f"Your Attendanz sign-in code is {code}\n\n"
+        f"It works once, for {minutes} minutes. If you did not ask for it, ignore this "
+        "email: nobody can sign in without the code.\n"
+    )
+
+
+class BrevoApiMailer:
+    """Sends through Brevo's HTTPS API (POST /v3/smtp/email) for hosts that block SMTP ports.
+
+    The logo is an image on our own server (an inline attachment is not offered by this
+    call), so `public_url` is required. The API key goes only in a header.
+    """
+
+    URL = "https://api.brevo.com/v3/smtp/email"
+
+    def __init__(
+        self,
+        api_key: str,
+        sender: str,
+        *,
+        code_minutes: int,
+        public_url: str,
+        timeout: float = 15.0,
+    ) -> None:
+        self._api_key = api_key
+        self.sender = sender
+        self.code_minutes = code_minutes
+        self.public_url = public_url.rstrip("/")
+        self.timeout = timeout
+
+    def _body(self, email: str, code: str) -> dict[str, object]:
+        name, address = parseaddr(self.sender)
+        sender: dict[str, str] = {"email": address}
+        if name:
+            sender["name"] = name
+        link = f"{self.public_url}/code#{code}"
+        logo = f"{self.public_url}/payments/logo.png"
+        return {
+            "sender": sender,
+            "to": [{"email": email}],
+            "subject": "Your Attendanz sign-in code",
+            "htmlContent": _code_html(code, self.code_minutes, logo, link),
+            "textContent": _plain_text(self.code_minutes, code),
+        }
+
+    def send_code(self, email: str, code: str) -> None:
+        req = urllib.request.Request(  # noqa: S310 (a fixed https address)
+            self.URL,
+            data=json.dumps(self._body(email, code)).encode(),
+            method="POST",
+            headers={
+                "api-key": self._api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout):  # noqa: S310
+                pass
+        except (urllib.error.URLError, OSError) as exc:
+            # Only the kind of failure and the status are logged, never the body or the key.
+            status = getattr(exc, "code", "")
+            log.error("sign-in email not sent: %s %s", type(exc).__name__, status)
             raise MailerError("could not send the sign-in email") from exc

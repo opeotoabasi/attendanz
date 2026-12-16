@@ -151,3 +151,81 @@ def test_production_without_email_provider_refuses_to_start() -> None:
     settings = make_settings().model_copy(update={"env": "production"})
     with pytest.raises(RuntimeError, match="no email provider"):
         create_app(settings)
+
+
+class FakeResponse:
+    def __enter__(self) -> "FakeResponse":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        return None
+
+
+def test_brevo_api_mailer_sends_the_code_over_https(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from attendanz.mailer import BrevoApiMailer
+
+    seen: dict[str, Any] = {}
+
+    def fake_urlopen(req: Any, timeout: float) -> FakeResponse:
+        seen["url"], seen["headers"] = req.full_url, dict(req.header_items())
+        seen["body"] = json.loads(req.data)
+        seen["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    mailer = BrevoApiMailer(
+        "xkeysib-test",
+        "Attendanz <no-reply@example.test>",
+        code_minutes=10,
+        public_url="https://api.example.test/",
+    )
+    mailer.send_code("a@student.example.test", "123456")
+    assert seen["url"] == "https://api.brevo.com/v3/smtp/email"
+    assert seen["headers"]["Api-key"] == "xkeysib-test"
+    body = seen["body"]
+    assert body["sender"] == {"email": "no-reply@example.test", "name": "Attendanz"}
+    assert body["to"] == [{"email": "a@student.example.test"}]
+    assert "123456" in body["htmlContent"] and "123456" in body["textContent"]
+    assert 'src="https://api.example.test/payments/logo.png"' in body["htmlContent"]
+    assert "https://api.example.test/code#123456" in body["htmlContent"]
+
+
+def test_brevo_api_mailer_failure_is_quiet(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import urllib.error
+
+    from attendanz.mailer import BrevoApiMailer
+
+    def refuse(req: Any, timeout: float) -> FakeResponse:
+        raise urllib.error.HTTPError(req.full_url, 401, "no", {}, None)  # type: ignore[arg-type]
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    mailer = BrevoApiMailer(
+        "xkeysib-secret", "no-reply@example.test", code_minutes=10, public_url="https://x.test"
+    )
+    with caplog.at_level(logging.ERROR), pytest.raises(MailerError):
+        mailer.send_code("a@b.test", "654321")
+    assert "654321" not in caplog.text and "xkeysib-secret" not in caplog.text
+
+
+def test_brevo_key_needs_sender_and_public_url() -> None:
+    base = make_settings()
+    with pytest.raises(ValidationError):
+        Settings(**{**base.model_dump(), "brevo_api_key": SecretStr("k")})
+    Settings(
+        **{
+            **base.model_dump(),
+            "brevo_api_key": SecretStr("k"),
+            "mail_from": "no-reply@example.test",
+            "public_url": "https://api.example.test",
+        }
+    )
+
+
+def test_hosted_database_addresses_get_the_psycopg_driver() -> None:
+    for given in ("postgres://u:p@h:5432/db", "postgresql://u:p@h:5432/db"):
+        s = Settings(_env_file=None, database_url=given)
+        assert str(s.database_url) == "postgresql+psycopg://u:p@h:5432/db"

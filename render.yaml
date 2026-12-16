@@ -1,0 +1,26 @@
+# Render blueprint (docs/deploy-render.md). Secrets are not here: they are pasted into
+# Render's dashboard from a file that is never committed.
+databases:
+  - name: attendanz-db
+    plan: free
+    region: frankfurt
+    databaseName: attendanz
+    user: attendanz
+
+services:
+  - type: web
+    name: attendanz-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: ATTENDANZ_ENV
+        value: production
+      - key: ATTENDANZ_DATABASE_URL
+        fromDatabase:
+          name: attendanz-db
+          property: connectionString

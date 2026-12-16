@@ -7,7 +7,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, status
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from reportlab.graphics.barcode.qrencoder import QRCode, QRErrorCorrectLevel
 
 from attendanz.deps import AppSettings
@@ -70,7 +70,12 @@ def _qr_svg(text: str) -> str:
 @router.get("", response_class=HTMLResponse)
 def page(settings: AppSettings) -> HTMLResponse:
     apk = _file(settings.app_download_file)
-    if apk is None:
+    if settings.app_download_url:
+        action = (
+            '<a class="button" href="/download/attendanz.apk">Download for Android</a>'
+            "<small>Android 8 or newer</small>"
+        )
+    elif apk is None:
         action = "<small>The app is not available right now.</small>"
     else:
         built = datetime.fromtimestamp(apk.stat().st_mtime, ZoneInfo("Africa/Lagos"))
@@ -96,8 +101,11 @@ def page(settings: AppSettings) -> HTMLResponse:
     )
 
 
-@router.get("/attendanz.apk")
-def apk_file(settings: AppSettings) -> FileResponse:
+@router.get("/attendanz.apk", response_model=None)
+def apk_file(settings: AppSettings) -> FileResponse | RedirectResponse:
+    if settings.app_download_url:
+        # The file lives on a release page, since this host keeps no files between restarts.
+        return RedirectResponse(settings.app_download_url, status.HTTP_302_FOUND)
     apk = _file(settings.app_download_file)
     if apk is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no download here")

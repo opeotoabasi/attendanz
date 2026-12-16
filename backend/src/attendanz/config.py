@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, PostgresDsn, SecretStr, model_validator
+from pydantic import Field, PostgresDsn, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-change-me"  # noqa: S105 (placeholder, rejected in production)
@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     matric_format: str = "{dept}/{year}/{serial}"
     # The Android app file offered on a class's invite page (ADR 0028). Unset: no download.
     app_download_file: Path | None = None
+    # Or an https address to send the download to (a GitHub release): hosts with no lasting
+    # disk cannot keep the file. Takes the place of app_download_file when set.
+    app_download_url: str = ""
     # This server's own https address, for the button in the sign-in email (ADR 0029). Empty:
     # the email has no button.
     public_url: str = ""
@@ -71,6 +74,9 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_username: str = ""
     smtp_password: SecretStr = SecretStr("")
+    # Brevo's HTTPS API, for hosts that block SMTP ports (Render's free tier). Used instead of
+    # SMTP when set. Needs public_url (the email's logo is fetched from there) and mail_from.
+    brevo_api_key: SecretStr = SecretStr("")
     # e.g. "Attendanz <no-reply@your-domain>": a sender verified at the provider.
     mail_from: str = ""
 
@@ -103,6 +109,17 @@ class Settings(BaseSettings):
     # --- Printed registers (PDF) ---------------------------------------------------------------
     school_name: str = "Obafemi Awolowo University"
     selfie_days: int = 7  # a selfie nobody reviews is deleted after this (ADR 0020)
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _database_driver(cls, value: object) -> object:
+        # Hosts hand out "postgres://" or "postgresql://" addresses; the driver we use is
+        # psycopg 3, which SQLAlchemy names "postgresql+psycopg".
+        if isinstance(value, str):
+            for prefix in ("postgres://", "postgresql://"):
+                if value.startswith(prefix):
+                    return "postgresql+psycopg://" + value[len(prefix) :]
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -138,6 +155,10 @@ class Settings(BaseSettings):
             self.smtp_username and self.smtp_password.get_secret_value() and self.mail_from
         ):
             raise ValueError("smtp_host needs smtp_username, smtp_password and mail_from")
+        if self.app_download_url and not self.app_download_url.startswith("https://"):
+            raise ValueError("app_download_url must start with https://")
+        if self.brevo_api_key.get_secret_value() and not (self.mail_from and self.public_url):
+            raise ValueError("brevo_api_key needs mail_from and public_url")
         return self
 
 

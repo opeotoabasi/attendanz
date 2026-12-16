@@ -122,6 +122,9 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 ## Demo class (2026-12-14, ADR 0031)
 - "Try the demo class" gives anyone without a school email a private class (department `DEMO`) with made-up classmates, a Student/Class rep switch and "Add someone". Walled off from real classes, no photos, deleted after 7 days. "See how it works" is a tour with sample data that needs no account.
 
+## Hosting (2026-12-16, ADR 0032)
+- Owner chose Render's free tier (Docker web service + free Postgres, Frankfurt) for the competition; steps in docs/deploy-render.md. Sign-in email goes through Brevo's HTTPS API there (SMTP ports are blocked), the app file is a redirect to a public GitHub release, and the domain stays api.attendanz.com.ng. Not deployed or verified on Render yet.
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.

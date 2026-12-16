@@ -31,7 +31,7 @@ from attendanz.clock import Clock, SystemClock
 from attendanz.config import Settings, get_settings
 from attendanz.crypto.secretbox import SecretBox
 from attendanz.logging import configure_logging
-from attendanz.mailer import ConsoleMailer, Mailer, SmtpMailer
+from attendanz.mailer import BrevoApiMailer, ConsoleMailer, Mailer, SmtpMailer
 from attendanz.notifier import FcmNotifier, NoNotifier, Notifier
 from attendanz.novac import HttpNovac, Novac
 
@@ -52,7 +52,14 @@ def create_app(
     configure_logging(settings.log_level)
 
     if mailer is None:
-        if settings.smtp_host:
+        if settings.brevo_api_key.get_secret_value():
+            mailer = BrevoApiMailer(
+                settings.brevo_api_key.get_secret_value(),
+                settings.mail_from,
+                code_minutes=settings.otp_minutes,
+                public_url=settings.public_url,
+            )
+        elif settings.smtp_host:
             mailer = SmtpMailer(
                 settings.smtp_host,
                 settings.smtp_port,
@@ -63,7 +70,9 @@ def create_app(
                 public_url=settings.public_url,
             )
         elif settings.env == "production":
-            raise RuntimeError("no email provider configured (ATTENDANZ_SMTP_HOST)")
+            raise RuntimeError(
+                "no email provider configured (ATTENDANZ_SMTP_HOST or ATTENDANZ_BREVO_API_KEY)"
+            )
         else:
             mailer = ConsoleMailer()
 
