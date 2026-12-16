@@ -318,7 +318,7 @@ class ScreenshotTest {
     }
 
     @Test
-    fun planSheet() = shot("29-plan-sheet") { AppBackground { PlanSheet(plan("trial", 9).copy(unfinished = "ATZ1"), busy = false, message = null, onPay = { _, _ -> }, onDone = noop) } }
+    fun planSheet() = shot("29-plan-sheet") { AppBackground { PlanSheet(plan("trial", 9), busy = false, message = null, onPay = { _, _ -> }, onDone = noop) } }
 
     @Test
     fun transferScreen() = shot("30-transfer") {
