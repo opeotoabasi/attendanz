@@ -50,8 +50,8 @@ uv run python -m attendanz.retention         # clear check-in IP/user agent olde
 API docs (development only): http://localhost:8000/docs
 
 In development, sign-in codes are printed to the terminal running the API (no email is
-sent). The real email provider is not chosen yet; the app refuses to start in production
-without one.
+sent). In production the app refuses to start without an email provider: Brevo over SMTP or,
+where SMTP ports are blocked (Render's free tier), Brevo's HTTPS API (ADR 0012, ADR 0032).
 
 ### Tests
 
