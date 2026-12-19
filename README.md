@@ -100,6 +100,10 @@ Planned, awaiting Novac's approval: live mode and automatic yearly renewal by ca
 - IP address and user agent on check-ins are deleted after 90 days.
 - Every piece of personal data, why it is kept and for how long is listed in [`docs/data-inventory.md`](docs/data-inventory.md), written with Nigeria's Data Protection Act (2023) in mind.
 
+## Where it runs
+
+The server runs on Render (Frankfurt) at `https://api.attendanz.com.ng`, with a free PostgreSQL database; sign-in emails go through Brevo and payments through Novac. The app file is served from a public GitHub release. Steps to deploy it yourself: [`docs/deploy-render.md`](docs/deploy-render.md).
+
 ## Architecture
 
 | Part | What |
@@ -139,6 +143,7 @@ cd android
 
 - **Backend:** 463 automated tests (token freshness, replay, wrong device, tiers and scoring, offline sync, payments against a fake Novac, the demo class, registers and PDFs) plus ruff and strict mypy. A pre-push hook and GitHub Actions run the same checks.
 - **Android:** JVM tests for the core logic against the shared test vectors, plus Robolectric screenshot tests for the screens.
+- **Real phones:** the Bluetooth check-in has been tried by the team on real Android phones. Bluetooth cannot run on an emulator, so [`docs/manual-tests/`](docs/manual-tests/) has the step-by-step scripts for two phones.
 
 ## What is not finished
 
