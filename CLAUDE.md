@@ -140,6 +140,8 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 4. Selfie capture, face enrolment, review queue. Code done 2026-12-08; camera, picture quality and CSV saving on real phones await docs/manual-tests/phase-4-photos-review.md.
 5. Reports, export, hardening, pilot.
 
+- Owner reports (2026-12-19) that the Bluetooth check-in has been field-tested on real phones; the manual-test notes are not in the repo, so the Phase 2 to 4 "awaits" lines above are out of date for Bluetooth. Range and accuracy are still not measured or claimed.
+
 ## Working agreements
 - For anything non-trivial, plan first and wait for my approval. Ask before choosing libraries or changing architecture.
 - One phase at a time, small commits, tests for backend logic, run tests before saying something is done.

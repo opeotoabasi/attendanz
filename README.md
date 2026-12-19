@@ -11,7 +11,7 @@ Every check-in proves two things:
 
 It is built around how Obafemi Awolowo University works: the matric number comes from the school email, a class is a department plus an entry year, and the class rep runs the register.
 
-> **Status (December 2026).** Built for the Novac student competition. Android only. The server runs on Render's free tier and payments run in **Novac's test mode** until the live keys are approved. The two-phone Bluetooth test in a real lecture room has not been done yet, so no claims are made about range or accuracy. See [What is not finished](#what-is-not-finished).
+> **Status (December 2026).** Built for the Novac student competition. Android only. The Bluetooth check-in has been tried on real phones. The server runs on Render's free tier and payments run in **Novac's test mode** until the live keys are approved. See [What is not finished](#what-is-not-finished).
 
 ## Try it
 
@@ -144,7 +144,7 @@ cd android
 
 Stated plainly, so nothing here is oversold:
 
-- The Bluetooth check-in between two phones in a real lecture room has **not** been field-tested. The QR fallback exists for that reason.
+- Bluetooth range and accuracy in a full lecture hall are not measured or claimed. The sound and QR fallbacks exist for halls where Bluetooth bleeds into the next room.
 - Payments run in Novac's **test mode**. Going live waits on Novac's approval, and the live flow needs one more check with live keys.
 - Class-open notices work only while the app's process is alive. Waking a closed app needs Firebase, which is not set up.
 - The app is Android only; iOS is planned later.
