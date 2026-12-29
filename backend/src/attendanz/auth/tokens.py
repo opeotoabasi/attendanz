@@ -27,7 +27,7 @@ def issue_access_token(user: User, settings: Settings, now: datetime) -> str:
     return jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm=ALGORITHM)
 
 
-def decode_access_token(token: str, settings: Settings, now: datetime) -> str:
+def _decode(token: str, settings: Settings, now: datetime, typ: str) -> str:
     """Return the user id.
 
     Time claims are checked against the app clock, not the system clock (PyJWT's own
@@ -49,13 +49,29 @@ def decode_access_token(token: str, settings: Settings, now: datetime) -> str:
         raise InvalidAccessToken from exc
     ts = int(now.timestamp())
     leeway = 30  # seconds of clock skew tolerated on "issued at"
-    if (
-        claims.get("typ") != "access"
-        or int(claims["exp"]) <= ts
-        or int(claims["iat"]) > ts + leeway
-    ):
+    if claims.get("typ") != typ or int(claims["exp"]) <= ts or int(claims["iat"]) > ts + leeway:
         raise InvalidAccessToken
     return str(claims["sub"])
+
+
+def decode_access_token(token: str, settings: Settings, now: datetime) -> str:
+    return _decode(token, settings, now, "access")
+
+
+def issue_admin_pass(user: User, settings: Settings, now: datetime) -> str:
+    """The short pass a correct admin password buys (ADR 0035). It is a different token type,
+    so it never works as an access token, and an access token never works as an admin pass."""
+    claims = {
+        "sub": str(user.id),
+        "typ": "admin",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=settings.admin_pass_minutes)).timestamp()),
+    }
+    return jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm=ALGORITHM)
+
+
+def decode_admin_pass(token: str, settings: Settings, now: datetime) -> str:
+    return _decode(token, settings, now, "admin")
 
 
 def new_refresh_token() -> tuple[str, bytes]:

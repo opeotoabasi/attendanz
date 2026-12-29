@@ -10,6 +10,7 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import sessionmaker
 
 from attendanz.api import (
+    admin,
     auth,
     checkins,
     classes,
@@ -161,6 +162,7 @@ def create_app(
         notifications,
         payments,
         demo,
+        admin,
     ):
         app.include_router(module.router)
     return app

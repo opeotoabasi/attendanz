@@ -211,6 +211,18 @@ class RepCodeAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AdminAttempt(Base):
+    """Wrong admin passwords, to limit guessing (ADR 0035). Cleared on a correct one."""
+
+    __tablename__ = "admin_attempts"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class JoinRequest(Base):
     """Someone who says they hold a matric number the school email does not prove: a student
     with no school email, or a second account for a number already taken. The class rep or an

@@ -114,6 +114,14 @@ class Settings(BaseSettings):
     stats_flush_seconds: int = 30  # how often buffered request timings are saved; 0: only on stop
     stats_keep_days: int = 30  # per-minute request timings older than this are deleted
 
+    # --- The admin stats screen (ADR 0035). Off unless both are set: the hash comes from
+    # scripts/admin_password.py and lives only in the host's settings, never in the repo.
+    admin_emails: Annotated[list[str], NoDecode] = []  # accounts that may ask at all
+    admin_password_hash: SecretStr = SecretStr("")
+    admin_pass_minutes: int = 15  # how long a correct password opens the screen
+    admin_max_failures: int = 5  # wrong passwords allowed inside the lockout window
+    admin_lockout_minutes: int = 30
+
     @field_validator("database_url", mode="before")
     @classmethod
     def _database_driver(cls, value: object) -> object:
@@ -132,6 +140,11 @@ class Settings(BaseSettings):
             raw = data.get("staff_email_domains")
             if isinstance(raw, str):
                 data["staff_email_domains"] = [d.strip().lower() for d in raw.split(",") if d]
+            admins = data.get("admin_emails")
+            if isinstance(admins, str):
+                data["admin_emails"] = [a.strip().lower() for a in admins.split(",") if a.strip()]
+            elif isinstance(admins, list):
+                data["admin_emails"] = [str(a).strip().lower() for a in admins if str(a).strip()]
             ips = data.get("novac_webhook_ips")
             if isinstance(ips, str):
                 data["novac_webhook_ips"] = [i.strip() for i in ips.split(",") if i.strip()]

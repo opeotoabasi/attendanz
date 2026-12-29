@@ -1,8 +1,8 @@
 # 0034: Statistics, and the database on Neon
 
 Date: 2026-12-30. Status: accepted (owner asked for "every little stat" and a hidden admin
-screen). Part 1 of 3 is built: the numbers. Part 2 (admin password and endpoint) and part 3
-(the screen in the app) follow.
+screen). Part 1 (the numbers) is built; part 2 (admin password and endpoint) is ADR 0035;
+part 3 (the screen in the app) follows.
 
 ## Context
 The owner wants to see how the service is used: check-ins per 30 minutes or per minute,

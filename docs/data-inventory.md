@@ -26,6 +26,7 @@ Every item the system collects is listed here with its reason and how long it is
 | Demo class: the name and email a visitor types (no school email), their phone key if they set one up, and what they do in the demo | The visitor, after agreeing on the demo form (ADR 0031) | Let judges and visitors try the app | **Deleted after 7 days** | 5 |
 | Review decisions (who decided what, when) | The class rep or an assistant | Accountability for refusals | With the check-in record | 4 |
 | Statistics, numbers only: daily counts (selfies deleted after review or after a week, check-ins rejected and why, details cleared, unapproved accounts and demo classes deleted) and, per minute and route, how many requests the server answered, how long they took and how many were slow or failed. No person, email, IP address, device or real web address is in them (ADR 0034) | The server, as things happen | To show that deletion happens, to see how the service is used and how fast it answers | Counts: kept (a number cannot identify anyone). Per-minute timings: 30 days, then deleted | 5 |
+| Wrong admin passwords: the owner's account and the time (nothing else; the password is never stored) | The owner, on the hidden stats screen | Lock the screen after five wrong tries | Cleared on a correct password, otherwise a day | 5 |
 
 ## Shared with service providers
 
