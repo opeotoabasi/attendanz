@@ -469,3 +469,35 @@ class Payment(Base):
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     period_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DailyCounter(Base):
+    """How often something happened on a day (UTC): a number and never a person, so it holds
+    no personal data (docs/data-inventory.md). Names are in `attendanz.metrics.Event`."""
+
+    __tablename__ = "daily_counters"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    count: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class RequestStat(Base):
+    """How long the server took to answer, per minute, route and kind of answer. Only the
+    route's pattern ("/sessions/{session_id}"), never the real address, a user or an IP."""
+
+    __tablename__ = "request_stats"
+
+    minute: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    route: Mapped[str] = mapped_column(String(120), primary_key=True)
+    status_class: Mapped[str] = mapped_column(String(3), primary_key=True)  # "2xx", "4xx", ...
+    count: Mapped[int] = mapped_column(Integer)
+    total_ms: Mapped[int] = mapped_column(BigInteger)
+    max_ms: Mapped[int] = mapped_column(Integer)
+    # How many answers took at most 50, 100, 250, 500 and 1000 ms, and how many longer.
+    le_50: Mapped[int] = mapped_column(Integer, default=0)
+    le_100: Mapped[int] = mapped_column(Integer, default=0)
+    le_250: Mapped[int] = mapped_column(Integer, default=0)
+    le_500: Mapped[int] = mapped_column(Integer, default=0)
+    le_1000: Mapped[int] = mapped_column(Integer, default=0)
+    over_1000: Mapped[int] = mapped_column(Integer, default=0)

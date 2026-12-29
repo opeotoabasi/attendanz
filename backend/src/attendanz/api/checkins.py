@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from attendanz.checkins.schemas import CheckinBatchOut, CheckinIn, CheckinResult
 from attendanz.checkins.service import Reject, RequestMeta, process_checkin
 from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, Student
+from attendanz.metrics import Event, count_event
 
 router = APIRouter(prefix="/checkins", tags=["checkins"])
 
@@ -54,11 +55,15 @@ def submit_checkins(
         try:
             item = _item.validate_python(raw)
         except ValidationError:
+            count_event(db, Event.CHECKIN_REJECTED_PREFIX + Reject.MALFORMED, now=now)
+            db.commit()
             results.append(CheckinResult(index=index, status="rejected", reason=Reject.MALFORMED))
             continue
         outcome = process_checkin(
             db, settings=settings, box=box, user=user, item=item, now=now, meta=meta
         )
+        if outcome.status == "rejected" and outcome.reason:
+            count_event(db, Event.CHECKIN_REJECTED_PREFIX + outcome.reason, now=now)
         db.commit()
         results.append(
             CheckinResult(

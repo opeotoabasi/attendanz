@@ -1,6 +1,8 @@
 import base64
 import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -32,6 +34,7 @@ from attendanz.config import Settings, get_settings
 from attendanz.crypto.secretbox import SecretBox
 from attendanz.logging import configure_logging
 from attendanz.mailer import BrevoApiMailer, ConsoleMailer, Mailer, SmtpMailer
+from attendanz.metrics import RequestTimings, TimingMiddleware
 from attendanz.notifier import FcmNotifier, NoNotifier, Notifier
 from attendanz.novac import HttpNovac, Novac
 
@@ -92,17 +95,37 @@ def create_app(
         log.warning("ATTENDANZ_SESSION_SECRET_KEY not set: using a random key for this run")
         box = SecretBox(os.urandom(32))
 
+    engine = engine or create_engine(str(settings.database_url), pool_pre_ping=True)
+    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    app_clock = clock or SystemClock()
+    # Request timings: counts and durations by route, saved in batches (ADR 0034).
+    timings = RequestTimings(
+        session_factory,
+        flush_seconds=settings.stats_flush_seconds,
+        keep_days=settings.stats_keep_days,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        timings.start()
+        try:
+            yield
+        finally:
+            timings.stop()  # saves what is left
+
     app = FastAPI(
         title="Attendanz API",
         version="0.1.0",
+        lifespan=lifespan,
         # No interactive docs in production.
         docs_url=None if settings.env == "production" else "/docs",
         redoc_url=None,
         openapi_url=None if settings.env == "production" else "/openapi.json",
     )
-    engine = engine or create_engine(str(settings.database_url), pool_pre_ping=True)
     app.state.settings = settings
-    app.state.clock = clock or SystemClock()
+    app.state.clock = app_clock
+    app.state.timings = timings
+    app.add_middleware(TimingMiddleware, timings=timings, clock=app_clock)
     app.state.mailer = mailer
     app.state.notifier = notifier
     if novac is None and settings.novac_secret_key.get_secret_value():
@@ -118,7 +141,7 @@ def create_app(
         attestation_roots if attestation_roots is not None else google_roots()
     )
     app.state.engine = engine
-    app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    app.state.session_factory = session_factory
 
     for module in (
         health,

@@ -10,6 +10,7 @@ from sqlalchemy import delete, exists, or_, select, update
 from sqlalchemy.orm import Session
 
 from attendanz import demo
+from attendanz.metrics import Event, count_event, prune_request_stats
 from attendanz.models import Checkin, JoinRequest, Selfie, User
 
 JOIN_REQUEST_DAYS = 30
@@ -25,16 +26,20 @@ def purge_checkin_metadata(db: Session, now: datetime, days: int) -> int:
         )
         .values(ip_address=None, user_agent=None)
     )
+    cleared = int(result.rowcount)  # type: ignore[attr-defined]
+    count_event(db, Event.CHECKIN_METADATA_CLEARED, cleared, now=now)
     db.commit()
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return cleared
 
 
 def purge_selfies(db: Session, now: datetime, days: int) -> int:
     """Delete selfies nobody reviewed within `days` (ADR 0020). The check-in stays, still
     waiting for review."""
     result = db.execute(delete(Selfie).where(Selfie.created_at < now - timedelta(days=days)))
+    deleted = int(result.rowcount)  # type: ignore[attr-defined]
+    count_event(db, Event.SELFIE_DELETED_EXPIRED, deleted, now=now)
     db.commit()
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return deleted
 
 
 def purge_join_requests(db: Session, now: datetime) -> int:
@@ -50,8 +55,10 @@ def purge_join_requests(db: Session, now: datetime) -> int:
             ~exists().where(Checkin.user_id == User.id),
         )
     )
+    deleted = int(result.rowcount)  # type: ignore[attr-defined]
+    count_event(db, Event.JOIN_REQUEST_DELETED, deleted, now=now)
     db.commit()
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return deleted
 
 
 if __name__ == "__main__":
@@ -68,8 +75,9 @@ if __name__ == "__main__":
         selfies = purge_selfies(session, SystemClock().now(), settings.selfie_days)
         requests = purge_join_requests(session, SystemClock().now())
         demos = demo.purge(session, SystemClock().now())
+        timings = prune_request_stats(session, SystemClock().now(), settings.stats_keep_days)
         session.commit()
     print(
         f"cleared metadata on {n} check-ins; deleted {selfies} selfies, "
-        f"{requests} unapproved accounts, {demos} demo classes"
+        f"{requests} unapproved accounts, {demos} demo classes, {timings} old request timings"
     )

@@ -110,6 +110,10 @@ class Settings(BaseSettings):
     school_name: str = "Obafemi Awolowo University"
     selfie_days: int = 7  # a selfie nobody reviews is deleted after this (ADR 0020)
 
+    # --- Statistics (ADR 0034): counts and timings only, never a person --------------------------
+    stats_flush_seconds: int = 30  # how often buffered request timings are saved; 0: only on stop
+    stats_keep_days: int = 30  # per-minute request timings older than this are deleted
+
     @field_validator("database_url", mode="before")
     @classmethod
     def _database_driver(cls, value: object) -> object:

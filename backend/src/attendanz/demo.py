@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from attendanz.crypto.secretbox import SecretBox
 from attendanz.crypto.token import window_at
+from attendanz.metrics import Event, count_event
 from attendanz.models import (
     Checkin,
     CheckinStatus,
@@ -252,4 +253,5 @@ def purge(db: Session, now: datetime) -> int:
         db.execute(delete(OtpCode).where(OtpCode.email.in_(emails)))
         db.execute(delete(User).where(User.dept == DEPT, User.entry_year == klass.entry_year))
         db.delete(klass)
+    count_event(db, Event.DEMO_CLASS_DELETED, len(old), now=now)
     return len(old)

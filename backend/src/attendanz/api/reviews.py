@@ -12,6 +12,7 @@ from sqlalchemy import exists, select
 from attendanz.api.photos import jpeg_response
 from attendanz.classes import require_course_runner
 from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, CurrentUser
+from attendanz.metrics import Event, count_event
 from attendanz.models import (
     Checkin,
     CheckinStatus,
@@ -181,6 +182,7 @@ def decide(
             device.status = DeviceStatus.ACTIVE
             reverified = True
         db.delete(selfie)  # decided: the photo has done its job
+        count_event(db, Event.SELFIE_DELETED_REVIEWED, now=now)
     db.commit()
     log.info(
         "review checkin=%s verdict=%s by=%s reverified=%s",

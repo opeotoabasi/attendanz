@@ -36,6 +36,7 @@ def make_settings(database_url: str = "postgresql+psycopg://unused@localhost/x_t
         jwt_secret="test-jwt-secret-that-is-long-enough-123",
         session_secret_key=base64.b64encode(os.urandom(32)).decode(),
         log_level="WARNING",
+        stats_flush_seconds=0,  # tests flush by hand
         # Staff recognition is off by default; the lecturer tests use a made-up domain.
         staff_email_domains=["staff.example.edu.ng"],
     )
