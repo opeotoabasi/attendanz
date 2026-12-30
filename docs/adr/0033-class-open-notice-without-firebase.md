@@ -27,3 +27,14 @@ project the owner chose not to make. Without it nothing can wake a closed app.
   nothing until the app is opened. Only Firebase fixes that. The owner knows.
 - The server sends no push when a session is extended; the watcher simply sees the new
   closing time on its next look.
+
+## On by default (2026-12-30, owner's choice)
+- Without Firebase the notices are **on from the start**: nothing leaves Attendanz's own server,
+  and the app already shows the same classes on Today. Android's permission question (Android 13
+  and up) is put once, on Today; a refusal stands, and Me shows "Blocked in your phone's settings".
+  The switch in Me turns them off, and that choice is kept.
+- **With Firebase the student is still asked first** (the question card on Today). Turning them on
+  there tells Google about the phone, a new flow of personal data, so it stays an explicit choice
+  until the owner decides otherwise and the consent text says so (ADR 0019, 0022).
+- Someone who earlier answered "Not now" keeps that answer.
+

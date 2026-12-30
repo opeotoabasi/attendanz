@@ -24,9 +24,20 @@ import kotlin.coroutines.resume
 enum class NoticeChoice { NOT_LOADED, NOT_ASKED, ON, OFF }
 
 /**
- * "EEE101 is open" notices. Off until the student turns them on. With a Firebase project (a
- * google-services.json) Google delivers them even to a closed app (ADR 0022); without one
- * ([viaGoogle] false) [ClassWatcher] shows them while the app's process is alive (ADR 0033).
+ * What a stored choice means. Someone who never chose gets notices on when they come from
+ * Attendanz's own server alone (no Firebase, [viaGoogle] false), and is still asked when Google
+ * would be involved: telling Google about a phone is a new flow of personal data (ADR 0033).
+ */
+fun noticeChoice(stored: String?, viaGoogle: Boolean): NoticeChoice = when (stored) {
+    "on" -> NoticeChoice.ON
+    "no" -> NoticeChoice.OFF
+    else -> if (viaGoogle) NoticeChoice.NOT_ASKED else NoticeChoice.ON
+}
+
+/**
+ * "EEE101 is open" notices. With a Firebase project (a google-services.json) Google delivers them
+ * even to a closed app (ADR 0022) and the student is asked first; without one ([viaGoogle] false)
+ * [ClassWatcher] shows them while the app's process is alive, on from the start (ADR 0033).
  * Before they are turned on nothing is asked of Google.
  */
 class ClassNotices(private val app: Application, private val api: AttendanzApi, private val store: Store) {
@@ -71,6 +82,11 @@ class ClassNotices(private val app: Application, private val api: AttendanzApi, 
         choose(NoticeChoice.ON)
     }
 
+    /** Android's own permission question is put once, so it is not asked again at every start. */
+    suspend fun permissionAsked(): Boolean = store.noticePermissionAsked()
+
+    suspend fun markPermissionAsked() = store.setNoticePermissionAsked()
+
     /** "Not now", or the switch in Me. The choice stands even if the server cannot be told. */
     suspend fun decline() {
         val was = choice.value
@@ -81,7 +97,8 @@ class ClassNotices(private val app: Application, private val api: AttendanzApi, 
     /** On signing out: this phone stops getting the student's notices. Never fails. */
     suspend fun turnOff() {
         if (viaGoogle && fromStored(store.notices()) == NoticeChoice.ON) forget()
-        choose(NoticeChoice.NOT_ASKED)
+        choice.value = noticeChoice(null, viaGoogle)
+        store.setNotices(null)
     }
 
     /** Google gave this phone a new address: its Firebase installation id. */
@@ -130,11 +147,7 @@ class ClassNotices(private val app: Application, private val api: AttendanzApi, 
         )
     }
 
-    private fun fromStored(s: String?) = when (s) {
-        "on" -> NoticeChoice.ON
-        "no" -> NoticeChoice.OFF
-        else -> NoticeChoice.NOT_ASKED
-    }
+    private fun fromStored(s: String?) = noticeChoice(s, viaGoogle)
 
     private companion object {
         const val WAIT_MILLIS = 20_000L

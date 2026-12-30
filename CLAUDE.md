@@ -126,7 +126,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Owner chose Render's free tier (Docker web service + free Postgres, Frankfurt) for the competition; steps in docs/deploy-render.md. Sign-in email goes through Brevo's HTTPS API there (SMTP ports are blocked), the app file is a redirect to a public GitHub release, and the domain stays api.attendanz.com.ng. Not deployed or verified on Render yet.
 
 ## Class-open notice without Firebase (2026-12-16, ADR 0033)
-- Swipeable, goes after check-in or when the class closes, for everyone in the course except whoever started it. Without Firebase the app asks the server once a minute while its process lives; a closed or frozen app hears nothing. Not tried on a real phone yet.
+- Swipeable, goes after check-in or when the class closes, for everyone in the course except whoever started it. Without Firebase the app asks the server once a minute while its process lives; a closed or frozen app hears nothing. Not tried on a real phone yet. On by default without Firebase (2026-12-30, owner's choice; Android's permission is asked once); with Firebase the student is still asked first, since Google would learn the phone.
 
 ## Statistics and the database (2026-12-30, ADR 0034 and 0035)
 - The database moved from Render's free Postgres (expires after 30 days, no backups) to Neon's free plan (Frankfurt, Postgres 18). Render still runs the app server (sleeps after 15 minutes; an UptimeRobot ping on `/health` keeps it awake). `ATTENDANZ_DATABASE_URL` is set in Render's dashboard, never in the repo.

@@ -35,6 +35,7 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
         val ASKED_EMAIL = stringPreferencesKey("code_asked_for")
         val ASKED_AT = longPreferencesKey("code_asked_at")
         val NOTICES = stringPreferencesKey("class_notices")
+        val NOTICE_PERMISSION_ASKED = stringPreferencesKey("notice_permission_asked")
     }
 
     suspend fun refreshToken(): String? {
@@ -103,6 +104,11 @@ class Store(context: Context, private val cipher: KeystoreCipher = KeystoreCiphe
     suspend fun notices(): String? = ds.data.first()[K.NOTICES]
 
     suspend fun setNotices(choice: String?) = ds.edit { p -> if (choice == null) p.remove(K.NOTICES) else p[K.NOTICES] = choice }
+
+    /** Whether Android's "allow notifications?" question has been put to this person already. */
+    suspend fun noticePermissionAsked(): Boolean = ds.data.first()[K.NOTICE_PERMISSION_ASKED] == "yes"
+
+    suspend fun setNoticePermissionAsked() = ds.edit { it[K.NOTICE_PERMISSION_ASKED] = "yes" }
 
     suspend fun clockOffset(): Long = ds.data.first()[K.CLOCK_OFFSET] ?: 0L
 

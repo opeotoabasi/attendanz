@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.OutlinedSecureTextField
@@ -66,6 +67,7 @@ fun AdminScreen(vm: AdminViewModel, onBack: () -> Unit) {
 fun AdminPasswordForm(message: String?, busy: Boolean, onUnlock: (String) -> Unit) {
     // Held in memory for as long as this is on screen; never saved.
     val password = rememberTextFieldState()
+    var shown by remember { mutableStateOf(false) }
     Section("Admin password") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Password", style = MaterialTheme.typography.bodySmall, color = App.colors.inkSoft)
@@ -73,6 +75,10 @@ fun AdminPasswordForm(message: String?, busy: Boolean, onUnlock: (String) -> Uni
                 state = password,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !busy,
+                textObfuscationMode = if (shown) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
+                trailingIcon = {
+                    QuietButton({ shown = !shown }) { ButtonLabel(if (shown) "Hide" else "Show") }
+                },
                 textStyle = MaterialTheme.typography.bodyLarge,
                 shape = MaterialTheme.shapes.extraSmall,
                 colors = OutlinedTextFieldDefaults.colors(

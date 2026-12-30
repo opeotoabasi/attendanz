@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -35,6 +36,13 @@ class NoticesViewModel(c: AppContainer) : ActionViewModel() {
 
     init {
         viewModelScope.launch { notices.load() }
+    }
+
+    /** On, but Android has not been asked to allow notifications yet (once only). */
+    suspend fun shouldAskPermission(): Boolean = choice.value == NoticeChoice.ON && !notices.permissionAsked()
+
+    fun permissionAsked() {
+        viewModelScope.launch { notices.markPermissionAsked() }
     }
 
     fun turnOn() = act { notices.turnOn() }
@@ -62,10 +70,24 @@ private fun turnOnAction(vm: NoticesViewModel): () -> Unit {
     }
 }
 
-/** Asked once, on Today. */
+/**
+ * On Today. Notices are on from the start when they come from Attendanz alone, so the only thing
+ * asked is Android's own permission (Android 13 and up), once. Where Google would deliver them the
+ * question is put first, once.
+ */
 @Composable
 fun NoticesCard(vm: NoticesViewModel) {
     val choice by vm.choice.collectAsState()
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(choice) {
+        if (choice == NoticeChoice.ON && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationManagerCompat.from(context).areNotificationsEnabled() && vm.shouldAskPermission()
+        ) {
+            vm.permissionAsked() // marked first: asked once, whatever the answer
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     if (!vm.available || choice != NoticeChoice.NOT_ASKED) return
     NoticesQuestion(busy = vm.busy, message = vm.message, onTurnOn = turnOnAction(vm), onDecline = vm::decline, viaGoogle = vm.viaGoogle)
 }
