@@ -502,3 +502,60 @@ data class DemoStartBody(val email: String, val code: String, val name: String, 
 
 @Serializable
 data class RoleBody(val rep: Boolean)
+
+// --- The admin stats screen (ADR 0035). Numbers only: no names, emails or photos. ---
+
+@Serializable
+data class AdminUnlockBody(val password: String) {
+    override fun toString(): String = "AdminUnlockBody(<hidden>)"
+}
+
+/** The short pass a correct admin password buys. Kept in memory only. */
+@Serializable
+data class AdminPassDto(val token: String, @SerialName("expires_in") val expiresIn: Int) {
+    override fun toString(): String = "AdminPassDto(<hidden>)"
+}
+
+@Serializable
+data class StatDto(val label: String, val value: Double)
+
+@Serializable
+data class BucketDto(val start: String, val total: Int, val offline: Int)
+
+/** How the server answered: an average, a 95th percentile (null: over a second) and the worst. */
+@Serializable
+data class RouteTimingDto(
+    val route: String,
+    val count: Int,
+    @SerialName("avg_ms") val avgMs: Double,
+    @SerialName("p95_ms") val p95Ms: Int? = null,
+    @SerialName("max_ms") val maxMs: Int,
+    val slow: Int,
+    val errors: Int,
+)
+
+@Serializable
+data class TimingBucketDto(
+    val start: String,
+    val count: Int,
+    @SerialName("avg_ms") val avgMs: Double,
+    @SerialName("p95_ms") val p95Ms: Int? = null,
+    @SerialName("max_ms") val maxMs: Int,
+    val slow: Int,
+    val errors: Int,
+)
+
+@Serializable
+data class CounterDto(val day: String, val count: Int)
+
+@Serializable
+data class AdminStatsDto(
+    @SerialName("generated_at") val generatedAt: String,
+    val day: String,
+    @SerialName("interval_minutes") val intervalMinutes: Int,
+    val overview: List<StatDto>,
+    val checkins: List<BucketDto>,
+    val routes: List<RouteTimingDto>,
+    val timings: List<TimingBucketDto>,
+    val counters: Map<String, List<CounterDto>>,
+)

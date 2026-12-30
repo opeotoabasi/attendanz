@@ -128,6 +128,11 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 ## Class-open notice without Firebase (2026-12-16, ADR 0033)
 - Swipeable, goes after check-in or when the class closes, for everyone in the course except whoever started it. Without Firebase the app asks the server once a minute while its process lives; a closed or frozen app hears nothing. Not tried on a real phone yet.
 
+## Statistics and the database (2026-12-30, ADR 0034 and 0035)
+- The database moved from Render's free Postgres (expires after 30 days, no backups) to Neon's free plan (Frankfurt, Postgres 18). Render still runs the app server (sleeps after 15 minutes; an UptimeRobot ping on `/health` keeps it awake). `ATTENDANZ_DATABASE_URL` is set in Render's dashboard, never in the repo.
+- The server counts things and times its own answers: numbers only, no person (daily counters, per-minute request timings kept 30 days). `uv run python -m attendanz.report` prints them.
+- A hidden Stats screen (five taps on the version in About) shows them to the owner. Two locks on the server: the account's email is in `ATTENDANZ_ADMIN_EMAILS` and the admin password matches `ATTENDANZ_ADMIN_PASSWORD_HASH` (made with `backend/scripts/admin_password.py`; the password is never stored or committed). Five wrong tries lock the account for 30 minutes.
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.

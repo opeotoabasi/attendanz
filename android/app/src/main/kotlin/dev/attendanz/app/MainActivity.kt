@@ -66,6 +66,8 @@ import dev.attendanz.app.ui.RunnerViewModel
 import dev.attendanz.app.ui.Screen
 import dev.attendanz.app.ui.SignInScreen
 import dev.attendanz.app.ui.AboutScreen
+import dev.attendanz.app.ui.AdminScreen
+import dev.attendanz.app.ui.AdminViewModel
 import dev.attendanz.app.ui.BROADCAST_NEEDS_BLUETOOTH
 import dev.attendanz.app.ui.BluetoothGate
 import dev.attendanz.app.ui.PlanViewModel
@@ -315,7 +317,8 @@ class MainActivity : FragmentActivity() {
                                     extra = { if (home.consentCurrent) SoundTestCard { AndroidSoundIn(container.app) } },
                                 )
                                 page == "privacy" -> PrivacyScreen(onBack = back)
-                                page == "about" -> AboutScreen(onBack = back)
+                                page == "about" -> AboutScreen(onBack = back, onAdmin = { page = "admin" })
+                                page == "admin" -> AdminScreen(viewModel(key = "admin-" + s.me.id) { AdminViewModel(container) }, onBack = back)
                                 else -> {
                                     val runs = klass.klass?.runs == true
                                     val status by runner.broadcast.collectAsState()

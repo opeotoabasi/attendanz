@@ -1,5 +1,8 @@
 package dev.attendanz.app.ui
 
+import android.os.SystemClock
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -16,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.attendanz.app.BuildConfig
 import dev.attendanz.app.R
+import dev.attendanz.core.TapSequence
 
 /** How the app looks, what it keeps about you, and help. [notices] and [extra] are optional rows. */
 @Composable
@@ -76,14 +80,23 @@ private val LICENCES = listOf(
 )
 
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(onBack: () -> Unit, onAdmin: () -> Unit = {}) {
     val context = LocalContext.current
     var open by rememberSaveable { mutableStateOf<String?>(null) }
+    // Five quick taps on the version open the stats screen. This only hides the way in: the
+    // server decides who may see anything (ADR 0035).
+    val taps = remember { TapSequence() }
     Page("About and help", onBack) {
         GroupCard {
             ListRow("Attendanz", subtitle = "Right place. Right person.")
             RowDivider()
-            ListRow(BuildConfig.VERSION_NAME, subtitle = "Version")
+            ListRow(
+                BuildConfig.VERSION_NAME,
+                Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    if (taps.tap(SystemClock.elapsedRealtime())) onAdmin()
+                },
+                subtitle = "Version",
+            )
         }
         Section("Something wrong?") {
             Text(

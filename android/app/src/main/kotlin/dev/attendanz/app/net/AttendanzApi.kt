@@ -6,6 +6,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -252,4 +253,16 @@ interface AttendanzApi {
 
     @POST("photos/{user}")
     suspend fun decidePhoto(@Path("user") userId: String, @Body body: DecisionBody): PhotoStateDto
+
+    // --- the admin stats screen (ADR 0035) ---
+    @POST("admin/unlock")
+    suspend fun adminUnlock(@Body body: AdminUnlockBody): AdminPassDto
+
+    @GET("admin/stats")
+    suspend fun adminStats(
+        @Header("X-Admin-Pass") pass: String,
+        @Query("day") day: String? = null,
+        @Query("interval") interval: Int = 30,
+        @Query("session") session: String? = null,
+    ): AdminStatsDto
 }

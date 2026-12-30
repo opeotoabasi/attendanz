@@ -43,3 +43,16 @@ can read them in the app's code. The server has to do the checking.
 ## Consequences
 - One small table and migration (`e7a3c9d4b186`), no new library.
 - The owner sets two settings on Render and nothing works until they do.
+
+## The screen in the app (part 3, 2026-12-30)
+- Five quick taps (each within 1.5 seconds of the last) on the version number in About and help
+  open **Stats**. `TapSequence` in `:core` counts them. The screen shows a password box, then
+  for one Nigerian day: totals, check-ins per 1, 5, 15, 30 or 60 minutes (bars you can touch
+  for a bucket's numbers; offline check-ins stacked in grey), how fast the server answers
+  (average, slowest, per route), and what was deleted or refused. Charts are drawn by hand on a
+  `Canvas`: no chart library.
+- The password is sent once and never kept. The pass lives in the view model's memory and is
+  dropped when the screen closes. A pass that runs out sends the person back to the password.
+- Everyone sees the way in; only an account on the server's list gets past the password box.
+  Anyone else is told "This account cannot open the stats."
+- Needs `ATTENDANZ_ADMIN_EMAILS` and `ATTENDANZ_ADMIN_PASSWORD_HASH` on the server.
