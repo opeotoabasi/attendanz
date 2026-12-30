@@ -114,6 +114,10 @@ class Settings(BaseSettings):
     stats_flush_seconds: int = 30  # how often buffered request timings are saved; 0: only on stop
     stats_keep_days: int = 30  # per-minute request timings older than this are deleted
 
+    # --- Admission control (ADR 0036): requests worked on at once; the rest wait in line.
+    # Keep it below the database pool (15) so every admitted request finds a connection. 0: off.
+    max_concurrent_requests: int = 10
+
     # --- The admin stats screen (ADR 0035). Off unless both are set: the hash comes from
     # scripts/admin_password.py and lives only in the host's settings, never in the repo.
     admin_emails: Annotated[list[str], NoDecode] = []  # accounts that may ask at all

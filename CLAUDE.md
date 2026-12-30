@@ -133,6 +133,9 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - The server counts things and times its own answers: numbers only, no person (daily counters, per-minute request timings kept 30 days). `uv run python -m attendanz.report` prints them.
 - A hidden Stats screen (five taps on the version in About) shows them to the owner. Two locks on the server: the account's email is in `ATTENDANZ_ADMIN_EMAILS` and the admin password matches `ATTENDANZ_ADMIN_PASSWORD_HASH` (made with `backend/scripts/admin_password.py`; the password is never stored or committed). Five wrong tries lock the account for 30 minutes.
 
+## Load and admission control (2026-12-30, ADR 0036)
+- A burst test (`backend/tests/load/loadtest.py`, how-to in docs/load-test.md) showed 100 students in one second jamming the server: requests held database connections while waiting for worker threads, and failed after 30 s. A gate now lets 10 requests in at once (`ATTENDANZ_MAX_CONCURRENT_REQUESTS`, 0 = off); the rest wait. On Render's tenth of a CPU a whole class arriving together is slow (median 16 s) and sends many check-ins to review; spread over a minute it is fast. Local numbers only, not Neon or real phones.
+
 ## Privacy and security rules
 - Record consent at registration. Read location only at check-in. No background tracking.
 - Biometrics are sensitive under Nigeria's Data Protection Act (2023): ask before adding any new personal data collection.

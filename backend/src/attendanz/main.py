@@ -33,6 +33,7 @@ from attendanz.attestation import google_roots
 from attendanz.clock import Clock, SystemClock
 from attendanz.config import Settings, get_settings
 from attendanz.crypto.secretbox import SecretBox
+from attendanz.limits import ConcurrencyLimit
 from attendanz.logging import configure_logging
 from attendanz.mailer import BrevoApiMailer, ConsoleMailer, Mailer, SmtpMailer
 from attendanz.metrics import RequestTimings, TimingMiddleware
@@ -126,6 +127,9 @@ def create_app(
     app.state.settings = settings
     app.state.clock = app_clock
     app.state.timings = timings
+    # Added first, so it sits inside the timings: the waiting in line counts as response time.
+    if settings.max_concurrent_requests > 0:
+        app.add_middleware(ConcurrencyLimit, limit=settings.max_concurrent_requests)
     app.add_middleware(TimingMiddleware, timings=timings, clock=app_clock)
     app.state.mailer = mailer
     app.state.notifier = notifier
