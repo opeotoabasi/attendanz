@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from attendanz.clock import Clock
+from attendanz.limits import stamp_arrival
 from attendanz.models import DailyCounter, RequestStat
 
 log = logging.getLogger(__name__)
@@ -226,6 +227,7 @@ class TimingMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        stamp_arrival(scope)  # before any waiting in line (ADR 0036)
         started = time.perf_counter()
         status = 500
 

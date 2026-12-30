@@ -44,6 +44,15 @@ inside at once removes the circle.
 - **300 students at once at 10% of a CPU:** before, the server all but stopped (7 check-ins got
   through). Now none fail outright, but waits reach 45 to 55 s and 277 of 300 go to review.
 
+## Waiting in line is not the student's fault (same day, owner's choice)
+A check-in was judged with `clock.now()` taken inside the endpoint, after the wait. A request that
+queued for 20 s therefore looked stale and went to review. The timing middleware (the outermost)
+now stamps the moment a request reaches the server, and the check-in endpoint judges everything
+(token freshness, whether a timed session had closed, the offline limit) as of that moment:
+`now = clock.now() - waited`, with the credit capped at 60 s. The token window is unchanged
+(15 s, plus or minus one window); a longer window would have let a relayed or replayed token
+live longer for everybody. A queued offline check-in is unaffected.
+
 ## Not covered
 The test machine is faster per core than Render and its database is local, so Neon's round
 trips and the phones' networks are not in the numbers. The wait for a free CPU, not the

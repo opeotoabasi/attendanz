@@ -1,4 +1,5 @@
 import ipaddress
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -7,6 +8,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from attendanz.checkins.schemas import CheckinBatchOut, CheckinIn, CheckinResult
 from attendanz.checkins.service import Reject, RequestMeta, process_checkin
 from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, Student
+from attendanz.limits import waited_seconds
 from attendanz.metrics import Event, count_event
 
 router = APIRouter(prefix="/checkins", tags=["checkins"])
@@ -45,7 +47,8 @@ def submit_checkins(
             status.HTTP_413_CONTENT_TOO_LARGE,
             f"at most {settings.checkin_batch_max} check-ins per request",
         )
-    now = clock.now()
+    # Judged as of when the request reached the server: waiting in line is not the student's fault.
+    now = clock.now() - timedelta(seconds=waited_seconds(request))
     meta = RequestMeta(
         ip_address=_valid_ip(request.client.host if request.client else None),
         user_agent=request.headers.get("user-agent"),

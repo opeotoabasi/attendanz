@@ -1,11 +1,19 @@
 """The admission gate: at most N requests inside at once, /health never waits."""
 
 import asyncio
+import time
 
 import pytest
+from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
-from attendanz.limits import ConcurrencyLimit
+from attendanz.limits import (
+    ARRIVED,
+    MAX_QUEUE_CREDIT_SECONDS,
+    ConcurrencyLimit,
+    stamp_arrival,
+    waited_seconds,
+)
 
 
 class Slow:
@@ -74,3 +82,27 @@ def test_a_failing_request_gives_its_place_back() -> None:
 def test_the_limit_must_be_positive() -> None:
     with pytest.raises(ValueError):
         ConcurrencyLimit(Slow(), limit=0)
+
+
+def _request(scope: Scope) -> Request:
+    return Request({"type": "http", "headers": [], **scope})
+
+
+def test_arrival_is_stamped_once_and_measured() -> None:
+    scope: Scope = {}
+    stamp_arrival(scope)
+    first = scope["state"][ARRIVED]
+    stamp_arrival(scope)  # a second stamp must not move it
+    assert scope["state"][ARRIVED] == first
+    time.sleep(0.02)
+    assert 0.01 < waited_seconds(_request(scope)) < 5
+
+
+def test_no_stamp_means_no_credit() -> None:
+    assert waited_seconds(_request({})) == 0.0
+
+
+def test_the_credit_is_capped() -> None:
+    long_ago = time.perf_counter() - 10_000
+    scope: Scope = {"state": {ARRIVED: long_ago}}
+    assert waited_seconds(_request(scope)) == MAX_QUEUE_CREDIT_SECONDS

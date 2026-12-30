@@ -83,6 +83,23 @@ def test_stale_token_goes_to_review(
     assert flags_of(api, res) == ["stale_token", "no_room_signal"]
 
 
+def test_time_spent_waiting_in_line_is_not_held_against_the_student(
+    api: Api,
+    session: LiveSession,
+    ada: tuple[dict[str, str], FakePhone],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under a burst a request can wait before a worker gets to it (ADR 0036). The token is
+    judged as of when the request reached the server."""
+    headers, phone = ada
+    item = phone.checkin(session=session, window=now_window(api))
+    api.clock.advance(45)  # as in the stale test: three windows by the time it is processed
+    monkeypatch.setattr("attendanz.api.checkins.waited_seconds", lambda request: 45.0)
+    [res] = api.checkin(headers, item)
+    assert res["status"] == "accepted"
+    assert flags_of(api, res) == []
+
+
 def test_token_from_wrong_secret_goes_to_review(
     api: Api, session: LiveSession, ada: tuple[dict[str, str], FakePhone]
 ) -> None:
