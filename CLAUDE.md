@@ -101,7 +101,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Screenshot tests (test-only, Robolectric + Roborazzi): `./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest' -Proborazzi.test.record=true` writes `app/build/screenshots`.
 
 ## Decisions made 2026-12-13
-- Rep and assistants can mark a student present by hand (never themselves), with a reason; recorded, shown to the student, undoable (ADR 0025).
+- Rep and assistants can mark a student present by hand (never themselves), with a reason; recorded, shown to the student, undoable (ADR 0025). Since 2027-01-02 also from the live screen's Who's missing list, with the reasons "iPhone user" and "No reason" added; who marked is always kept (ADR 0041).
 - Students with no school email can sign up (name, typed matric, any email, photo); the rep or an assistant approves once; refused or undecided after 30 days is deleted (ADR 0027).
 - Anyone in a class with no rep can declare themselves rep (no confirmation, owner's choice); the rep shares an invite link; admin removes false reps with `rep_codes.py remove` (ADR 0028).
 - Domain: attendanz.com.ng (WhoGoHost), DNS on Cloudflare. The test server is https://api.attendanz.com.ng, a named Cloudflare tunnel to the laptop (config in ~/.local/share/attendanz-dev/tunnel.yml, started by start.sh).

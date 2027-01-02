@@ -17,10 +17,12 @@ from attendanz.scoring import Flag
 
 
 class MarkReason(enum.StrEnum):
+    IPHONE = "iphone"  # no Android phone to check in with (ADR 0041)
     NO_PHONE = "no_phone"
     PHONE_DEAD = "phone_dead"
     APP_PROBLEM = "app_problem"
     OTHER = "other"  # needs a note
+    NO_REASON = "no_reason"  # the rep chose not to give one; who marked is still kept (ADR 0041)
     # A class taken on paper before Attendanz; only a past class may use it (ADR 0037).
     BEFORE_ATTENDANZ = "before_attendanz"
 

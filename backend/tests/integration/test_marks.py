@@ -71,3 +71,30 @@ def test_a_mark_can_be_undone(api: Api, course: Course) -> None:
     assert _mark(api, course.rep, session.id, ada) == 200
     assert api.client.delete(url, headers=course.rep).status_code == 204
     assert _rows(api, course, session.id)[STUDENT]["state"] == "absent"
+
+
+def test_during_a_live_session_an_iphone_user_can_be_marked_and_shows_as_an_arrival(
+    api: Api, course: Course
+) -> None:
+    """ADR 0041: from the live screen's Who's missing list, while the class is open."""
+    session = start_session(api, course, course.rep)
+    ada = _rows(api, course, session.id)[STUDENT]["user_id"]
+    assert _mark(api, course.rep, session.id, ada, "iphone") == 200
+    row = _rows(api, course, session.id)[STUDENT]
+    assert (row["state"], row["mark_reason"], row["mark_note"]) == ("present", "iphone", None)
+    live = api.client.get(f"/sessions/{session.id}/arrivals", headers=course.rep).json()
+    assert any(a["state"] == "present" for a in live["arrivals"])
+    assert live["checked_in"] >= 1
+
+
+def test_a_mark_can_have_no_reason_but_still_says_who(api: Api, course: Course) -> None:
+    session = start_session(api, course, course.rep)
+    ada = _rows(api, course, session.id)[STUDENT]["user_id"]
+    assert _mark(api, course.assistant, session.id, ada, "no_reason") == 200
+    row = _rows(api, course, session.id)[STUDENT]
+    assert (row["state"], row["mark_reason"]) == ("present", "no_reason")
+    assert row["marked_by"]
+    # Undoing works the same as for any other reason.
+    r = api.client.delete(f"/sessions/{session.id}/marks/{ada}", headers=course.rep)
+    assert r.status_code == 204
+    assert _rows(api, course, session.id)[STUDENT]["state"] == "absent"
