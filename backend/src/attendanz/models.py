@@ -322,6 +322,9 @@ class ClassSession(Base):
     # Made ahead for a planned lecture and not yet started by anyone (ADR 0018). Until then
     # started_at is the earliest start the lecture allows and expires_at the lecture's end.
     prepared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # A class taken on paper before Attendanz, entered afterwards by a rep (ADR 0037). Born
+    # ended: nobody can check in to it.
+    on_paper: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # 32-bit id carried in the Bluetooth advert (token-spec section 3).
     short_id: Mapped[int] = mapped_column(BigInteger, index=True)
     secret_enc: Mapped[bytes] = mapped_column(LargeBinary)

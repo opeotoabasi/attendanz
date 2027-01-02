@@ -1,13 +1,14 @@
 """Who attended, for the class rep and assistants: on screen and as CSV."""
 
 import logging
+import os
 import re
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Response, status
-from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
+from sqlalchemy import func, select
 
 from attendanz import demo, marks, pdf, register
 from attendanz.classes import (
@@ -17,8 +18,10 @@ from attendanz.classes import (
     require_course_runner,
     takes_course,
 )
-from attendanz.deps import DB, AppClock, AppSettings, CurrentUser, Student
+from attendanz.crypto.token import SECRET_BYTES
+from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, CurrentUser, Student
 from attendanz.models import Checkin, ClassSession, Course, SchoolClass, Tier, User
+from attendanz.prepared import new_short_id
 from attendanz.timetable import WAT
 
 log = logging.getLogger(__name__)
@@ -32,6 +35,8 @@ class HeldSessionOut(BaseModel):
     present: int
     to_review: int
     not_accepted: int
+    # Taken on paper before Attendanz and entered afterwards (ADR 0037).
+    on_paper: bool = False
 
 
 class RegisterRowOut(BaseModel):
@@ -55,6 +60,8 @@ class MarkIn(BaseModel):
 
     @model_validator(mode="after")
     def _note_for_other(self) -> "MarkIn":
+        if self.reason is marks.MarkReason.BEFORE_ATTENDANZ:
+            raise ValueError("that reason is only for a past class")
         self.note = (self.note or "").strip() or None
         if self.reason is marks.MarkReason.OTHER and self.note is None:
             raise ValueError("say what the other reason is")
@@ -119,6 +126,7 @@ def course_sessions(course_id: uuid.UUID, user: CurrentUser, db: DB) -> list[Hel
                 present=states.count("present"),
                 to_review=states.count("to_review"),
                 not_accepted=states.count("not_accepted"),
+                on_paper=s.on_paper,
             )
         )
     return out
@@ -426,3 +434,120 @@ def course_register_csv(
 ) -> Response:
     course = require_course_runner(db, course_id, user)
     return _download(register.course_csv(db, course, order), f"{course.code}-attendance")
+
+
+# --- a class taken before Attendanz was used (ADR 0037) ---
+
+PAST_CLASS_LOOKBACK = timedelta(days=180)  # when the class has no semester dates
+
+
+class PastClassIn(BaseModel):
+    starts_at: AwareDatetime
+    minutes: int = Field(default=60, ge=15, le=240)
+    user_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+@router.post("/courses/{course_id}/past-classes", status_code=status.HTTP_201_CREATED)
+def add_past_class(
+    course_id: uuid.UUID,
+    body: PastClassIn,
+    user: CurrentUser,
+    db: DB,
+    clock: AppClock,
+    box: AppSecretBox,
+) -> HeldSessionOut:
+    """Enter a class that was taken on paper: the students listed become present, each marked
+    "before Attendanz". The class is born over, so nobody can check in to it. Nobody marks
+    themselves (another rep or assistant can mark them afterwards)."""
+    course = require_course_runner(db, course_id, user)
+    klass = get_class(db, course.class_id)
+    now = clock.now()
+    ends_at = body.starts_at + timedelta(minutes=body.minutes)
+    if ends_at > now:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "that class has not finished yet"
+        )
+    day = body.starts_at.astimezone(WAT).date()
+    if klass.semester_start is not None and klass.semester_end is not None:
+        if not _in_semester(day, klass):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "that date is outside this semester"
+            )
+    elif body.starts_at < now - PAST_CLASS_LOOKBACK:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "that date is too long ago")
+    ids = list(dict.fromkeys(body.user_ids))
+    if user.id in ids:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "you cannot mark yourself")
+    students: list[User] = []
+    for uid in ids:
+        student = db.get(User, uid)
+        if student is None or not takes_course(db, course, student):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "someone listed is not on this course")
+        students.append(student)
+    overlap = db.scalar(
+        select(ClassSession.id)
+        .where(
+            ClassSession.course_id == course.id,
+            ClassSession.prepared.is_(False),
+            ClassSession.started_at < ends_at,
+            func.coalesce(ClassSession.ended_at, ClassSession.expires_at) > body.starts_at,
+        )
+        .limit(1)
+    )
+    if overlap is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "another class of this course was held at that time"
+        )
+    session_id = uuid.uuid4()
+    s = ClassSession(
+        id=session_id,
+        course_id=course.id,
+        started_by=user.id,
+        tier=Tier.OPEN,
+        relay_enabled=False,
+        on_paper=True,
+        short_id=new_short_id(db, now),
+        secret_enc=box.seal(os.urandom(SECRET_BYTES), session_id.bytes),
+        started_at=body.starts_at,
+        expires_at=ends_at,
+        ended_at=ends_at,
+    )
+    db.add(s)
+    db.flush()  # the session row must exist before the marks that point at it
+    for student in students:
+        marks.mark_present(
+            db, s, None, student, user, marks.MarkReason.BEFORE_ATTENDANZ, None, body.starts_at
+        )
+    db.commit()
+    log.info(
+        "past class added session=%s course=%s by=%s students=%d",
+        s.id,
+        course.id,
+        user.id,
+        len(students),
+    )
+    return HeldSessionOut(
+        session_id=s.id,
+        started_at=s.started_at,
+        tier=s.tier,
+        present=len(students),
+        to_review=0,
+        not_accepted=0,
+        on_paper=True,
+    )
+
+
+@router.delete(
+    "/courses/{course_id}/past-classes/{session_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def remove_past_class(
+    course_id: uuid.UUID, session_id: uuid.UUID, user: CurrentUser, db: DB
+) -> None:
+    """Undo a past class entered by mistake. Only a class entered this way can be removed."""
+    course = require_course_runner(db, course_id, user)
+    s = db.get(ClassSession, session_id)
+    if s is None or s.course_id != course.id or not s.on_paper:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such past class")
+    db.delete(s)  # its marks go with it (cascade)
+    db.commit()
+    log.info("past class removed session=%s course=%s by=%s", session_id, course.id, user.id)

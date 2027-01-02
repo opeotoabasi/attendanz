@@ -21,6 +21,8 @@ class MarkReason(enum.StrEnum):
     PHONE_DEAD = "phone_dead"
     APP_PROBLEM = "app_problem"
     OTHER = "other"  # needs a note
+    # A class taken on paper before Attendanz; only a past class may use it (ADR 0037).
+    BEFORE_ATTENDANZ = "before_attendanz"
 
 
 class AlreadyRecorded(Exception):

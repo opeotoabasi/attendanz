@@ -106,6 +106,11 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Anyone in a class with no rep can declare themselves rep (no confirmation, owner's choice); the rep shares an invite link; admin removes false reps with `rep_codes.py remove` (ADR 0028).
 - Domain: attendanz.com.ng (WhoGoHost), DNS on Cloudflare. The test server is https://api.attendanz.com.ng, a named Cloudflare tunnel to the laptop (config in ~/.local/share/attendanz-dev/tunnel.yml, started by start.sh).
 
+## Register order and past classes (2027-01-02, ADR 0037)
+- The register, CSV and printed sheets can be ordered by matric number (default) or by name; one choice in the app covers the list and everything saved from it.
+- A rep or assistant can add a class taken on paper before Attendanz: date, time, length, and the students present (pasted matric numbers and/or ticked). Each is marked by hand with the reason "Taken before Attendanz", visible to the student, undoable as a whole.
+- Not built yet, waiting on the owner: Google sign-in (needs a Google Cloud client ID and a check that school accounts are Google accounts), and a web page for iPhone students.
+
 ## Screens (2026-12-13, owner's choices)
 - Settings (from Me): appearance (follow phone, light, dark), privacy and data, about and help.
 - Course set-up has the weekly timetable (Monday to Friday) and students only. Cancelling a lecture and adding a one-off lecture were removed from the app; a one-off is started as a session not on the timetable.
