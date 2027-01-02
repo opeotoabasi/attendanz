@@ -423,7 +423,7 @@ in development). Phone A then shows "The session reached its time limit."
 3. With phone B unplugged, run:
 
    ```bash
-   adb -s <serial-of-B> shell run-as dev.attendanz.app.debug ls files
+   adb -s <serial-of-B> shell run-as ng.com.attendanz.app.debug ls files
    ```
 
    Expect no photos or other unexpected files.

@@ -16,5 +16,5 @@ def test_code_page_runs_only_its_own_script_and_is_not_cached() -> None:
     assert csp != second.headers["content-security-policy"]  # a new nonce each time
     assert first.headers["cache-control"] == "no-store"
     # Only the installed app may take the code, never another app that claims the scheme.
-    assert "package=dev.attendanz.app.debug;end" in first.text
+    assert "package=ng.com.attendanz.app.debug;end" in first.text
     assert "__" not in first.text

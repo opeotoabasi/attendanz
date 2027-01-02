@@ -58,7 +58,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 - Personal data and retention are listed in docs/data-inventory.md. Update it with any change.
 
 ## Decisions made in Phase 2 (2026-12-03 to 05, details in docs/adr/)
-- Android: Kotlin, Jetpack Compose + Material 3, Retrofit + OkHttp + kotlinx.serialization, Room, WorkManager, DataStore, androidx.biometric. No DI framework (`AppContainer`). minSdk 26, compileSdk 37.2. Modules: `:core` (plain Kotlin, testable logic) and `:app`. App ID `dev.attendanz.app` is a placeholder.
+- Android: Kotlin, Jetpack Compose + Material 3, Retrofit + OkHttp + kotlinx.serialization, Room, WorkManager, DataStore, androidx.biometric. No DI framework (`AppContainer`). minSdk 26, compileSdk 37.2. Modules: `:core` (plain Kotlin, testable logic) and `:app`. App ID `ng.com.attendanz.app` (decided 2027-01-02, ADR 0039; the test builds add `.debug`); the Kotlin packages stay `dev.attendanz.app`.
 - Advert v2 carries the window's low 16 bits; check-ins name the session by short_id, and the server finds it among the student's courses. (0009)
 - Phones without a strong biometric get a key with no unlock (weak face prompt if available, never PIN or pattern) and every check-in goes to review. (0010)
 - Key attestation verified on the server against Google's roots with a per-student challenge; problems become device trust flags that send check-ins to review, never a refused binding. Revocation list and Play Integrity wait for Phase 5. (0011)

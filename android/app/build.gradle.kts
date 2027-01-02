@@ -42,8 +42,8 @@ android {
     }
 
     defaultConfig {
-        // Placeholder id: choose the final one before publishing on Play (it cannot change).
-        applicationId = "dev.attendanz.app"
+        // The final id (ADR 0039). Once the app is on Play it can never change.
+        applicationId = "ng.com.attendanz.app" // the Kotlin namespace above stays dev.attendanz.app (ADR 0039)
         minSdk = 26
         targetSdk = 37
         versionCode = 1
@@ -56,7 +56,7 @@ android {
             // The sound test.
             buildConfigField("boolean", "TEST_TOOLS", "true")
             buildConfigField("String", "API_BASE_URL", "\"${prop("attendanz.apiBaseUrl.debug")}\"")
-            firebaseFields("dev.attendanz.app.debug").forEach { (k, v) -> buildConfigField("String", k, "\"$v\"") }
+            firebaseFields("ng.com.attendanz.app.debug").forEach { (k, v) -> buildConfigField("String", k, "\"$v\"") }
         }
         // The debug app for real phones: the same id, signature, server and tools, but not
         // debuggable, because Android runs debuggable apps several times slower. Build with
@@ -69,7 +69,7 @@ android {
         release {
             buildConfigField("boolean", "TEST_TOOLS", "false")
             buildConfigField("String", "API_BASE_URL", "\"${prop("attendanz.apiBaseUrl.release")}\"")
-            firebaseFields("dev.attendanz.app").forEach { (k, v) -> buildConfigField("String", k, "\"$v\"") }
+            firebaseFields("ng.com.attendanz.app").forEach { (k, v) -> buildConfigField("String", k, "\"$v\"") }
             optimization {
                 enable = true
             }

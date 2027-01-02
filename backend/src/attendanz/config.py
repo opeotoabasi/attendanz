@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     # The Android app the sign-in page opens: the pilot build's id until there is a release.
     # The demo class for people with no school email (ADR 0031).
     demo_enabled: bool = True
-    app_package: str = Field("dev.attendanz.app.debug", pattern=r"^[A-Za-z0-9_.]+$")
+    app_package: str = Field("ng.com.attendanz.app.debug", pattern=r"^[A-Za-z0-9_.]+$")
     # Staff recognition is left out for now (2026-12-05): empty means no staff accounts.
     staff_email_domains: Annotated[list[str], NoDecode] = []
 
