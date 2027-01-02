@@ -16,6 +16,7 @@ from attendanz.demo import is_demo
 from attendanz.deps import DB, AppClock, AppSecretBox, AppSettings, CurrentUser, Student
 from attendanz.identity import parse_matric
 from attendanz.models import (
+    ClassRole,
     ClassRoleRow,
     Course,
     EnrolmentPhoto,
@@ -86,12 +87,38 @@ def may_see_photo(db: Session, viewer: User, student: User) -> bool:
     )
 
 
+def _is_class_rep(db: Session, user: User) -> bool:
+    """The rep of their own class (not an assistant): their photo is trusted (ADR 0040)."""
+    klass = class_of(db, user)
+    return klass is not None and role_in(db, klass.id, user) is ClassRole.REP
+
+
+def _trust(p: EnrolmentPhoto, user: User, now: datetime) -> None:
+    p.status = PhotoStatus.APPROVED
+    p.decided_by = user.id
+    p.decided_at = now
+
+
 @router.get("/me/photo")
-def my_photo(user: Student, db: DB) -> PhotoStateOut:
+def my_photo(user: Student, db: DB, clock: AppClock) -> PhotoStateOut:
     p = db.get(EnrolmentPhoto, user.id)
     if p is None:
         return PhotoStateOut(status="none")
+    # A rep's photo sent before ADR 0040 is still waiting, with nobody able to approve it.
+    if p.status is PhotoStatus.PENDING and p.data_enc is not None and _is_class_rep(db, user):
+        _trust(p, user, clock.now())
+        db.commit()
+        log.info("enrolment photo trusted (class rep) user_id=%s", user.id)
     return PhotoStateOut(status=p.status.value, submitted_at=p.submitted_at)
+
+
+@router.get("/me/photo/image")
+def my_photo_image(user: Student, db: DB, box: AppSecretBox) -> Response:
+    """The student's own photo, so they can see what their class rep sees."""
+    p = db.get(EnrolmentPhoto, user.id)
+    if p is None or p.data_enc is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no photo")
+    return jpeg_response(box.open(p.data_enc, photo_aad(user.id)))
 
 
 @router.put("/me/photo")
@@ -125,9 +152,11 @@ def submit_photo(
     p.submitted_at = clock.now()
     p.decided_by = None
     p.decided_at = None
+    if _is_class_rep(db, user):
+        _trust(p, user, clock.now())
     db.commit()
-    log.info("enrolment photo submitted user_id=%s", user.id)
-    return PhotoStateOut(status="pending", submitted_at=p.submitted_at)
+    log.info("enrolment photo submitted user_id=%s status=%s", user.id, p.status.value)
+    return PhotoStateOut(status=p.status.value, submitted_at=p.submitted_at)
 
 
 @router.delete("/me/photo", status_code=status.HTTP_204_NO_CONTENT)

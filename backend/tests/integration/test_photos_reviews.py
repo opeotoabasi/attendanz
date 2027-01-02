@@ -265,14 +265,43 @@ def test_who_may_see_and_approve_a_photo(api: Api, course: Course) -> None:
     assert r.status_code == 403
 
 
-def test_a_rep_needs_someone_else_to_approve(api: Api, course: Course) -> None:
+def test_the_class_reps_own_photo_is_trusted(api: Api, course: Course) -> None:
+    """ADR 0040: a class often has one rep and nobody else who could approve them."""
     me = api.client.get("/auth/me", headers=course.rep).json()["id"]
-    _submit(api, course.rep, jpeg())
-    assert api.client.get("/photos/pending", headers=course.rep).json() == []
+    assert _submit(api, course.rep, jpeg()).json()["status"] == "approved"
+    assert api.client.get("/me/photo", headers=course.rep).json()["status"] == "approved"
+    assert api.client.get("/photos/pending", headers=api.sign_in(ASSISTANT)).json() == []
+    # Still nobody approves their own photo by hand.
     r = api.client.post(f"/photos/{me}", json={"approve": True}, headers=course.rep)
     assert r.status_code == 403
-    [waiting] = api.client.get("/photos/pending", headers=api.sign_in(ASSISTANT)).json()
+
+
+def test_a_student_sees_only_their_own_photo(api: Api, course: Course) -> None:
+    ada = api.sign_in(STUDENT)
+    assert api.client.get("/me/photo/image", headers=ada).status_code == 404
+    photo = jpeg(b"ada")
+    _submit(api, ada, photo)
+    r = api.client.get("/me/photo/image", headers=ada)
+    assert r.status_code == 200 and r.content == photo
+    assert r.headers["content-type"] == "image/jpeg"
+    assert api.client.get("/me/photo/image", headers=course.rep).status_code == 404  # not Ada's
+
+
+def test_an_assistants_photo_still_needs_the_rep(api: Api, course: Course) -> None:
+    assistant = api.sign_in(ASSISTANT)
+    me = api.client.get("/auth/me", headers=assistant).json()["id"]
+    assert _submit(api, assistant, jpeg()).json()["status"] == "pending"
+    [waiting] = api.client.get("/photos/pending", headers=course.rep).json()
     assert waiting["user_id"] == me
+
+
+def test_a_reps_photo_left_waiting_before_the_change_is_trusted_when_seen(
+    api: Api, course: Course
+) -> None:
+    _submit(api, course.rep, jpeg())
+    with api.engine.begin() as conn:  # as it was before ADR 0040
+        conn.execute(text("update enrolment_photos set status = 'pending', decided_by = null"))
+    assert api.client.get("/me/photo", headers=course.rep).json()["status"] == "approved"
 
 
 def test_a_rejected_or_deleted_photo_is_gone(api: Api, course: Course) -> None:

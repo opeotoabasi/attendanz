@@ -255,6 +255,9 @@ interface AttendanzApi {
     @GET("me/photo")
     suspend fun myPhoto(): PhotoStateDto
 
+    @GET("me/photo/image")
+    suspend fun myPhotoImage(): Response<ResponseBody>
+
     @PUT("me/photo")
     suspend fun submitPhoto(@Body body: PhotoBody): PhotoStateDto
 
