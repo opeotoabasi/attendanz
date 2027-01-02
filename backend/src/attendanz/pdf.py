@@ -29,7 +29,7 @@ from reportlab.platypus.flowables import Flowable, KeepTogether, PageBreak, Spac
 from sqlalchemy.orm import Session
 
 from attendanz.models import ClassSession, Course, Lecture, SchoolClass, User
-from attendanz.register import Entry, held_sessions, register, session_entries, state_of
+from attendanz.register import Entry, Order, held_sessions, register, session_entries, state_of
 from attendanz.timetable import WAT
 
 _FONTS = Path(__file__).parent / "fonts"
@@ -198,9 +198,10 @@ def _sheet(
     session: ClassSession,
     school: str,
     absent: bool,
+    order: Order = "matric",
 ) -> list[Flowable]:
     st = _styles()
-    entries = session_entries(db, course, session)
+    entries = session_entries(db, course, session, order)
     present = [e for e in entries if e.state == "present"]
     review = [e for e in entries if e.state == "to_review"]
     refused = [e for e in entries if e.state == "not_accepted"]
@@ -321,9 +322,10 @@ def session_pdf(
     printed_by: User,
     now: datetime,
     absent: bool = False,
+    order: Order = "matric",
 ) -> bytes:
     _register_fonts()
-    story = _sheet(db, course, klass, session, school, absent)
+    story = _sheet(db, course, klass, session, school, absent, order)
     return _build(story, f"{course.code} attendance", _footer(printed_by, now))
 
 
@@ -339,6 +341,7 @@ def course_pdf(
     end: date | None = None,
     detail: bool = False,
     absent: bool = False,
+    order: Order = "matric",
 ) -> bytes:
     """Each student's attendance over the course's sessions in [start, end] (Nigerian dates)."""
     _register_fonts()
@@ -349,7 +352,7 @@ def course_pdf(
         if (start is None or s.started_at.astimezone(WAT).date() >= start)
         and (end is None or s.started_at.astimezone(WAT).date() <= end)
     ]
-    students, checkins = register(db, course, sessions)
+    students, checkins = register(db, course, sessions, order)
     story = _heading(klass, course, school)
     if sessions:
         first, last = sessions[0].started_at, sessions[-1].started_at
@@ -383,7 +386,7 @@ def course_pdf(
         )
     if detail:
         for s in sessions:
-            story += [PageBreak(), *_sheet(db, course, klass, s, school, absent)]
+            story += [PageBreak(), *_sheet(db, course, klass, s, school, absent, order)]
     return _build(story, f"{course.code} attendance summary", _footer(printed_by, now))
 
 
@@ -479,8 +482,9 @@ def course_sheet_pdf(
     now: datetime,
     start: date | None = None,
     end: date | None = None,
+    order: Order = "matric",
 ) -> bytes:
-    """Everyone on the course by matric number, one column a class, ticked where present.
+    """Everyone on the course, one column a class, ticked where present.
     More classes than one page holds carry on over further pages with the names repeated."""
     _register_fonts()
     st = _styles()
@@ -490,7 +494,7 @@ def course_sheet_pdf(
         if (start is None or s.started_at.astimezone(WAT).date() >= start)
         and (end is None or s.started_at.astimezone(WAT).date() <= end)
     ]
-    students, checkins = register(db, course, sessions)
+    students, checkins = register(db, course, sessions, order)
     pagesize = A4 if len(sessions) <= PORTRAIT_CLASSES else (A4[1], A4[0])
     per_page = PORTRAIT_CLASSES if pagesize == A4 else LANDSCAPE_CLASSES
 

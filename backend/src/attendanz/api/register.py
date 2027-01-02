@@ -125,9 +125,11 @@ def course_sessions(course_id: uuid.UUID, user: CurrentUser, db: DB) -> list[Hel
 
 
 @router.get("/sessions/{session_id}/register")
-def session_register(session_id: uuid.UUID, user: CurrentUser, db: DB) -> list[RegisterRowOut]:
+def session_register(
+    session_id: uuid.UUID, user: CurrentUser, db: DB, order: register.Order = "matric"
+) -> list[RegisterRowOut]:
     course, s = _session(db, session_id, user)
-    return [_row(db, e) for e in register.session_entries(db, course, s)]
+    return [_row(db, e) for e in register.session_entries(db, course, s, order)]
 
 
 def _record(db: DB, session_id: uuid.UUID, user_id: uuid.UUID) -> Checkin | None:
@@ -308,10 +310,12 @@ def _in_semester(day: date, klass: SchoolClass) -> bool:
 
 
 @router.get("/sessions/{session_id}/register.csv")
-def session_register_csv(session_id: uuid.UUID, user: CurrentUser, db: DB) -> Response:
+def session_register_csv(
+    session_id: uuid.UUID, user: CurrentUser, db: DB, order: register.Order = "matric"
+) -> Response:
     course, s = _session(db, session_id, user)
     return _download(
-        register.session_csv(db, course, s), f"{course.code}-{register.session_label(s)}"
+        register.session_csv(db, course, s, order), f"{course.code}-{register.session_label(s)}"
     )
 
 
@@ -335,6 +339,7 @@ def session_register_pdf(
     clock: AppClock,
     settings: AppSettings,
     absent: bool = False,
+    order: register.Order = "matric",
 ) -> Response:
     """The printed sheet for one class meeting."""
     course, s = _session(db, session_id, user)
@@ -347,6 +352,7 @@ def session_register_pdf(
         printed_by=user,
         now=clock.now(),
         absent=absent,
+        order=order,
     )
     return _pdf(data, f"{course.code}-{register.session_label(s)}")
 
@@ -362,6 +368,7 @@ def course_register_pdf(
     end: date | None = None,
     detail: bool = False,
     absent: bool = False,
+    order: register.Order = "matric",
 ) -> Response:
     """Each student's attendance over the course (or the Nigerian dates `start` to `end`),
     with every class sheet after it when `detail` is set."""
@@ -379,6 +386,7 @@ def course_register_pdf(
         end=end,
         detail=detail,
         absent=absent,
+        order=order,
     )
     return _pdf(data, f"{course.code}-attendance")
 
@@ -392,8 +400,9 @@ def course_sheet_pdf(
     settings: AppSettings,
     start: date | None = None,
     end: date | None = None,
+    order: register.Order = "matric",
 ) -> Response:
-    """The one-sheet register: every student by matric number, a tick for each class attended."""
+    """The one-sheet register: every student, a tick for each class attended."""
     course = require_course_runner(db, course_id, user)
     if start is not None and end is not None and end < start:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "end is before start")
@@ -406,11 +415,14 @@ def course_sheet_pdf(
         now=clock.now(),
         start=start,
         end=end,
+        order=order,
     )
     return _pdf(data, f"{course.code}-sheet")
 
 
 @router.get("/courses/{course_id}/register.csv")
-def course_register_csv(course_id: uuid.UUID, user: CurrentUser, db: DB) -> Response:
+def course_register_csv(
+    course_id: uuid.UUID, user: CurrentUser, db: DB, order: register.Order = "matric"
+) -> Response:
     course = require_course_runner(db, course_id, user)
-    return _download(register.course_csv(db, course), f"{course.code}-attendance")
+    return _download(register.course_csv(db, course, order), f"{course.code}-attendance")

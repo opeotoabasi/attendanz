@@ -241,3 +241,22 @@ def test_many_classes_turn_the_page_sideways_and_then_carry_on(api: Api, course:
 def test_only_reps_and_assistants_get_the_sheet(api: Api, course: Course) -> None:
     r = api.client.get(f"/courses/{course.id}/sheet.pdf", headers=api.sign_in(STUDENT))
     assert r.status_code == 403
+
+
+def test_the_sheet_can_be_ordered_by_name(api: Api, course: Course) -> None:
+    _set_department(api, course, "Computer Science")
+    session, _ = _attend(api, course)
+    r = api.client.get(f"/courses/{course.id}/sheet.pdf?order=name", headers=course.rep)
+    assert r.status_code == 200, r.text
+    page = _text(r.content)
+    matrics = re.findall(r"CSC/2021/\d{3}", page)
+    assert len(matrics) == 4
+    assert matrics != sorted(matrics)  # names, not matric numbers, decide the order
+    assert (
+        api.client.get(
+            f"/courses/{course.id}/sheet.pdf?order=height", headers=course.rep
+        ).status_code
+        == 422
+    )
+    for url in (f"/courses/{course.id}/register.pdf", f"/sessions/{session.id}/register.pdf"):
+        assert api.client.get(f"{url}?order=name", headers=course.rep).status_code == 200

@@ -2,6 +2,7 @@
 
 import csv
 import io
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from typing import Literal
@@ -14,6 +15,7 @@ from attendanz.models import Checkin, CheckinStatus, ClassSession, Course, User
 from attendanz.timetable import WAT
 
 State = Literal["present", "to_review", "not_accepted", "absent"]
+Order = Literal["matric", "name"]
 
 _STATES: dict[CheckinStatus, State] = {
     CheckinStatus.ACCEPTED: "present",
@@ -54,8 +56,31 @@ def held_sessions(db: Session, course: Course) -> list[ClassSession]:
     )
 
 
+def _plain(text: str) -> str:
+    """Letters without accents or capitals, so "Ọlámidé" sits beside "Olamide"."""
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKD", text.strip()) if not unicodedata.combining(ch)
+    ).casefold()
+
+
+def sort_students(students: list[User], order: Order = "matric") -> None:
+    """In place. By name: the display name as typed (accents and capitals ignored), with anyone
+    who has no name last, by matric number. By matric number: the default everywhere."""
+    if order == "name":
+        students.sort(
+            key=lambda u: (
+                not (u.name or "").strip(),
+                _plain(u.name or ""),
+                u.matric_no or "",
+                u.email,
+            )
+        )
+    else:
+        students.sort(key=lambda u: (u.matric_no or "", u.email))
+
+
 def register(
-    db: Session, course: Course, sessions: list[ClassSession]
+    db: Session, course: Course, sessions: list[ClassSession], order: Order = "matric"
 ) -> tuple[list[User], dict[tuple[uuid.UUID, uuid.UUID], Checkin]]:
     """Everyone on the course (and anyone who checked in but has since left it), and their
     check-ins keyed by (session id, user id)."""
@@ -68,12 +93,14 @@ def register(
     left = {user_id for _, user_id in checkins} - known
     if left:
         students += db.scalars(select(User).where(User.id.in_(left)))
-    students.sort(key=lambda u: (u.matric_no or "", u.email))
+    sort_students(students, order)
     return students, checkins
 
 
-def session_entries(db: Session, course: Course, session: ClassSession) -> list[Entry]:
-    students, checkins = register(db, course, [session])
+def session_entries(
+    db: Session, course: Course, session: ClassSession, order: Order = "matric"
+) -> list[Entry]:
+    students, checkins = register(db, course, [session], order)
     return [Entry(u, checkins.get((session.id, u.id))) for u in students]
 
 
@@ -97,7 +124,7 @@ def _mark_words(c: Checkin) -> str:
     return (c.mark_reason or "") + (f": {c.mark_note}" if c.mark_note else "")
 
 
-def session_csv(db: Session, course: Course, session: ClassSession) -> str:
+def session_csv(db: Session, course: Course, session: ClassSession, order: Order = "matric") -> str:
     rows = [
         [
             "matric_no",
@@ -109,7 +136,7 @@ def session_csv(db: Session, course: Course, session: ClassSession) -> str:
             "marked_by_hand",
         ]
     ]
-    for e in session_entries(db, course, session):
+    for e in session_entries(db, course, session, order):
         c = e.checkin
         rows.append(
             [
@@ -125,10 +152,10 @@ def session_csv(db: Session, course: Course, session: ClassSession) -> str:
     return _csv(rows)
 
 
-def course_csv(db: Session, course: Course) -> str:
+def course_csv(db: Session, course: Course, order: Order = "matric") -> str:
     """One row a student, one column a session, then totals."""
     sessions = held_sessions(db, course)
-    students, checkins = register(db, course, sessions)
+    students, checkins = register(db, course, sessions, order)
     labels = [session_label(s) for s in sessions]
     rows = [["matric_no", "name", "email", *labels, "present", "to_review", "sessions"]]
     for u in students:

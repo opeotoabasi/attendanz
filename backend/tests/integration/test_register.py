@@ -132,3 +132,38 @@ def test_a_student_sees_their_own_attendance(api: Api, course: Course) -> None:
     )
     assert r.status_code == 200, r.text
     assert mine(headers) == (0, 0)
+
+
+def _plain_names(rows: list[dict[str, Any]]) -> list[str]:
+    return [(row["name"] or "").casefold() for row in rows]
+
+
+def test_the_register_can_be_ordered_by_name(api: Api, course: Course) -> None:
+    session, _ = _attend(api, course)
+    by_matric = api.client.get(f"/sessions/{session.id}/register", headers=course.rep).json()
+    assert [r["matric_no"] for r in by_matric] == sorted(r["matric_no"] for r in by_matric)
+
+    r = api.client.get(f"/sessions/{session.id}/register?order=name", headers=course.rep)
+    assert r.status_code == 200, r.text
+    by_name = r.json()
+    assert {x["user_id"] for x in by_name} == {x["user_id"] for x in by_matric}
+    assert _plain_names(by_name) == sorted(_plain_names(by_name))
+    assert [x["user_id"] for x in by_name] != [x["user_id"] for x in by_matric]
+
+
+def test_an_unknown_order_is_refused(api: Api, course: Course) -> None:
+    session, _ = _attend(api, course)
+    r = api.client.get(f"/sessions/{session.id}/register?order=height", headers=course.rep)
+    assert r.status_code == 422
+
+
+def test_csv_files_follow_the_order_too(api: Api, course: Course) -> None:
+    session, _ = _attend(api, course)
+    for url in (f"/sessions/{session.id}/register.csv", f"/courses/{course.id}/register.csv"):
+        names = [
+            (x["name"] or "").casefold()
+            for x in _rows(api.client.get(f"{url}?order=name", headers=course.rep).content)
+        ]
+        assert names == sorted(names), url
+        matrics = [x["matric_no"] for x in _rows(api.client.get(url, headers=course.rep).content)]
+        assert matrics == sorted(matrics), url
