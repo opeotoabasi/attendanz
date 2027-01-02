@@ -164,7 +164,7 @@ interface AttendanzApi {
     suspend fun heldSessions(@Path("id") courseId: String): List<HeldSessionDto>
 
     @GET("sessions/{id}/register")
-    suspend fun sessionRegister(@Path("id") sessionId: String): List<RegisterRowDto>
+    suspend fun sessionRegister(@Path("id") sessionId: String, @Query("order") order: String = "matric"): List<RegisterRowDto>
 
     @GET("sessions/{id}/arrivals")
     suspend fun arrivals(@Path("id") sessionId: String, @Query("after") after: String? = null): ArrivalsDto
@@ -206,14 +206,22 @@ interface AttendanzApi {
     suspend fun myAttendance(): List<MyCourseDto>
 
     @GET("sessions/{id}/register.csv")
-    suspend fun sessionCsv(@Path("id") sessionId: String): Response<ResponseBody>
+    suspend fun sessionCsv(@Path("id") sessionId: String, @Query("order") order: String = "matric"): Response<ResponseBody>
 
     @GET("sessions/{id}/register.pdf")
-    suspend fun sessionPdf(@Path("id") sessionId: String, @Query("absent") absent: Boolean = false): Response<ResponseBody>
+    suspend fun sessionPdf(
+        @Path("id") sessionId: String,
+        @Query("absent") absent: Boolean = false,
+        @Query("order") order: String = "matric",
+    ): Response<ResponseBody>
 
-    /** The one-sheet register: every student by matric number, a tick for each class. */
+    /** The one-sheet register: every student (by matric number or name), a tick for each class. */
     @GET("courses/{id}/sheet.pdf")
-    suspend fun courseSheet(@Path("id") courseId: String, @Query("start") start: String? = null): Response<ResponseBody>
+    suspend fun courseSheet(
+        @Path("id") courseId: String,
+        @Query("start") start: String? = null,
+        @Query("order") order: String = "matric",
+    ): Response<ResponseBody>
 
     @GET("courses/{id}/register.pdf")
     suspend fun coursePdf(
@@ -221,10 +229,11 @@ interface AttendanzApi {
         @Query("start") start: String? = null,
         @Query("detail") detail: Boolean = false,
         @Query("absent") absent: Boolean = false,
+        @Query("order") order: String = "matric",
     ): Response<ResponseBody>
 
     @GET("courses/{id}/register.csv")
-    suspend fun courseCsv(@Path("id") courseId: String): Response<ResponseBody>
+    suspend fun courseCsv(@Path("id") courseId: String, @Query("order") order: String = "matric"): Response<ResponseBody>
 
     // --- review and photos (ADR 0020) ---
     @GET("reviews")

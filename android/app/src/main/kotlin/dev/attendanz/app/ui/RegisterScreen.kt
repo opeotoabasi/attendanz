@@ -44,6 +44,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
+/** How the register, its CSV files and the printed sheets are ordered (ADR 0037). */
+enum class RegisterOrder(val wire: String, val label: String) {
+    MATRIC("matric", "Matric number"),
+    NAME("name", "Name"),
+}
+
 /** Who attended: a course, then one of its sessions, with CSV files to save. */
 class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
     var courses by mutableStateOf<List<CourseDto>>(emptyList())
@@ -56,6 +62,16 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
         private set
     var rows by mutableStateOf<List<RegisterRowDto>>(emptyList())
         private set
+
+    /** Matric number unless the rep asks for names. It applies to the list, the CSV and the PDFs. */
+    var order by mutableStateOf(RegisterOrder.MATRIC)
+        private set
+
+    fun changeOrder(to: RegisterOrder) {
+        if (to == order) return
+        order = to
+        session?.let { s -> act { rows = api { c.api.sessionRegister(s.sessionId, order.wire) } } }
+    }
 
     /** Whose register row was tapped, to mark or unmark. */
     var chosen by mutableStateOf<RegisterRowDto?>(null)
@@ -80,7 +96,7 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
 
     /** The rows, and the counts shown above them and in the list of classes. */
     private suspend fun reload(sessionId: String) {
-        rows = api { c.api.sessionRegister(sessionId) }
+        rows = api { c.api.sessionRegister(sessionId, order.wire) }
         val courseId = course?.id ?: return
         sessions = api { c.api.heldSessions(courseId) }
         session = sessions.firstOrNull { it.sessionId == sessionId } ?: session
@@ -94,7 +110,7 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
     }
 
     fun open(chosen: HeldSessionDto) = act {
-        rows = api { c.api.sessionRegister(chosen.sessionId) }
+        rows = api { c.api.sessionRegister(chosen.sessionId, order.wire) }
         session = chosen
     }
 
@@ -126,10 +142,10 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
     private suspend fun pdfBytes(wholeCourse: Boolean): ByteArray? = if (wholeCourse) {
         val id = course?.id ?: return null
         val from = range.start(todayInLagos())
-        download { if (tickSheet) c.api.courseSheet(id, from) else c.api.coursePdf(id, from, everySheet, includeAbsent) }
+        download { if (tickSheet) c.api.courseSheet(id, from, order.wire) else c.api.coursePdf(id, from, everySheet, includeAbsent, order.wire) }
     } else {
         val id = session?.sessionId ?: return null
-        download { c.api.sessionPdf(id, includeAbsent) }
+        download { c.api.sessionPdf(id, includeAbsent, order.wire) }
     }
 
     private fun pdfName(wholeCourse: Boolean): String =
@@ -189,10 +205,10 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
     /** The open session's register, or the whole course's, for a spreadsheet. */
     private suspend fun csvBytes(wholeCourse: Boolean): ByteArray? = if (wholeCourse) {
         val id = course?.id ?: return null
-        download { c.api.courseCsv(id) }
+        download { c.api.courseCsv(id, order.wire) }
     } else {
         val id = session?.sessionId ?: return null
-        download { c.api.sessionCsv(id) }
+        download { c.api.sessionCsv(id, order.wire) }
     }
 
     fun openSaved(context: android.content.Context) {
@@ -285,9 +301,10 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                     Section("Whole course") {
                         SegmentedChoice(listOf("Tick sheet", "Totals"), if (vm.tickSheet) 0 else 1) { vm.tickSheet = it == 0 }
                         Hint(
-                            if (vm.tickSheet) "Everyone by matric number, with a tick under each class they attended."
+                            if (vm.tickSheet) "Everyone in the order below, with a tick under each class they attended."
                             else "How many classes each student attended, and the percentage.",
                         )
+                        OrderChoice(vm.order, vm::changeOrder)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PdfRange.entries.forEach { r ->
                                 FilterChip(
@@ -348,6 +365,7 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                     }
                 }
                 GroupLabel("Register")
+                OrderChoice(vm.order, vm::changeOrder)
                 Hint("Someone here but could not check in? Tap their name to mark them present.")
                 GroupCard {
                     vm.rows.forEachIndexed { i, r ->
@@ -376,6 +394,13 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
             }
         }
     }
+}
+
+/** Matric number or name: one choice for the list on screen and for everything saved from it. */
+@Composable
+private fun OrderChoice(order: RegisterOrder, onChange: (RegisterOrder) -> Unit) {
+    Text("Order", style = MaterialTheme.typography.labelLarge, color = App.colors.inkSoft)
+    SegmentedChoice(RegisterOrder.entries.map { it.label }, order.ordinal) { onChange(RegisterOrder.entries[it]) }
 }
 
 @Composable
