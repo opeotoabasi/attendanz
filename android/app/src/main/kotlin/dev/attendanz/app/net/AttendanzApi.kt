@@ -175,6 +175,13 @@ interface AttendanzApi {
     @DELETE("sessions/{id}/marks/{userId}")
     suspend fun unmark(@Path("id") sessionId: String, @Path("userId") userId: String): Response<Unit>
 
+    /** A class taken on paper before Attendanz (ADR 0037). */
+    @POST("courses/{id}/past-classes")
+    suspend fun addPastClass(@Path("id") courseId: String, @Body body: PastClassBody): HeldSessionDto
+
+    @DELETE("courses/{id}/past-classes/{sessionId}")
+    suspend fun removePastClass(@Path("id") courseId: String, @Path("sessionId") sessionId: String): Response<Unit>
+
     @POST("demo/request-code")
     suspend fun demoRequestCode(@Body body: EmailBody): Response<Unit>
 

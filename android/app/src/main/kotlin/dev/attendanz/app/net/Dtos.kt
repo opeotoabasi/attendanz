@@ -328,6 +328,16 @@ data class HeldSessionDto(
     val present: Int,
     @SerialName("to_review") val toReview: Int,
     @SerialName("not_accepted") val notAccepted: Int,
+    /** A class taken on paper before Attendanz and entered afterwards (ADR 0037). */
+    @SerialName("on_paper") val onPaper: Boolean = false,
+)
+
+/** A class taken before Attendanz: when it began, how long it ran, and who was there. */
+@Serializable
+data class PastClassBody(
+    @SerialName("starts_at") val startsAt: String,
+    val minutes: Int,
+    @SerialName("user_ids") val userIds: List<String>,
 )
 
 @Serializable

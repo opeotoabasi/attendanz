@@ -37,6 +37,7 @@ import dev.attendanz.app.AppContainer
 import dev.attendanz.app.net.CourseDto
 import dev.attendanz.app.net.HeldSessionDto
 import dev.attendanz.app.net.MarkBody
+import dev.attendanz.app.net.PastClassBody
 import dev.attendanz.app.net.RegisterRowDto
 import dev.attendanz.app.net.api
 import dev.attendanz.app.net.download
@@ -62,6 +63,42 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
         private set
     var rows by mutableStateOf<List<RegisterRowDto>>(emptyList())
         private set
+
+    /** A past class being filled in (ADR 0037), or null. */
+    var draft by mutableStateOf<PastClassDraft?>(null)
+
+    /** A calm confirmation after something was saved or removed. */
+    var info by mutableStateOf<String?>(null)
+
+    var confirmRemove by mutableStateOf(false)
+
+    fun startPastClass() = act {
+        val id = course?.id ?: return@act
+        info = null
+        val students = api { c.api.courseStudents(id) }.filter { it.userId != c.userId }
+        draft = PastClassDraft(students)
+    }
+
+    fun savePastClass() = act {
+        val d = draft ?: return@act
+        val id = course?.id ?: return@act
+        val iso = d.startsAtIso() ?: return@act
+        val held = api { c.api.addPastClass(id, PastClassBody(iso, d.minutes, d.ticked.toList())) }
+        sessions = api { c.api.heldSessions(id) }
+        draft = null
+        info = "Added. ${held.present} ${if (held.present == 1) "student" else "students"} marked present, “Taken before Attendanz”."
+    }
+
+    fun removePastClass() = act {
+        val id = course?.id ?: return@act
+        val sid = session?.sessionId ?: return@act
+        confirmRemove = false
+        api { c.api.removePastClass(id, sid) }
+        sessions = api { c.api.heldSessions(id) }
+        session = null
+        rows = emptyList()
+        info = "The past class was removed."
+    }
 
     /** Matric number unless the rep asks for names. It applies to the list, the CSV and the PDFs. */
     var order by mutableStateOf(RegisterOrder.MATRIC)
@@ -118,7 +155,12 @@ class RegisterViewModel(private val c: AppContainer) : ActionViewModel() {
     fun up(): Boolean {
         message = null
         saved = null
+        info = null
         return when {
+            draft != null -> {
+                draft = null
+                true
+            }
             session != null -> {
                 session = null
                 true
@@ -265,6 +307,14 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
     val context = LocalContext.current
     val course = vm.course
     val session = vm.session
+    val draft = vm.draft
+    if (course != null && draft != null) {
+        PastClassPage(course, draft, vm.busy, vm.message, onBack = back, onSave = { vm.savePastClass() })
+        return
+    }
+    if (vm.confirmRemove && session != null) {
+        RemovePastClassDialog(dateTimeLabel(session.startedAt), onRemove = { vm.removePastClass() }, onDismiss = { vm.confirmRemove = false })
+    }
     Page(
         title = when {
             session != null -> dateTimeLabel(session.startedAt).substringBeforeLast(' ')
@@ -280,6 +330,7 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
     ) {
         if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = App.colors.signal, trackColor = App.colors.sunken)
         vm.message?.let { Notice(it, NoticeKind.ERROR) }
+        vm.info?.let { Notice(it, NoticeKind.INFO) }
         when {
             course == null -> {
                 if (vm.courses.isEmpty() && !vm.busy) {
@@ -296,7 +347,12 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
             }
             session == null -> {
                 if (vm.sessions.isEmpty()) {
-                    EmptyState(R.drawable.ic_document, "No attendance yet", "When you take attendance for this course, each class appears here.")
+                    EmptyState(
+                        R.drawable.ic_document,
+                        "No attendance yet",
+                        "When you take attendance for this course, each class appears here. Took classes on paper before? You can add them.",
+                        action = { SecondaryButton(onClick = { vm.startPastClass() }, enabled = !vm.busy) { ButtonLabel("Add a past class") } },
+                    )
                 } else {
                     Section("Whole course") {
                         SegmentedChoice(listOf("Tick sheet", "Totals"), if (vm.tickSheet) 0 else 1) { vm.tickSheet = it == 0 }
@@ -330,6 +386,11 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                         QuietButton(onClick = { save(wholeCourse = true, csv = true) }, enabled = !vm.busy) {
                             ButtonLabel("Save as CSV for a spreadsheet")
                         }
+                        RowDivider()
+                        Hint("Took a class on paper before using Attendanz?")
+                        SecondaryButton(onClick = { vm.startPastClass() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) {
+                            ButtonLabel("Add a past class")
+                        }
                     }
                     GroupLabel("Classes")
                     GroupCard {
@@ -337,7 +398,7 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                             if (i > 0) RowDivider()
                             ListRow(
                                 title = dateTimeLabel(s.startedAt),
-                                subtitle = "${s.present} present" +
+                                subtitle = (if (s.onPaper) "On paper · " else "") + "${s.present} present" +
                                     (if (s.toReview > 0) " · ${s.toReview} to review" else "") +
                                     (if (s.notAccepted > 0) " · ${s.notAccepted} not accepted" else ""),
                                 onClick = { vm.open(s) },
@@ -362,6 +423,12 @@ fun RegisterScreen(vm: RegisterViewModel, onLeave: () -> Unit) {
                     }
                     QuietButton(onClick = { save(wholeCourse = false, csv = true) }, enabled = !vm.busy) {
                         ButtonLabel("Save as CSV for a spreadsheet")
+                    }
+                }
+                if (session.onPaper) {
+                    Notice("Entered by hand from a paper register, before Attendanz was used.", NoticeKind.QUIET)
+                    QuietButton(onClick = { vm.confirmRemove = true }, enabled = !vm.busy, color = App.colors.refused) {
+                        ButtonLabel("Remove this past class")
                     }
                 }
                 GroupLabel("Register")

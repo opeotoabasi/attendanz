@@ -29,13 +29,21 @@ enum class MarkReason(val wire: String, val label: String) {
     ;
 
     companion object {
-        fun labelOf(wire: String): String = entries.firstOrNull { it.wire == wire }?.label ?: wire
+        /** Not a choice in the mark dialog: only a past class uses it (ADR 0037). */
+        const val BEFORE_ATTENDANZ = "before_attendanz"
+
+        fun labelOf(wire: String): String =
+            if (wire == BEFORE_ATTENDANZ) "Taken before Attendanz" else entries.firstOrNull { it.wire == wire }?.label ?: wire
     }
 }
 
-/** "Marked by Ada: Phone dead". */
+/** "Marked by Ada: Phone dead", or "Recorded by Ada · Taken before Attendanz". */
 fun markWords(by: String?, reason: String, note: String? = null): String =
-    "Marked" + (by?.let { " by $it" } ?: " by hand") + ": " + MarkReason.labelOf(reason) + (note?.let { " ($it)" } ?: "")
+    if (reason == MarkReason.BEFORE_ATTENDANZ) {
+        "Recorded by ${by ?: "your class rep"} · ${MarkReason.labelOf(reason)}"
+    } else {
+        "Marked" + (by?.let { " by $it" } ?: " by hand") + ": " + MarkReason.labelOf(reason) + (note?.let { " ($it)" } ?: "")
+    }
 
 private fun nameOf(r: RegisterRowDto) = r.name?.takeIf { it.isNotBlank() } ?: r.email.substringBefore('@')
 
