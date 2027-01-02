@@ -56,6 +56,71 @@ NAMES = (
     "Femi Alade",
 )
 NEVER_ARRIVE = 2  # the last two classmates, so there is someone to mark by hand
+# For a bigger demo class (scripts/demo_big_class.py): 30 x 30 made-up names.
+FIRST_NAMES = (
+    "Adaeze",
+    "Bola",
+    "Chidi",
+    "Damilola",
+    "Ebuka",
+    "Folake",
+    "Gbenga",
+    "Halima",
+    "Ifeanyi",
+    "Jumoke",
+    "Kelechi",
+    "Lola",
+    "Musa",
+    "Nkechi",
+    "Obinna",
+    "Precious",
+    "Rukayat",
+    "Segun",
+    "Temitope",
+    "Uche",
+    "Victoria",
+    "Wale",
+    "Yetunde",
+    "Zara",
+    "Amaka",
+    "Babatunde",
+    "Chinedu",
+    "Dayo",
+    "Efe",
+    "Fatima",
+)
+LAST_NAMES = (
+    "Abubakar",
+    "Adebayo",
+    "Agbaje",
+    "Akpan",
+    "Balogun",
+    "Chukwu",
+    "Danjuma",
+    "Edet",
+    "Ekwueme",
+    "Fashola",
+    "Garba",
+    "Ibe",
+    "Idowu",
+    "Inyang",
+    "Kalu",
+    "Lawal",
+    "Mohammed",
+    "Nnamdi",
+    "Obi",
+    "Odukoya",
+    "Ogunleye",
+    "Okon",
+    "Olawale",
+    "Onyeka",
+    "Oyelaran",
+    "Salami",
+    "Tijani",
+    "Udoh",
+    "Usman",
+    "Yakubu",
+)
 
 
 class DemoError(Exception):
@@ -64,6 +129,68 @@ class DemoError(Exception):
 
 def is_demo(user: User) -> bool:
     return user.dept == DEPT
+
+
+def extra_names(count: int) -> list[str]:
+    """The first `count` made-up names for extra classmates, always the same ones in the same
+    order, none repeated and none already among NAMES. Stepping by 37 (which shares no factor
+    with 900) visits every first and last name pair once, so neighbours do not look alike."""
+    total = len(FIRST_NAMES) * len(LAST_NAMES)
+    taken = set(NAMES)
+    out: list[str] = []
+    for k in range(total):
+        j = (k * 37) % total
+        name = f"{FIRST_NAMES[j % len(FIRST_NAMES)]} {LAST_NAMES[j // len(FIRST_NAMES)]}"
+        if name not in taken:
+            out.append(name)
+        if len(out) == count:
+            return out
+    raise DemoError(f"There are only {len(out)} made-up names.")
+
+
+def add_classmates(db: Session, klass: SchoolClass, count: int, now: datetime) -> list[User]:
+    """Make a demo class bigger: `count` more made-up classmates, there at the class's past
+    meetings as often as the first ones. Refuses any class that is not a demo class, so it can
+    never touch real students. Caller commits."""
+    if klass.dept != DEPT:
+        raise DemoError("This is only for the demo class.")
+    if not 1 <= count <= 500:
+        raise DemoError("Add between 1 and 500 classmates at a time.")
+    number = klass.entry_year
+    have = (
+        db.scalar(
+            select(func.count())
+            .select_from(User)
+            .where(User.dept == DEPT, User.entry_year == number, User.email.endswith(FAKE_DOMAIN))
+        )
+        or 0
+    )
+    already_extra = max(have - len(NAMES), 0)
+    names = extra_names(already_extra + count)[already_extra:]
+    fakes = [
+        new_person(number, f"c{have + k}.{number}{FAKE_DOMAIN}", names[k], now, have + k + 1)
+        for k in range(count)
+    ]
+    db.add_all(fakes)
+    db.flush()
+    meetings = db.scalars(
+        select(ClassSession)
+        .join(Course, Course.id == ClassSession.course_id)
+        .where(Course.class_id == klass.id, ClassSession.started_at < klass.created_at)
+        .order_by(ClassSession.started_at)
+    ).all()
+    for meeting, session in enumerate(meetings):
+        for k, person in enumerate(fakes):
+            place = have + 1 + k  # the class maker is 0, the first classmates 1 to `have`
+            if (place + meeting) % 4 != 1:
+                _present(
+                    db,
+                    session,
+                    person,
+                    session.started_at + timedelta(seconds=1 + (5 * place) % 580),
+                )
+    log.info("demo class made bigger class=%s added=%d", klass.id, count)
+    return fakes
 
 
 def class_of_demo(db: Session, user: User) -> SchoolClass:

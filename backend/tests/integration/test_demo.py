@@ -171,3 +171,60 @@ def test_consent_is_needed_and_the_demo_is_deleted_after_seven_days(api: Api) ->
         db.commit()
         for table in (User, SchoolClass, Course):
             assert db.scalar(select(func.count()).select_from(table)) == 0, table.__name__
+
+
+def test_a_demo_class_can_be_made_much_bigger(api: Api) -> None:
+    judge = _sign_up(api)
+    with Session(api.engine) as db:
+        user = db.scalar(select(User).where(User.email == JUDGE))
+        assert user is not None
+        klass = demo.class_of_demo(db, user)
+        added = demo.add_classmates(db, klass, 100, api.clock.now())
+        db.commit()
+        assert len(added) == 100
+    _become_rep(api, judge)
+    students = _get(api, f"/courses/{_course_id(api, judge)}/students", judge)
+    assert len(students) == 1 + len(demo.NAMES) + 100
+    names = [s["name"] for s in students]
+    assert len(set(names)) == len(names)  # nobody twice
+    matrics = [s["matric_no"] for s in students]
+    assert len(set(matrics)) == len(matrics)
+    # The new classmates were at the past meetings too, about three in four of them.
+    held = _get(api, f"/courses/{_course_id(api, judge)}/sessions", judge)
+    assert len(held) == 3
+    assert all(70 <= h["present"] <= 95 for h in held), [h["present"] for h in held]
+
+
+def test_adding_more_again_carries_on_and_a_real_class_is_refused(
+    api: Api, course: RealCourse
+) -> None:
+    _sign_up(api)
+    with Session(api.engine) as db:
+        user = db.scalar(select(User).where(User.email == JUDGE))
+        assert user is not None
+        klass = demo.class_of_demo(db, user)
+        first = demo.add_classmates(db, klass, 5, api.clock.now())
+        second = demo.add_classmates(db, klass, 5, api.clock.now())
+        db.commit()
+        assert {u.name for u in first}.isdisjoint({u.name for u in second})
+        real = db.get(SchoolClass, uuid.UUID(course.class_id))
+        assert real is not None
+        try:
+            demo.add_classmates(db, real, 5, api.clock.now())
+        except demo.DemoError:
+            pass
+        else:
+            raise AssertionError("a real class must be refused")
+        for bad in (0, 501):
+            try:
+                demo.add_classmates(db, klass, bad, api.clock.now())
+            except demo.DemoError:
+                continue
+            raise AssertionError(f"{bad} must be refused")
+
+
+def test_extra_names_are_unique_and_never_the_first_classmates() -> None:
+    names = demo.extra_names(500)
+    assert len(set(names)) == 500
+    assert not set(names) & set(demo.NAMES)
+    assert demo.extra_names(3) == names[:3]  # the same every time
