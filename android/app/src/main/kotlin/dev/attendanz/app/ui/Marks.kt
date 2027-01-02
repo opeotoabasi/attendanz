@@ -20,12 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.attendanz.app.net.RegisterRowDto
 
-/** Why someone was marked present by hand (ADR 0025). */
+/** Why someone was marked present by hand (ADR 0025; iPhone user and No reason, ADR 0041). */
 enum class MarkReason(val wire: String, val label: String) {
+    IPHONE("iphone", "iPhone user"),
     NO_PHONE("no_phone", "No phone"),
     PHONE_DEAD("phone_dead", "Phone dead"),
     APP_PROBLEM("app_problem", "App problem"),
     OTHER("other", "Other"),
+    NO_REASON("no_reason", "No reason"),
     ;
 
     companion object {
@@ -37,10 +39,12 @@ enum class MarkReason(val wire: String, val label: String) {
     }
 }
 
-/** "Marked by Ada: Phone dead", or "Recorded by Ada · Taken before Attendanz". */
+/** "Marked by Ada: Phone dead", "Marked by Ada" (no reason), or "Recorded by Ada · Taken before Attendanz". */
 fun markWords(by: String?, reason: String, note: String? = null): String =
     if (reason == MarkReason.BEFORE_ATTENDANZ) {
         "Recorded by ${by ?: "your class rep"} · ${MarkReason.labelOf(reason)}"
+    } else if (reason == MarkReason.NO_REASON.wire) {
+        "Marked" + (by?.let { " by $it" } ?: " by hand")
     } else {
         "Marked" + (by?.let { " by $it" } ?: " by hand") + ": " + MarkReason.labelOf(reason) + (note?.let { " ($it)" } ?: "")
     }
@@ -58,7 +62,7 @@ fun MarkDialog(row: RegisterRowDto, onMark: (MarkReason, String?) -> Unit, onDis
         title = { Text("Mark ${nameOf(row)} present?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Only if you saw them in class. Your name and the reason are kept with it.", style = MaterialTheme.typography.bodyMedium)
+                Text("Only if you saw them in class. Your name, and the reason if you give one, are kept with it.", style = MaterialTheme.typography.bodyMedium)
                 MarkReason.entries.forEach { r ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(reason == r, { reason = r }, colors = RadioButtonDefaults.colors(selectedColor = App.colors.signal))

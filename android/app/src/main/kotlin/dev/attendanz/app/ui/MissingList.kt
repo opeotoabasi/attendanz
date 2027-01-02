@@ -80,7 +80,8 @@ fun CopyShareButtons(message: String, enabled: Boolean = true) {
 
 /**
  * Who has not checked in to the running session, kept fresh every 10 seconds while open,
- * with the message ready to copy into WhatsApp.
+ * with the message ready to copy into WhatsApp. Tapping a name marks them present by hand,
+ * for example an iPhone user (ADR 0041).
  */
 @Composable
 fun MissingSheet(
@@ -96,8 +97,11 @@ fun MissingSheet(
             delay(10_000)
         }
     }
-    val missing = vm.notYet
+    val everyone = vm.notYet
     val total = vm.register.size
+    var search by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf<RegisterRowDto?>(null) }
+    val missing = matching(everyone, search)
     AppSheet(onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -106,9 +110,13 @@ fun MissingSheet(
             Text("Not checked in yet", style = PageTitle)
             Hint(
                 if (total == 0) "Loading the class list…"
-                else "${missing.size} of $total. This list updates by itself while it is open.",
+                else "${everyone.size} of $total. Tap a name to mark them present by hand, for example an iPhone user.",
             )
-            CopyShareButtons(missingMessage(course, whenLabel, missing, total), enabled = total > 0)
+            CopyShareButtons(missingMessage(course, whenLabel, everyone, total), enabled = total > 0)
+            if (everyone.size > 6) {
+                LabeledField("Find a student", search, { search = it.take(40) }, placeholder = "Name or matric number")
+            }
+            vm.message?.let { Notice(it, NoticeKind.WARNING) }
             Column(Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false)) {
                 if (missing.isNotEmpty()) {
                     GroupCard {
@@ -118,15 +126,38 @@ fun MissingSheet(
                                 title = r.name?.takeIf { it.isNotBlank() } ?: r.email.substringBefore('@'),
                                 subtitle = r.matricNo ?: "",
                                 leading = { Text("${i + 1}", Modifier.width(22.dp), style = MaterialTheme.typography.bodySmall, color = App.colors.inkSoft) },
+                                trailing = { QuietButton(onClick = { chosen = r }, enabled = !vm.busy) { ButtonLabel("Mark") } },
+                                onClick = { if (!vm.busy) chosen = r },
                             )
                         }
                     }
                 }
-                if (total > 0 && missing.isEmpty()) {
+                if (total > 0 && everyone.isEmpty()) {
                     EmptyState(R.drawable.ic_check, "Everyone has checked in", "Nobody is missing from this class.")
+                } else if (everyone.isNotEmpty() && missing.isEmpty()) {
+                    Hint("Nobody missing matches \"$search\".")
                 }
                 Spacer(Modifier.navigationBarsPadding().height(24.dp))
             }
         }
+    }
+    chosen?.let { row ->
+        MarkDialog(
+            row,
+            onMark = { reason, note ->
+                chosen = null
+                vm.markHere(sessionId, row, reason, note)
+            },
+            onDismiss = { chosen = null },
+        )
+    }
+}
+
+/** The missing students whose name or matric number contains the search, ignoring case. */
+fun matching(rows: List<RegisterRowDto>, search: String): List<RegisterRowDto> {
+    val q = search.trim()
+    if (q.isEmpty()) return rows
+    return rows.filter { r ->
+        listOfNotNull(r.name, r.matricNo, r.email.substringBefore('@')).any { it.contains(q, ignoreCase = true) }
     }
 }

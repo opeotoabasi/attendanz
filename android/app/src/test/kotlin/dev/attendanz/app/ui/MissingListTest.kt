@@ -45,4 +45,22 @@ class MissingListTest {
             "1. Ada" in missingMessage("C", "now", listOf(row(null, "Ada", "a@x.ng")), 1),
         )
     }
+
+    @Test
+    fun searchFindsByNameOrMatricIgnoringCase() {
+        val rows = listOf(row("EEG/2025/002", "Eze Obi", "e@x.ng"), row("EEG/2025/067", "Tolu Ade", "t@x.ng"))
+        assertEquals(rows, matching(rows, "  "))
+        assertEquals(listOf(rows[1]), matching(rows, "tolu"))
+        assertEquals(listOf(rows[0]), matching(rows, "2025/002"))
+        assertEquals(emptyList<RegisterRowDto>(), matching(rows, "nobody"))
+    }
+
+    @Test
+    fun iphoneAndNoReasonReadPlainly() {
+        assertEquals("Marked by Ada: iPhone user", markWords("Ada", "iphone"))
+        assertEquals("Marked by Ada", markWords("Ada", "no_reason"))
+        assertEquals("Marked by hand", markWords(null, "no_reason"))
+        assertEquals(MarkReason.IPHONE, MarkReason.entries.first())
+        assertEquals(MarkReason.NO_REASON, MarkReason.entries.last())
+    }
 }

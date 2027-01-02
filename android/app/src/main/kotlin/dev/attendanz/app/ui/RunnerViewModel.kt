@@ -1,6 +1,7 @@
 package dev.attendanz.app.ui
 
 import dev.attendanz.app.net.ExtendBody
+import dev.attendanz.app.net.MarkBody
 import androidx.compose.runtime.mutableIntStateOf
 import android.content.Context
 import androidx.compose.runtime.getValue
@@ -293,6 +294,12 @@ class RunnerViewModel(private val c: AppContainer) : ViewModel() {
         } catch (e: ApiException) {
             // Keep what is on screen.
         }
+    }
+
+    /** Mark a student present by hand from the live screen (ADR 0041), then show it at once. */
+    fun markHere(sessionId: String, row: RegisterRowDto, reason: MarkReason, note: String?) = act {
+        api { c.api.mark(sessionId, MarkBody(row.userId, reason.wire, note)) }
+        refreshAttendance(sessionId)
     }
 
     /** Who has and has not checked in; keeps the last answer if the server cannot be reached. */
