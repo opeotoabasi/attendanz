@@ -1,6 +1,7 @@
 """The demo class (ADR 0031): a private class for someone with no school email."""
 
 import base64
+import os
 import uuid
 from datetime import timedelta
 from typing import Any
@@ -9,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from attendanz import demo
+from attendanz.crypto.secretbox import SecretBox
 from attendanz.crypto.token import window_at
 from attendanz.models import Course, SchoolClass, User
 from tests.integration.conftest import STUDENT, Api, LiveSession
@@ -228,3 +230,24 @@ def test_extra_names_are_unique_and_never_the_first_classmates() -> None:
     assert len(set(names)) == 500
     assert not set(names) & set(demo.NAMES)
     assert demo.extra_names(3) == names[:3]  # the same every time
+
+
+def test_a_demo_class_can_be_given_a_longer_history(api: Api) -> None:
+    judge = _sign_up(api)
+    with Session(api.engine) as db:
+        user = db.scalar(select(User).where(User.email == JUDGE))
+        assert user is not None
+        klass = demo.class_of_demo(db, user)
+        demo.add_classmates(db, klass, 20, api.clock.now())
+        made = demo.add_past_meetings(db, SecretBox(os.urandom(32)), klass, 5, api.clock.now())
+        db.commit()
+        assert len(made) == 5
+        assert max(s.started_at for s in made) < klass.created_at
+    _become_rep(api, judge)
+    held = _get(api, f"/courses/{_course_id(api, judge)}/sessions", judge)
+    assert len(held) == 3 + 5
+    everyone = 1 + len(demo.NAMES) + 20
+    older = sorted(held, key=lambda h: h["started_at"])[:5]
+    assert all(0.7 * everyone <= h["present"] <= 0.9 * everyone for h in older), [
+        h["present"] for h in older
+    ]

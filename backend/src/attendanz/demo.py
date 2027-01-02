@@ -193,6 +193,55 @@ def add_classmates(db: Session, klass: SchoolClass, count: int, now: datetime) -
     return fakes
 
 
+def add_past_meetings(
+    db: Session, box: SecretBox, klass: SchoolClass, count: int, now: datetime
+) -> list[ClassSession]:
+    """Give a demo class a longer history: `count` more past meetings, every two days before
+    its earliest one, with most of the class there and a different few missing each time.
+    Only for demo classes. Caller commits."""
+    if klass.dept != DEPT:
+        raise DemoError("This is only for the demo class.")
+    if not 1 <= count <= 30:
+        raise DemoError("Add between 1 and 30 past meetings at a time.")
+    course = db.scalar(select(Course).where(Course.class_id == klass.id).order_by(Course.code))
+    if course is None:
+        raise DemoError("The demo class has no course.")
+    earliest = db.scalar(
+        select(func.min(ClassSession.started_at)).where(ClassSession.course_id == course.id)
+    )
+    start = min(earliest or now, klass.created_at, now)
+    people = list(
+        db.scalars(
+            select(User)
+            .where(User.dept == DEPT, User.entry_year == klass.entry_year)
+            .order_by(User.matric_no)
+        )
+    )
+    made = []
+    for k in range(count):
+        at = start - timedelta(days=2 * (k + 1))
+        session_id = uuid.uuid4()
+        session = ClassSession(
+            id=session_id,
+            course_id=course.id,
+            started_by=course.created_by,
+            tier=Tier.OPEN,
+            short_id=secrets.randbelow(2**32),
+            secret_enc=box.seal(secrets.token_bytes(32), session_id.bytes),
+            started_at=at,
+            expires_at=at + timedelta(minutes=10),
+            ended_at=at + timedelta(minutes=10),
+        )
+        db.add(session)
+        db.flush()
+        for i, person in enumerate(people):
+            if (i + k) % 5 != 2:  # about four in five there
+                _present(db, session, person, at + timedelta(seconds=1 + (5 * i) % 580))
+        made.append(session)
+    log.info("demo class given past meetings class=%s added=%d", klass.id, count)
+    return made
+
+
 def class_of_demo(db: Session, user: User) -> SchoolClass:
     klass = db.scalar(
         select(SchoolClass).where(
