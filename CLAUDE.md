@@ -109,6 +109,7 @@ users, devices (one active per student), courses, sessions, checkins (signal fla
 ## Register order and past classes (2027-01-02, ADR 0037)
 - The register, CSV and printed sheets can be ordered by matric number (default) or by name; one choice in the app covers the list and everything saved from it.
 - A rep or assistant can add a class taken on paper before Attendanz: date, time, length, and the students present (pasted matric numbers and/or ticked). Each is marked by hand with the reason "Taken before Attendanz", visible to the student, undoable as a whole.
+- Public privacy page at `/privacy` (ADR 0038), for the Play Store and for students; its contact address is `ATTENDANZ_PRIVACY_CONTACT`. It promises deletion on request, but there is no tool or in-app way to delete an account yet.
 - Not built yet, waiting on the owner: Google sign-in (needs a Google Cloud client ID and a check that school accounts are Google accounts), and a web page for iPhone students.
 
 ## Screens (2026-12-13, owner's choices)

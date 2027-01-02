@@ -24,6 +24,7 @@ from attendanz.api import (
     notifications,
     payments,
     photos,
+    privacy,
     register,
     reviews,
     sessions,
@@ -165,6 +166,7 @@ def create_app(
         photos,
         notifications,
         payments,
+        privacy,
         demo,
         admin,
     ):

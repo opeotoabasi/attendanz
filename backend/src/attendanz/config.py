@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # This server's own https address, for the button in the sign-in email (ADR 0029). Empty:
     # the email has no button.
     public_url: str = ""
+    # Where the public privacy page says to write with questions or to ask for deletion (ADR 0038).
+    # Empty: the page tells people to ask their class rep.
+    privacy_contact: str = ""
     # The Android app the sign-in page opens: the pilot build's id until there is a release.
     # The demo class for people with no school email (ADR 0031).
     demo_enabled: bool = True
