@@ -139,6 +139,30 @@ def _heading(klass: SchoolClass, course: Course, school: str) -> list[Flowable]:
     ]
 
 
+_PAD = 6 * mm  # a cell's left and right padding (6 pt each) with room to spare
+
+
+def text_width(text: str, size: float) -> float:
+    """The width of text in the regular font at this size, in points."""
+    return float(pdfmetrics.stringWidth(text, REGULAR, size))
+
+
+def matric_width(matrics: list[str], size: float, usual: float, most: float) -> float:
+    """How wide the matric column must be so the longest matric number on the sheet fits on one
+    line: never narrower than usual, never wider than most (beyond that the text shrinks)."""
+    need = max([text_width(m, size) for m in matrics if m], default=0.0)
+    return min(max(usual, need + _PAD), most)
+
+
+def matric_size(matric: str, width: float, size: float, smallest: float = 6.0) -> float:
+    """The font size that fits a matric number in its column, from size down to smallest."""
+    room = width - _PAD
+    wide = text_width(matric, size)
+    if wide <= room:
+        return size
+    return max(smallest, size * room / wide)
+
+
 def _table(rows: list[list[str]], widths: list[float], right_from: int | None = None) -> Table:
     st = _styles()
     head = [Paragraph(_esc(h), st["head"]) for h in rows[0]]
@@ -218,7 +242,8 @@ def _sheet(
         assert c is not None  # noqa: S101 (only students with a check-in are listed)
         return [str(i), e.user.matric_no or "", e.user.name or e.user.email, _clock(c.received_at)]
 
-    widths = [12 * mm, 38 * mm, 94 * mm, 28 * mm]
+    matric = matric_width([e.user.matric_no or "" for e in entries], 9, 38 * mm, 62 * mm)
+    widths = [12 * mm, matric, 132 * mm - matric, 28 * mm]
     if present:
         story.append(
             _table(
@@ -258,7 +283,7 @@ def _sheet(
         ]
         story += [
             Paragraph(f"Absent ({len(away)})", st["h2"]),
-            _table(rows, [12 * mm, 38 * mm, 122 * mm]),
+            _table(rows, [12 * mm, matric, 160 * mm - matric]),
         ]
     total = len(entries)
     summary = f"Present {len(present)} of {total}"
@@ -377,7 +402,9 @@ def course_pdf(
                     f"{round(100 * n / len(sessions))}%",
                 ]
             )
-        story.append(_table(rows, [12 * mm, 36 * mm, 70 * mm, 22 * mm, 14 * mm, 18 * mm], 3))
+        matric = matric_width([u.matric_no or "" for u in students], 9, 36 * mm, 56 * mm)
+        widths = [12 * mm, matric, 106 * mm - matric, 22 * mm, 14 * mm, 18 * mm]
+        story.append(_table(rows, widths, 3))
         story.append(
             Paragraph(
                 "Only accepted check-ins count as present. Those still waiting for review do not.",
@@ -436,7 +463,14 @@ class _Tick(Flowable):
         c.drawPath(path)
 
 
-def _grid(rows: list[list[str]], widths: list[float], first_day: int, days: int) -> Table:
+def _grid(
+    rows: list[list[str]],
+    widths: list[float],
+    first_day: int,
+    days: int,
+    small: dict[int, float] | None = None,
+) -> Table:
+    """small: row number -> a smaller font size for that row's matric number, so it fits."""
     last_day = first_day + days - 1
     cells: list[list[object]] = [list(rows[0])]
     for row in rows[1:]:
@@ -459,6 +493,7 @@ def _grid(rows: list[list[str]], widths: list[float], first_day: int, days: int)
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, BAND]),
         ("ALIGN", (first_day, 0), (-1, -1), "CENTER"),
     ]
+    style += [("FONTSIZE", (1, r), (1, r), size) for r, size in (small or {}).items()]
     t.setStyle(TableStyle(style))
     return t
 
@@ -508,16 +543,24 @@ def course_sheet_pdf(
 
     labels = _day_labels(sessions)
     states = {u.id: [state_of(checkins.get((s.id, u.id))) for s in sessions] for u in students}
+    # The matric column grows to fit the longest matric number; the name column gives up the room.
+    matric = matric_width([u.matric_no or "" for u in students], 8.5, _MATRIC, 50 * mm)
+    name = _MATRIC + _NAME - matric
+    small = {
+        i: size
+        for i, u in enumerate(students, 1)
+        if (size := matric_size(u.matric_no or "", matric, 8.5)) < 8.5
+    }
     mark = {"present": TICK, "to_review": "?"}
     for at in range(0, len(sessions), per_page):
         days = labels[at : at + per_page]
         last = at + per_page >= len(sessions)
         head = ["S/N", "Matric no.", "Name", *days, *(["Total", "%"] if last else [])]
-        widths = [_NUMBER, _MATRIC, _NAME, *[_DAY] * len(days)]
+        widths = [_NUMBER, matric, name, *[_DAY] * len(days)]
         widths += [_TOTAL, _PERCENT] if last else []
         rows = [head]
         for i, u in enumerate(students, 1):
-            row = [str(i), u.matric_no or "", _fit(u.name or u.email, _NAME)]
+            row = [str(i), u.matric_no or "", _fit(u.name or u.email, name)]
             row += [mark.get(x, "") for x in states[u.id][at : at + per_page]]
             if last:
                 n = states[u.id].count("present")
@@ -525,7 +568,7 @@ def course_sheet_pdf(
             rows.append(row)
         if at:
             story += [PageBreak(), Paragraph(_esc(f"{course.code} (continued)"), st["h2"])]
-        story.append(_grid(rows, widths, 3, len(days)))
+        story.append(_grid(rows, widths, 3, len(days), small))
     story += [
         Spacer(1, 8),
         KeepTogether(

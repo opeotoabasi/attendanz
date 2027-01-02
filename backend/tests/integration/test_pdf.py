@@ -7,6 +7,7 @@ from typing import Any
 from pypdf import PdfReader
 from sqlalchemy import text
 
+from attendanz import pdf
 from attendanz.crypto.token import window_at
 from tests.integration.conftest import (
     ASSISTANT,
@@ -260,3 +261,42 @@ def test_the_sheet_can_be_ordered_by_name(api: Api, course: Course) -> None:
     )
     for url in (f"/courses/{course.id}/register.pdf", f"/sessions/{session.id}/register.pdf"):
         assert api.client.get(f"{url}?order=name", headers=course.rep).status_code == 200
+
+
+def _long_matric_student(api: Api) -> None:
+    with api.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users "
+                "(id, email, matric_no, name, dept, entry_year, role, created_at) "
+                "VALUES (gen_random_uuid(), 'long.csc2021999@student.oauife.edu.ng', "
+                "'CSC/2021/00000000999', 'Oluwadamilare Adebayo-Ogunleye', 'CSC', 2021, "
+                "'student', now())"
+            )
+        )
+
+
+def _gap_after_matric(data: bytes, matric: str, name_start: str) -> float:
+    """How far the name starts to the right of where the matric number ends, in points."""
+    found: dict[str, tuple[float, float]] = {}
+
+    def seen(t: str, cm: Any, tm: Any, font: Any, size: float) -> None:
+        t = t.strip()
+        if t and (t == matric or t.startswith(name_start)) and t not in found:
+            x = tm[4] * cm[0] + cm[4]
+            scale = (tm[0] * cm[0]) or 1.0
+            found[t] = (x, size * scale)
+
+    PdfReader(io.BytesIO(data)).pages[0].extract_text(visitor_text=seen)
+    name = next(k for k in found if k.startswith(name_start))
+    x, size = found[matric]
+    pdf._register_fonts()
+    return found[name][0] - (x + pdf.text_width(matric, size))
+
+
+def test_a_long_matric_number_never_runs_into_the_name(api: Api, course: Course) -> None:
+    _long_matric_student(api)
+    _attend(api, course)
+    data = _sheet_pdf(api, course, course.rep)
+    assert "CSC/2021/00000000999" in _text(data)  # printed whole, not cut
+    assert _gap_after_matric(data, "CSC/2021/00000000999", "Oluwadamilare") > 0
